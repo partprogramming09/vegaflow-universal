@@ -9,8 +9,8 @@ export default defineConfig({
   title,
   description,
   cleanUrls: true,
-  // Plans, research and handoff notes are working material: never published
-  srcExclude: ['plans/**', 'research/**', 'estado.md'],
+  // Plans and research are working material: never published
+  srcExclude: ['plans/**', 'research/**'],
   lastUpdated: true,
   head: [
     ['meta', { property: 'og:title', content: title }],

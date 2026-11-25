@@ -56,8 +56,6 @@ Desktop.ini
 *.key
 data/raw/
 
-# Session handoff notes for this machine (read by the local hooks); not part of the product
-docs/estado.md
 
 # Working material: plans and research stay local, a fork would read them as the project's state
 docs/plans/

@@ -40,4 +40,4 @@ Each page says on its second line who it is for (`**Reader:**`).
 2. Each figure lives in one place and the others link to it.
 3. A new page is created only when no existing page answers its question.
 
-Outside git: `docs/estado.md` (the handoff notes of each machine), `docs/plans/`, `docs/research/` and `.claude/`.
+Outside git: `docs/plans/`, `docs/research/` and `.claude/`.
