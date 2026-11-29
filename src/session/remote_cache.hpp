@@ -1,0 +1,173 @@
+#pragma once
+// F6.4b: the pure half of the GUI as a pipe CLIENT (`--gui --ipc`). No Windows, no pipe, no threads of its own: it holds what
+// the window shows (the last snapshots), the orders the window has asked for, the texts that say what happened, and the rules
+// of WHEN each snapshot is read. app/gui_remote_mode runs the transport thread and the Win32 window around it.
+//
+// THREADS: two sides share one RemoteCache and every method locks its own mutex for a short, bounded time (no I/O inside).
+//   - window thread (never waits for the pipe): Status()/Settings()/... copy the last snapshot, NoteUiPoll() says which
+//     screen is being looked at, Submit() queues an order and answers at once with a sentence, StatusLine() is the text of
+//     the status bar.
+//   - transport thread (the ONLY one that calls IpcPipeClient): NextOrder()/NextRead() say what to send next, StoreRead() /
+//     OnOrderDone() / OnLinkUp() / OnLinkDown() hand back what came.
+// Time is always the caller's (`now_ms`, any monotonic origin), so tests drive it with a fake clock.
+//
+// ORDERS: bounded queue (kQueueCapacity); a full queue answers "cola llena" and drops nothing already queued. With no link,
+// Submit answers "Sin conexión con el daemon" at once and queues nothing: a person is told, nothing is lost silently. An order
+// whose answer never comes (Timeout) is reported as "no se sabe si se aplicó"; writes are never retried by themselves.
+// READS: Status about every second while the window is being polled (kStatusVisibleMs), every 30 s when it is not; the other
+// five snapshots only while their screen is polled, once when it opens and again after every order that can change them.
+// History also refreshes every kHistoryPeriodMs while open, because the daemon writes the journal on its own.
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "model/ipc_protocol.hpp"
+#include "model/status_snapshot.hpp"
+#include "session/config_screen.hpp"
+#include "session/games_screen.hpp"
+#include "session/history_screen.hpp"
+#include "session/programs_screen.hpp"
+#include "session/settings_screen.hpp"
+
+namespace vegaflow::session::remote {
+
+// ---- Texts (Spanish, shown in the status bar) ------------------------------------------------------------------------
+inline constexpr const char* kNoConnection = "Sin conexión con el daemon";
+inline constexpr const char* kSent = "Enviado…";
+inline constexpr const char* kDone = "Hecho.";
+inline constexpr const char* kQueueFull = "Hay demasiadas órdenes esperando al daemon: espera un momento y repite";
+inline constexpr const char* kBadSnapshot = "El daemon envió datos que la ventana no pudo leer";
+
+// Why the transport could not talk to the daemon: the closed set of windows/ipc_pipe_client's errors, without Windows.
+enum class LinkFailure { NotRunning, Busy, AccessDenied, ServerNotTrusted, Timeout, BadReply, Broken };
+
+// The sentence of the "no active daemon" banner: "El daemon no está activo: <reason>".
+std::string BannerText(LinkFailure failure);
+// Only the reason ("no está iniciado", ...), for the tests and for logs.
+const char* FailureReason(LinkFailure failure);
+// "El daemon lo rechazó: <reason in Spanish>" for a refused answer; one sentence per Reject, none empty.
+std::string RejectText(ipc::Reject reason);
+std::string RejectedText(ipc::Reject reason);
+// What an order that did not get an answer says, by why.
+std::string OrderFailedText(LinkFailure failure);
+
+// ---- GUI callbacks -> orders (pure) ------------------------------------------------------------------------------------
+// Either a request or a sentence that says why it cannot be sent. Nothing here sends anything or touches the cache.
+struct OrderBuild {
+    std::optional<ipc::Request> request;
+    std::string error; // meaningful when !request
+};
+
+OrderBuild BuildSetSetting(const std::string& setting_id, bool on);
+OrderBuild BuildConfigNumber(const std::string& id, const std::string& text); // poll_interval: seconds with up to 3 decimals; the others whole numbers
+OrderBuild BuildConfigToggle(const std::string& id, bool on);
+OrderBuild BuildCategoryAction(const std::string& id, int action); // 0 do not touch, 1 eco only, 2 throttle
+OrderBuild BuildException(const std::string& exe, ipc::Action action, bool remove);
+OrderBuild BuildManualGame(const std::string& exe, bool remove);
+OrderBuild BuildGameOrder(ipc::Op op, uint32_t app_id);
+OrderBuild BuildNoArgs(ipc::Op op); // purge, isolate, restore affinity, give back all, factory reset (rescan is BuildGameOrder: the wire shape carries an AppID)
+OrderBuild BuildUndoOne(uint64_t journal_id);
+
+// The old "toggle" buttons, as "set to the opposite of what the last status shows".
+OrderBuild BuildToggleFromStatus(ipc::SettingId id, const StatusSnapshot& status);
+
+// ---- Snapshots --------------------------------------------------------------------------------------------------------
+enum class Snap : uint8_t { Status = 0, Settings, History, Config, Programs, Games };
+inline constexpr size_t kSnapCount = 6;
+ipc::Op ReadOp(Snap snap);
+
+// What an order can change, so those snapshots are read again after it: a bit per Snap.
+uint8_t AffectedSnaps(ipc::Op op);
+inline constexpr uint8_t SnapBit(Snap s) { return static_cast<uint8_t>(1u << static_cast<unsigned>(s)); }
+
+// ---- Constants ---------------------------------------------------------------------------------------------------------
+inline constexpr size_t kQueueCapacity = 16;
+inline constexpr uint64_t kActiveWindowMs = 5000;   // a screen polled within this long is "open"
+inline constexpr uint64_t kStatusVisibleMs = 1000;
+inline constexpr uint64_t kStatusHiddenMs = 30000;
+inline constexpr uint64_t kHistoryPeriodMs = 5000;
+inline constexpr uint64_t kNoticeMs = 30000;         // how long the answer to an order keeps the status bar
+
+class RemoteCache {
+public:
+    // --- window thread
+    StatusSnapshot Status() const;
+    bool HasStatus() const;
+    SettingsScreenModel Settings() const;
+    HistoryScreenModel History() const;
+    ConfigScreenModel Config() const;
+    ProgramsScreenModel Programs() const;
+    GamesScreenModel Games() const;
+
+    // The window looked at this snapshot now (its tab is open, or it is the telemetry tick).
+    void NoteUiPoll(Snap snap, uint64_t now_ms);
+    // Sentence for the status bar: the "daemon not active" banner while there is no link, else the latest local notice
+    // (an order's answer), else the status the daemon reported. Never empty once the link is up and a status arrived.
+    std::string StatusLine(uint64_t now_ms) const;
+    // A view's own notice (NoteStatus): shown like an order's answer.
+    void Note(const std::string& text, uint64_t now_ms);
+
+    struct SubmitResult {
+        bool accepted = false;
+        std::string text; // what to answer the window at once
+    };
+    SubmitResult Submit(const OrderBuild& order, uint64_t now_ms);
+    bool LinkUp() const;
+    // The banner text when the link is not up, "" when it is.
+    std::string Banner() const;
+
+    // --- transport thread
+    std::optional<ipc::Request> NextOrder();                       // FIFO; nullopt when none is waiting
+    std::optional<ipc::Request> NextRead(uint64_t now_ms);          // the one read that is due, if any
+    // A read answered ok: `body` is the snapshot. False when it could not be decoded (the previous snapshot stays).
+    bool StoreRead(Snap snap, const std::vector<uint8_t>& body, uint64_t now_ms);
+    void OnReadFailed(Snap snap);                                   // no answer or refused: it stays due
+    // The answer to an order: a response (ok or rejected) ...
+    void OnOrderAnswered(const ipc::Request& request, const ipc::Response& response, uint64_t now_ms);
+    // ... or none (the link failed first). Timeout and BadReply mean "may have been applied"; the others "was not sent".
+    void OnOrderFailed(const ipc::Request& request, LinkFailure failure, uint64_t now_ms);
+    void OnLinkUp(uint64_t now_ms);
+    // The link is down: the banner shows, queued orders are dropped with a sentence each (the last one stays in the bar).
+    void OnLinkDown(LinkFailure failure, uint64_t now_ms);
+    size_t QueuedOrders() const;
+
+private:
+    struct SnapState {
+        bool polled = false;
+        uint64_t last_poll_ms = 0;
+        bool fetched = false;
+        uint64_t last_fetch_ms = 0;
+        bool dirty = true;
+    };
+
+    void SetNoticeLocked(const std::string& text, uint64_t now_ms);
+    void MarkDirtyLocked(uint8_t mask);
+    bool DueLocked(Snap snap, uint64_t now_ms) const;
+    std::string BannerLocked() const;
+
+    mutable std::mutex m_;
+    SnapState state_[kSnapCount];
+    bool link_up_ = false;
+    bool ever_failed_ = false;
+    size_t dropped_orders_ = 0; // orders dropped while the link was down, for the banner
+    LinkFailure failure_ = LinkFailure::NotRunning;
+    std::deque<ipc::Request> queue_;
+    std::string notice_;
+    uint64_t notice_until_ms_ = 0;
+
+    bool has_status_ = false;
+    StatusSnapshot status_;
+    SettingsScreenModel settings_;
+    HistoryScreenModel history_;
+    uint64_t history_revision_ = 0;
+    ConfigScreenModel config_;
+    ProgramsScreenModel programs_;
+    GamesScreenModel games_;
+};
+
+} // namespace vegaflow::session::remote
