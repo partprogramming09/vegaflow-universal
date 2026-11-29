@@ -91,8 +91,7 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
     };
     // The pace of the write orders (see OrderPacer) and the one order that got LimitReached and is asked again once, later.
     session::remote::OrderPacer pacer;
-    struct Retry { ipc::Request req; ipc::Response last; uint64_t due_ms; };
-    std::optional<Retry> retry;
+    session::remote::LimitRetryHold retry;
     auto finish_order = [&](const ipc::Request& req, const ipc::Response& rsp) {
         const uint64_t now = NowMs();
         sh->cache.OnLinkUp(now);
@@ -117,7 +116,7 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
         pacer.OnSent(req.op, now);
         if (res.ok) {
             if (session::remote::OrderPacer::ShouldRetry(res.response, retried)) {
-                retry = Retry{req, res.response, now + session::remote::kLimitRetryMs}; // not answered yet: its in-flight bit stays
+                retry.Hold(req, res.response, now + session::remote::kLimitRetryMs); // not answered yet: its in-flight bit stays
                 return;
             }
             finish_order(req, res.response);
@@ -143,26 +142,25 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
     };
     while (!stopping()) {
         sh->busy = true; // set BEFORE taking the order: a closing window that sees "queue empty, not busy" has nothing in flight
-        if (retry && NowMs() >= retry->due_ms) {
-            Retry again = std::move(*retry);
-            retry.reset();
-            send_order(again.req, true);
-            sh->busy = retry.has_value();
+        if (auto again = retry.TakeDue(NowMs())) {
+            send_order(again->req, true);
+            sh->busy = retry.Pending();
             continue;
         }
-        if (auto order = sh->cache.NextOrder()) {
+        // While a retry waits, no other order leaves the queue (it would overwrite the held one).
+        if (retry.CanTakeOrder()) if (auto order = sh->cache.NextOrder()) {
             send_order(*order, false);
-            sh->busy = retry.has_value(); // a retry waiting for its turn is still an order in flight
+            sh->busy = retry.Pending(); // a retry waiting for its turn is still an order in flight
             continue;
         }
-        sh->busy = retry.has_value();
+        sh->busy = retry.Pending();
         if (auto read = sh->cache.NextRead(NowMs())) {
             send_read(*read);
             continue;
         }
         sh->idle.Wait(kIdleTick);
     }
-    if (retry) finish_order(retry->req, retry->last); // closing with a retry pending: answered with what the daemon said
+    if (auto held = retry.Drain()) finish_order(held->req, held->last); // closing with a retry pending: answered with what the daemon said
     std::lock_guard<std::mutex> l(sh->m);
     sh->done = true;
     sh->cv.notify_all();

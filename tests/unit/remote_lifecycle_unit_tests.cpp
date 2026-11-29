@@ -317,4 +317,43 @@ void Test199() {
                  "Test 199: the transport spaces writes of the same op by >= 110 ms (other ops free) and retries a LimitReached answer once, after 250 ms");
 }
 
+// Review 3 of the F6 security patches: two orders in a row that both get LimitReached must both end with a final answer, in order, and
+// none stays in flight (the transport loop below mirrors TransportRun: no new order while a retry is held).
+void Test201() {
+    std::vector<ipc::Request> queue;
+    ipc::Request a; a.op = ipc::Op::SetSetting;
+    ipc::Request b; b.op = ipc::Op::ExcludeGame;
+    queue.push_back(a);
+    queue.push_back(b);
+    ipc::Response limit;
+    limit.ok = false;
+    limit.reason = ipc::Reject::LimitReached;
+    LimitRetryHold hold;
+    std::vector<ipc::Op> answered; // final answers, in the order they came
+    uint64_t now = 0;
+    size_t sends = 0;
+    for (int tick = 0; tick < 100 && (!queue.empty() || hold.Pending()); ++tick, now += 50) {
+        if (auto again = hold.TakeDue(now)) { // retried send: the daemon still says LimitReached, and a retried order is answered as is
+            ++sends;
+            answered.push_back(again->req.op);
+            continue;
+        }
+        if (hold.CanTakeOrder() && !queue.empty()) {
+            const ipc::Request r = queue.front();
+            queue.erase(queue.begin());
+            ++sends;
+            if (OrderPacer::ShouldRetry(limit, false)) hold.Hold(r, limit, now + kLimitRetryMs);
+            else answered.push_back(r.op);
+        }
+    }
+    const bool both_in_order = answered.size() == 2 && answered[0] == ipc::Op::SetSetting && answered[1] == ipc::Op::ExcludeGame;
+    LimitRetryHold closing;
+    closing.Hold(a, limit, 1000);
+    const bool early_none = !closing.TakeDue(999).has_value() && !closing.CanTakeOrder();
+    const auto drained = closing.Drain();
+    const bool drain_ok = drained && drained->req.op == ipc::Op::SetSetting && closing.CanTakeOrder() && !closing.Pending();
+    RecordResult(both_in_order && !hold.Pending() && queue.empty() && sends == 4 && early_none && drain_ok,
+                 "Test 201: two orders that both get LimitReached each end with a final answer, in order, and none stays in flight");
+}
+
 } // namespace vftest

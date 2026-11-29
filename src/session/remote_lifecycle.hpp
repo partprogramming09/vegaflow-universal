@@ -78,6 +78,28 @@ private:
     std::vector<std::pair<ipc::Op, uint64_t>> last_sent_;
 };
 
+// The ONE order that got LimitReached and waits for its second try. While it waits the transport takes no other order from the queue:
+// a second LimitReached would otherwise overwrite it and the first order would never be answered (stuck "in flight").
+class LimitRetryHold {
+public:
+    struct Held { ipc::Request req; ipc::Response last; uint64_t due_ms = 0; };
+    bool CanTakeOrder() const { return !held_.has_value(); }
+    bool Pending() const { return held_.has_value(); }
+    void Hold(const ipc::Request& req, const ipc::Response& last, uint64_t due_ms) { held_ = Held{req, last, due_ms}; }
+    // The held order once its time has come (and releases it); nullopt before that or when nothing is held.
+    std::optional<Held> TakeDue(uint64_t now_ms) {
+        if (!held_ || now_ms < held_->due_ms) return std::nullopt;
+        std::optional<Held> out = std::move(held_);
+        held_.reset();
+        return out;
+    }
+    // Closing: the held order, whatever its time.
+    std::optional<Held> Drain() { std::optional<Held> out = std::move(held_); held_.reset(); return out; }
+
+private:
+    std::optional<Held> held_;
+};
+
 // ---- The window's own "experimental" choice: %LOCALAPPDATA%\VegaFlow\experimental.on ----------------------------------------
 inline constexpr const char* kExperimentalMarkContent = "on\n";
 // ON only when the file reads (through the sandboxed read) with exactly that content; missing, empty, "off", garbage, a directory,
