@@ -62,9 +62,12 @@ OrderBuild Make(ipc::Op op, ipc::Payload payload) {
 }
 
 // A decimal text: digits, optionally one comma or dot and up to `max_decimals` digits. Result scaled by 10^max_decimals.
-// nullopt for anything else (empty, sign, spaces, letters, overflow).
-std::optional<uint64_t> ParseScaled(const std::string& text, int max_decimals) {
-    if (text.empty()) return std::nullopt;
+// nullopt for anything else (empty, sign, inner spaces, letters, overflow).
+std::optional<uint64_t> ParseScaled(const std::string& raw, int max_decimals) {
+    // Spaces and tabs around the number are ignored, as on the local screen; inside it they are not.
+    const size_t first = raw.find_first_not_of(" \t");
+    if (first == std::string::npos) return std::nullopt;
+    const std::string text = raw.substr(first, raw.find_last_not_of(" \t") - first + 1);
     uint64_t whole = 0, frac = 0;
     int frac_digits = 0;
     bool seen_sep = false, any_digit = false;
@@ -141,6 +144,17 @@ std::string OrderFailedText(LinkFailure f) {
     }
 }
 
+std::string FormatSeconds(uint32_t ms) {
+    std::string out = std::to_string(ms / 1000);
+    if (const uint32_t rest = ms % 1000) {
+        std::string frac = std::to_string(rest);
+        frac.insert(0, 3 - frac.size(), '0');
+        while (!frac.empty() && frac.back() == '0') frac.pop_back();
+        out += "," + frac;
+    }
+    return out;
+}
+
 // ---- callbacks -> orders --------------------------------------------------------------------------------------------------
 OrderBuild BuildSetSetting(const std::string& id, bool on) {
     for (const auto& n : kSettingNames) {
@@ -157,9 +171,7 @@ OrderBuild BuildConfigNumber(const std::string& id, const std::string& text) {
         if (!scaled) return Fail(seconds_with_decimals ? "Escribe los segundos como número (por ejemplo 1,5)" : "Escribe un número entero");
         const ipc::NumberLimits range = ipc::NumberRange(n.id);
         if (*scaled < range.min || *scaled > range.max) {
-            auto show = [&](uint32_t v) {
-                return seconds_with_decimals ? std::to_string(v / 1000) + (v % 1000 ? "," + std::to_string(v % 1000) : std::string()) : std::to_string(v);
-            };
+            auto show = [&](uint32_t v) { return seconds_with_decimals ? FormatSeconds(v) : std::to_string(v); };
             return Fail("Ese valor no sirve: debe estar entre " + show(range.min) + " y " + show(range.max) + " " + n.unit);
         }
         return Make(ipc::Op::SetConfigNumber, ipc::ConfigNumberArgs{n.id, static_cast<uint32_t>(*scaled)});
@@ -276,6 +288,11 @@ uint8_t AffectedSnaps(ipc::Op op) {
 // ---- RemoteCache ------------------------------------------------------------------------------------------------------------
 StatusSnapshot RemoteCache::Status() const { std::lock_guard<std::mutex> l(m_); return status_; }
 bool RemoteCache::HasStatus() const { std::lock_guard<std::mutex> l(m_); return has_status_; }
+std::optional<StatusSnapshot> RemoteCache::StatusIfKnown() const {
+    std::lock_guard<std::mutex> l(m_);
+    if (!has_status_) return std::nullopt;
+    return status_;
+}
 SettingsScreenModel RemoteCache::Settings() const { std::lock_guard<std::mutex> l(m_); return settings_; }
 HistoryScreenModel RemoteCache::History() const { std::lock_guard<std::mutex> l(m_); return history_; }
 ConfigScreenModel RemoteCache::Config() const { std::lock_guard<std::mutex> l(m_); return config_; }
@@ -304,7 +321,12 @@ void RemoteCache::NoteUiPoll(Snap snap, uint64_t now_ms) {
     std::lock_guard<std::mutex> l(m_);
     SnapState& s = state_[static_cast<size_t>(snap)];
     // A screen that was not polled for a while was closed: opening it again reads it again.
-    if (snap != Snap::Status && s.polled && now_ms >= s.last_poll_ms && now_ms - s.last_poll_ms > kActiveWindowMs) s.dirty = true;
+    if (snap != Snap::Status && s.polled && now_ms >= s.last_poll_ms && now_ms - s.last_poll_ms > kActiveWindowMs) {
+        s.dirty = true;
+        s.retry_at_ms = 0; // a screen opened again is a new request: no old pause, no spent retries
+        s.failures = 0;
+        s.bad_bodies = 0;
+    }
     s.polled = true;
     s.last_poll_ms = now_ms;
 }
@@ -371,6 +393,9 @@ RemoteCache::SubmitResult RemoteCache::SubmitLocked(const OrderBuild& order, uin
     }
     inflight_settings_ |= bit;
     queue_.push_back(*order.request);
+    // The status shown is about to be outdated by this write: a toggle computed from it now would flip the OLD value. A SetSetting
+    // is the exception: it changes only its own setting, which the in-flight bit above already guards (other toggles stay valid).
+    if (!setting && (AffectedSnaps(order.request->op) & SnapBit(Snap::Status))) status_fresh_ = false;
     out.accepted = true;
     out.text = kSent;
     SetNoticeLocked(out.text, now_ms);
@@ -400,6 +425,8 @@ bool RemoteCache::DueLocked(Snap snap, uint64_t now_ms) const {
         return !s.fetched || s.dirty || since_fetch >= interval;
     }
     if (!recently_polled) return false;
+    // A failed read's pause (a clock that went back far enough counts as over).
+    if (now_ms < s.retry_at_ms && s.retry_at_ms - now_ms <= kRefusedWaitMs + kReadRetryMaxMs) return false;
     if (!s.fetched || s.dirty) return true;
     return snap == Snap::History && since_fetch >= kHistoryPeriodMs;
 }
@@ -467,13 +494,38 @@ bool RemoteCache::StoreRead(Snap snap, const std::vector<uint8_t>& body, uint64_
             break;
         }
     }
-    if (!ok) SetNoticeLocked(kBadSnapshot, now_ms);
-    return ok;
+    SnapState& st = state_[static_cast<size_t>(snap)];
+    if (ok) {
+        st.failures = 0;
+        st.bad_bodies = 0;
+        st.retry_at_ms = 0;
+        return true;
+    }
+    SetNoticeLocked(kBadSnapshot, now_ms);
+    // Not a closed door: ask again, paused and a bounded number of times; after that the screen has to be opened again.
+    if (snap != Snap::Status && st.bad_bodies < kBadBodyRetries) {
+        ++st.bad_bodies;
+        ReadFailedLocked(snap, ReadFailure::NoAnswer, now_ms);
+    }
+    return false;
 }
 
-void RemoteCache::OnReadFailed(Snap snap) {
+void RemoteCache::ReadFailedLocked(Snap snap, ReadFailure why, uint64_t now_ms) {
+    if (snap == Snap::Status) return; // the status retries on its own period
+    SnapState& s = state_[static_cast<size_t>(snap)];
+    s.dirty = true;
+    uint64_t wait = kRefusedWaitMs;
+    if (why == ReadFailure::NoAnswer) {
+        wait = kReadRetryBaseMs << std::min(s.failures, 10u);
+        wait = std::min(wait, kReadRetryMaxMs);
+        ++s.failures;
+    }
+    s.retry_at_ms = now_ms + wait;
+}
+
+void RemoteCache::OnReadFailed(Snap snap, ReadFailure why, uint64_t now_ms) {
     std::lock_guard<std::mutex> l(m_);
-    if (snap != Snap::Status) state_[static_cast<size_t>(snap)].dirty = true; // the status retries on its own period
+    ReadFailedLocked(snap, why, now_ms);
 }
 
 void RemoteCache::MarkDirtyLocked(uint8_t mask) {
@@ -496,6 +548,16 @@ void RemoteCache::OnOrderAnswered(const ipc::Request& request, const ipc::Respon
 
 void RemoteCache::OnOrderFailed(const ipc::Request& request, LinkFailure failure, uint64_t now_ms) {
     std::lock_guard<std::mutex> l(m_);
+    OrderFailedLocked(request, failure, now_ms);
+}
+
+void RemoteCache::OnOrderLost(const ipc::Request& request, LinkFailure failure, uint64_t now_ms) {
+    std::lock_guard<std::mutex> l(m_);
+    OrderFailedLocked(request, failure, now_ms);
+    LinkDownLocked(failure);
+}
+
+void RemoteCache::OrderFailedLocked(const ipc::Request& request, LinkFailure failure, uint64_t now_ms) {
     ReleaseLocked(request);
     SetNoticeLocked(OrderFailedText(failure), now_ms);
     if (failure == LinkFailure::Timeout || failure == LinkFailure::BadReply || failure == LinkFailure::Broken) {
@@ -507,13 +569,20 @@ void RemoteCache::OnOrderFailed(const ipc::Request& request, LinkFailure failure
 
 void RemoteCache::OnLinkUp(uint64_t /*now_ms*/) {
     std::lock_guard<std::mutex> l(m_);
-    if (!link_up_) MarkDirtyLocked(0x3F); // a new link: everything shown may be old
+    if (!link_up_) { // a new link: everything shown may be old, and any pause of a read that failed on the old one is over
+        MarkDirtyLocked(0x3F);
+        for (SnapState& st : state_) { st.retry_at_ms = 0; st.failures = 0; }
+    }
     link_up_ = true;
     dropped_orders_ = 0;
 }
 
 void RemoteCache::OnLinkDown(LinkFailure failure, uint64_t /*now_ms*/) {
     std::lock_guard<std::mutex> l(m_);
+    LinkDownLocked(failure);
+}
+
+void RemoteCache::LinkDownLocked(LinkFailure failure) {
     link_up_ = false;
     ever_failed_ = true;
     failure_ = failure;

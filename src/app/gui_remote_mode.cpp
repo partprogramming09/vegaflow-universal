@@ -76,7 +76,8 @@ struct TransportShared {
     RemoteCache cache;
     IpcPipeClient client; // the ONLY owner of the client: one thread, one request at a time
     std::mutex m;
-    std::condition_variable cv;
+    std::condition_variable cv;           // only "the thread ended" (done); the idle wait is `idle`
+    session::remote::IdleWait idle;       // Wake() from the window / Stop() from the destructor end the transport's idle wait
     bool stop = false;
     bool done = false;
     std::atomic<bool> busy{false}; // the transport thread holds an order it has taken and not answered yet
@@ -94,8 +95,8 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
             sh->cache.OnLinkUp(now);
             sh->cache.OnOrderAnswered(req, res.response, now);
         } else {
-            sh->cache.OnOrderFailed(req, ToFailure(res.error), now); // sets the "may have been applied" text, which outranks the banner
-            sh->cache.OnLinkDown(ToFailure(res.error), now);
+            // One step: the "may have been applied" text (outranks the banner) and the link loss, never one without the other.
+            sh->cache.OnOrderLost(req, ToFailure(res.error), now);
         }
     };
     auto send_read = [&](const ipc::Request& req) {
@@ -103,14 +104,15 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
         const IpcResponseResult res = sh->client.Request(req, kReadTimeoutMs);
         const uint64_t now = NowMs();
         if (!res.ok) {
-            if (snap) sh->cache.OnReadFailed(*snap);
+            if (snap) sh->cache.OnReadFailed(*snap, session::remote::ReadFailure::NoAnswer, now);
             sh->cache.OnLinkDown(ToFailure(res.error), now);
             return;
         }
         sh->cache.OnLinkUp(now);
         if (!snap) return;
+        // A refused read (Refused, LimitReached...) waits before it is asked again; a body that does not decode is retried by StoreRead itself.
         if (res.response.ok) sh->cache.StoreRead(*snap, res.response.body, now);
-        else sh->cache.OnReadFailed(*snap);
+        else sh->cache.OnReadFailed(*snap, session::remote::ReadFailure::Refused, now);
     };
     while (!stopping()) {
         sh->busy = true; // set BEFORE taking the order: a closing window that sees "queue empty, not busy" has nothing in flight
@@ -124,8 +126,7 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
             send_read(*read);
             continue;
         }
-        std::unique_lock<std::mutex> l(sh->m);
-        sh->cv.wait_for(l, kIdleTick, [&] { return sh->stop; });
+        sh->idle.Wait(kIdleTick);
     }
     std::lock_guard<std::mutex> l(sh->m);
     sh->done = true;
@@ -144,6 +145,7 @@ public:
             std::lock_guard<std::mutex> l(sh_->m);
             sh_->stop = true;
         }
+        sh_->idle.Stop();
         sh_->cv.notify_all();
         std::unique_lock<std::mutex> l(sh_->m);
         const auto start = std::chrono::steady_clock::now();
@@ -155,7 +157,7 @@ public:
             sh_->cv.wait_for(l, std::chrono::milliseconds(20));
         }
     }
-    void Wake() { sh_->cv.notify_all(); }
+    void Wake() { sh_->idle.Wake(); }
     // Orders still waiting to leave or unanswered: what a closing window drains for a moment.
     size_t OrdersLeft() const { return sh_->cache.QueuedOrders() + (sh_->busy ? 1u : 0u); }
     // The time a close already spent draining counts against the same bound the destructor keeps.
@@ -189,6 +191,11 @@ void ReadLocalInfo(const std::shared_ptr<LocalInfo>& li) {
     std::lock_guard<std::mutex> l(li->m);
     li->info = std::move(snap);
     li->ready = true;
+}
+
+SystemInfoSnapshot LocalSystemInfo(LocalInfo& li) {
+    std::lock_guard<std::mutex> l(li.m);
+    return li.ready ? li.info : SystemInfoSnapshot{};
 }
 
 // StatusSnapshot -> GuiDashboardData, field by field. system_info comes from this process (LocalInfo), read once at start, so its live
@@ -252,10 +259,7 @@ GuiDashboardData ToDashboard(const StatusSnapshot& s, LocalInfo& li) {
     d.uma_guard_triggered_live = s.uma_guard_triggered_live;
     d.automatic = s.automatic;
     d.uma_guard_enabled = s.uma_guard_enabled;
-    {
-        std::lock_guard<std::mutex> l(li.m);
-        if (li.ready) d.system_info = li.info;
-    }
+    d.system_info = LocalSystemInfo(li);
     return d;
 }
 
@@ -264,7 +268,7 @@ std::wstring LocalPrefPath(const wchar_t* name) {
     wchar_t buf[MAX_PATH] = {};
     const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
     if (len == 0 || len >= MAX_PATH) return {};
-    return std::wstring(buf) + L"\\VegaFlow\\" + name;
+    return session::remote::JoinLocalPref(buf, name); // trailing backslashes of the variable would make a "\\" the guard refuses
 }
 
 } // namespace
@@ -320,8 +324,13 @@ int RunGuiRemoteMode() {
             const uint64_t now = NowMs();
             cache.NoteUiPoll(Snap::Status, now);
             transport.Wake();
-            GuiDashboardData d = cache.HasStatus() ? ToDashboard(cache.Status(), *local_info) : GuiDashboardData{};
-            if (!cache.HasStatus()) d.cpu_summary = d.gpu_summary = "Sin datos: el daemon no está activo";
+            // ONE take of the status: HasStatus() + Status() are two locks and the answer can change between them.
+            const std::optional<StatusSnapshot> known = cache.StatusIfKnown();
+            GuiDashboardData d = known ? ToDashboard(*known, *local_info) : GuiDashboardData{};
+            if (!known) {
+                d.cpu_summary = d.gpu_summary = "Sin datos: el daemon no está activo";
+                d.system_info = LocalSystemInfo(*local_info); // Equipo / Requisitos are the machine's own facts: no daemon needed
+            }
             d.last_action_status = cache.StatusLine(now);
             {
                 std::lock_guard<std::mutex> l(launch->m);
@@ -392,18 +401,21 @@ int RunGuiRemoteMode() {
         // "experimental" choice, kept in memory and in %LOCALAPPDATA%\VegaFlow\experimental.on.
         cb.on_PollSettings = [&]() -> SettingsScreenInputs {
             cache.NoteUiPoll(Snap::Settings, NowMs());
+            transport.Wake();
             return cache.Settings().inputs;
         };
         cb.on_SetSetting = [&](const std::string& id, bool on) { return submit(R::BuildSetSetting(id, on)); };
 
         cb.on_PollHistory = [&] {
             cache.NoteUiPoll(Snap::History, NowMs());
+            transport.Wake();
             return cache.History();
         };
         cb.on_UndoChange = [&](uint64_t id) { return submit(R::BuildUndoOne(id)); };
 
         cb.on_PollConfig = [&] {
             cache.NoteUiPoll(Snap::Config, NowMs());
+            transport.Wake();
             return cache.Config();
         };
         cb.on_SetConfigNumber = [&](const std::string& id, const std::string& text) { return submit(R::BuildConfigNumber(id, text)); };
@@ -412,6 +424,7 @@ int RunGuiRemoteMode() {
 
         cb.on_PollPrograms = [&] {
             cache.NoteUiPoll(Snap::Programs, NowMs());
+            transport.Wake();
             return cache.Programs();
         };
         cb.on_SetCategoryAction = [&](const std::string& id, int action) { return submit(R::BuildCategoryAction(id, action)); };
@@ -423,6 +436,7 @@ int RunGuiRemoteMode() {
 
         cb.on_PollGames = [&] {
             cache.NoteUiPoll(Snap::Games, NowMs());
+            transport.Wake();
             return cache.Games();
         };
         cb.on_RescanSteamLibrary = [&] { return submit(R::BuildNoArgs(ipc::Op::RescanGames)); };
@@ -443,10 +457,10 @@ int RunGuiRemoteMode() {
             WindowsDoctorProbe probe;
             return session::ReadDoctorReport(ui::kVersion, probe).text;
         };
-        cb.on_LoadShowExperimental = [&] { return !experimental_mark.empty() && file_system.Exists(experimental_mark); };
+        cb.on_LoadShowExperimental = [&] { return R::LoadExperimentalMark(file_system, experimental_mark); };
         cb.on_SaveShowExperimental = [&](bool on) {
             if (experimental_mark.empty()) return;
-            if (on) file_system.Write(experimental_mark, "on\n");
+            if (on) file_system.Write(experimental_mark, R::kExperimentalMarkContent);
             else file_system.Remove(experimental_mark);
         };
         WindowsEventSource wake_source(nullptr);
