@@ -87,6 +87,8 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             opts.gui_flag = true;
         } else if (arg == "--daemon") {
             opts.daemon_flag = true;
+        } else if (arg == "--ipc") {
+            opts.ipc_flag = true;
         } else if (arg == "--system-info") {
             opts.system_info_flag = true;
         } else if (arg == "--version") {
@@ -120,6 +122,7 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             std::cout << "  --observe                In the daemon, --monitor and --gui: no automatic changes and no restore-point offer (safe mode on demand).\n";
             std::cout << "  --gui, -g                Launch native zero-overhead Win32/GDI dashboard with system tray support.\n";
             std::cout << "  --daemon                 Run the background daemon (the default mode, explicit; used by the autostart task). Not valid with --gui or --monitor.\n";
+            std::cout << "  --ipc                    Daemon only: also serve the GUI<->daemon named pipe (27 orders; needs Administrator). Not valid with --gui, --monitor, --dry-run or --once.\n";
             std::cout << "  --system-info            Output complete hardware, APU UMA, RAM topology, and OS specs in JSON format.\n";
             std::cout << "  --version                Print the version and exit.\n";
             std::cout << "  --help, -h               Display this help menu.\n";

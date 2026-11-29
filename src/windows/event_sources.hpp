@@ -14,7 +14,9 @@ namespace vegaflow {
 class WindowsEventSource final : public EventSource {
 public:
     // stop_event: signalled by Ctrl+C or the named Global\VegaFlowStop event.
-    explicit WindowsEventSource(HANDLE stop_event);
+    // command_event (optional, auto-reset, owned by the caller and alive longer than this object): signalled by whoever
+    // leaves a request for the loop (F6.3c, the pipe's mailbox); WaitForWake then returns WakeReason::Command.
+    explicit WindowsEventSource(HANDLE stop_event, HANDLE command_event = nullptr);
     ~WindowsEventSource() override;
     WindowsEventSource(const WindowsEventSource&) = delete;
     WindowsEventSource& operator=(const WindowsEventSource&) = delete;
@@ -37,6 +39,7 @@ private:
     bool TakePending(WakeReason& out);
 
     HANDLE stop_event_;
+    HANDLE command_event_;           // may be null
     HANDLE device_event_ = nullptr;  // auto-reset, signalled by the CM callback
     HWINEVENTHOOK foreground_hook_ = nullptr;
     HWND window_ = nullptr;

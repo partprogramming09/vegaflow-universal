@@ -18,6 +18,7 @@ struct WakeSet {
     bool foreground = false;
     bool device = false;
     bool power = false;
+    bool command = false;  // a request of the pipe was waiting (it is drained, never an iteration by itself)
 };
 
 struct WakeLoopHooks {
@@ -25,6 +26,10 @@ struct WakeLoopHooks {
     std::function<bool()> game_active;
     // check_adapters: read the adapter signature in this iteration (device event, safety net, or polling mode).
     std::function<void(const WakeSet&, bool check_adapters)> iterate;
+    // F6.3c: runs the requests the pipe thread left in the mailbox, on THIS thread. Called on waking by Command and once
+    // per turn of the loop (so a lost event only delays a request); a Command wake is never an optimization iteration.
+    // May be null (no --ipc).
+    std::function<void()> drain_commands;
     std::function<void()> cleanup;      // runs exactly once when the loop ends
     std::function<void(const std::string&)> log;
 };

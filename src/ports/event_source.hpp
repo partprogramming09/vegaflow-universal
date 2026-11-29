@@ -6,7 +6,7 @@
 
 namespace vegaflow {
 
-enum class WakeReason { Stop, Foreground, Device, Power, Timer };
+enum class WakeReason { Stop, Foreground, Device, Power, Timer, Command };
 
 class EventSource {
 public:

@@ -170,4 +170,59 @@ void Test114() {
     }
 }
 
+// F6.3c: WakeReason::Command drains the mailbox on the loop thread and is not an optimization iteration.
+void Test180() {
+    using W = WakeReason;
+    auto drive = [](ScriptedEvents& ev, FakeClock& c, uint32_t poll_ms, bool game, int& drains, int& iterations,
+                    bool with_hook, std::vector<int64_t>* iter_at = nullptr) {
+        bool game_flag = game;
+        WakeLoopHooks h;
+        h.should_stop = [] { return false; };
+        h.game_active = [&] { return game_flag; };
+        h.iterate = [&](const WakeSet&, bool) { ++iterations; if (iter_at) iter_at->push_back(c.Ms()); };
+        if (with_hook) h.drain_commands = [&] { ++drains; };
+        RunWakeLoop(ev, c, poll_ms, h);
+    };
+    { // 1. Command -> drain called, no iteration
+        FakeClock c; ScriptedEvents ev(c, {{1000, W::Command}, {2000, W::Stop}});
+        int drains = 0, iters = 0;
+        drive(ev, c, 2500, false, drains, iters, true);
+        RecordResult(drains >= 1 && iters == 0, "Test 180.1: Command -> drain_commands runs, no optimization iteration",
+                     std::to_string(drains) + " drains, " + std::to_string(iters) + " iterations");
+    }
+    { // 2. the drain also runs once per turn, without any Command event
+        FakeClock c; ScriptedEvents ev(c, {{1000, W::Foreground}, {2000, W::Stop}});
+        int drains = 0, iters = 0;
+        drive(ev, c, 2500, false, drains, iters, true);
+        RecordResult(drains >= 1 && iters == 1, "Test 180.2: drain_commands also runs on every turn of the loop",
+                     std::to_string(drains) + " drains");
+    }
+    { // 3. no drain hook (no --ipc): Command is harmless and still no iteration
+        FakeClock c; ScriptedEvents ev(c, {{1000, W::Command}, {2000, W::Stop}});
+        int drains = 0, iters = 0;
+        drive(ev, c, 2500, false, drains, iters, false);
+        RecordResult(drains == 0 && iters == 0, "Test 180.3: null drain_commands -> Command is ignored without a crash");
+    }
+    { // 4. commands arriving all the time do not starve the heartbeat: the game timer still fires at its deadline
+        std::vector<ScriptedEvents::Ev> s;
+        for (int t = 100; t < 2500; t += 100) s.push_back({t, W::Command});
+        s.push_back({2500, W::Timer});
+        s.push_back({3000, W::Stop});
+        FakeClock c; ScriptedEvents ev(c, s);
+        int drains = 0, iters = 0;
+        std::vector<int64_t> at;
+        drive(ev, c, 2500, true, drains, iters, true, &at);
+        RecordResult(iters >= 1 && !at.empty() && at[0] <= 2500 && drains >= 24,
+                     "Test 180.4: a stream of Command wakes does not delay the game iteration past its timer",
+                     std::to_string(iters) + " iterations, first at " + std::to_string(at.empty() ? -1 : at[0]));
+    }
+    { // 5. Command inside the coalescing gap is drained, not lost, and does not add an iteration
+        FakeClock c; ScriptedEvents ev(c, {{0, W::Foreground}, {100, W::Foreground}, {200, W::Command}, {400, W::Stop}});
+        int drains = 0, iters = 0;
+        drive(ev, c, 2500, false, drains, iters, true);
+        RecordResult(drains >= 1 && iters == 2, "Test 180.5: Command during the 250 ms gap is drained; only the two Foreground wakes iterate",
+                     std::to_string(drains) + " drains, " + std::to_string(iters) + " iterations");
+    }
+}
+
 } // namespace vftest

@@ -11,6 +11,7 @@ void Merge(WakeSet& set, WakeReason r) {
     if (r == WakeReason::Foreground) set.foreground = true;
     if (r == WakeReason::Device) set.device = true;
     if (r == WakeReason::Power) set.power = true;
+    if (r == WakeReason::Command) set.command = true;
 }
 
 } // namespace
@@ -24,12 +25,25 @@ void RunWakeLoop(EventSource& events, const Clock& clock, uint32_t poll_interval
     bool has_last = false;
     steady_clock::time_point last{};
 
+    auto drain = [&] { if (hooks.drain_commands) hooks.drain_commands(); };
+
     while (!hooks.should_stop()) {
+        drain();
         const bool game = hooks.game_active();
         const uint32_t timeout = !event_mode ? kPollFallbackMs
                                : game        ? std::max(poll_interval_ms, kMinWakeGapMs)
                                              : kIdleSafetyNetMs;
-        const WakeReason reason = events.WaitForWake(timeout);
+        // A request is served and the wait goes on until the SAME deadline: commands cannot starve the heartbeat.
+        const auto wait_deadline = clock.Now() + milliseconds(timeout);
+        WakeReason reason = events.WaitForWake(timeout);
+        while (reason == WakeReason::Command) {
+            drain();
+            if (hooks.should_stop()) { reason = WakeReason::Stop; break; }  // e.g. an order asked the daemon to shut down
+            const auto now = clock.Now();
+            if (now >= wait_deadline) { reason = WakeReason::Timer; break; }
+            reason = events.WaitForWake(static_cast<uint32_t>(
+                std::max<int64_t>(1, duration_cast<milliseconds>(wait_deadline - now).count())));
+        }
         if (reason == WakeReason::Stop) break;
         WakeSet set;
         Merge(set, reason);
@@ -44,6 +58,7 @@ void RunWakeLoop(EventSource& events, const Clock& clock, uint32_t poll_interval
                 const WakeReason r = events.WaitForWake(static_cast<uint32_t>(left));
                 if (r == WakeReason::Stop) { stopped = true; break; }
                 Merge(set, r);
+                if (r == WakeReason::Command) drain();
             }
         }
         if (stopped) break;

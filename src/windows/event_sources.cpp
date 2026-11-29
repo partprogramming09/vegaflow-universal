@@ -43,7 +43,8 @@ constexpr wchar_t kWindowClass[] = L"VegaFlowPowerSink";
 
 } // namespace
 
-WindowsEventSource::WindowsEventSource(HANDLE stop_event) : stop_event_(stop_event) {
+WindowsEventSource::WindowsEventSource(HANDLE stop_event, HANDLE command_event)
+    : stop_event_(stop_event), command_event_(command_event) {
     g_source = this;
     device_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
@@ -133,11 +134,16 @@ WakeReason WindowsEventSource::WaitForWake(uint32_t timeout_ms) {
         if (TakePending(r)) return r;
         const ULONGLONG now = GetTickCount64();
         const DWORD left = now >= deadline ? 0 : static_cast<DWORD>(deadline - now);
-        const HANDLE handles[2] = {stop_event_, device_event_};
-        const DWORD count = device_event_ ? 2 : 1;
+        // stop first (the lowest index wins when several are signalled), then the device event, then the command event.
+        HANDLE handles[3] = {stop_event_, nullptr, nullptr};
+        DWORD count = 1;
+        DWORD device_index = MAXDWORD, command_index = MAXDWORD;
+        if (device_event_) { device_index = count; handles[count++] = device_event_; }
+        if (command_event_) { command_index = count; handles[count++] = command_event_; }
         const DWORD res = MsgWaitForMultipleObjectsEx(count, handles, left, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (res == WAIT_OBJECT_0) return WakeReason::Stop;
-        if (res == WAIT_OBJECT_0 + 1 && count == 2) return WakeReason::Device;
+        if (device_index != MAXDWORD && res == WAIT_OBJECT_0 + device_index) return WakeReason::Device;
+        if (command_index != MAXDWORD && res == WAIT_OBJECT_0 + command_index) return WakeReason::Command;
         if (res == WAIT_OBJECT_0 + count) { Pump(); continue; }
         if (res == WAIT_TIMEOUT) return WakeReason::Timer;
         return WakeReason::Stop;  // WAIT_FAILED: leave the loop and clean up rather than spin

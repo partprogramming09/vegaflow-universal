@@ -29,6 +29,7 @@ struct CliOptions {
     bool monitor_flag = false;
     bool gui_flag = false;
     bool daemon_flag = false; // --daemon: the default mode said out loud (RunDaemon); scheduled tasks start with it
+    bool ipc_flag = false;    // --ipc: the daemon also serves the GUI<->daemon pipe (F6.3c); only valid in daemon mode
     bool system_info_flag = false;
     std::string dxvk_remove_path;
 };
@@ -38,6 +39,10 @@ struct CliOptions {
 inline const char* ModeFlagConflict(const CliOptions& opts) {
     if (opts.daemon_flag && opts.gui_flag) return "--daemon cannot be combined with --gui";
     if (opts.daemon_flag && opts.monitor_flag) return "--daemon cannot be combined with --monitor";
+    if (opts.ipc_flag && opts.gui_flag) return "--ipc cannot be combined with --gui";
+    if (opts.ipc_flag && opts.monitor_flag) return "--ipc cannot be combined with --monitor";
+    if (opts.ipc_flag && opts.dry_run_flag) return "--ipc cannot be combined with --dry-run";
+    if (opts.ipc_flag && opts.once_flag) return "--ipc cannot be combined with --once";
     return nullptr;
 }
 

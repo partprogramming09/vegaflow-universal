@@ -194,6 +194,9 @@ void Test176();  // F6.3a-2 the six reads: snapshots round-trip field by field, 
 void Test175();  // F6.3a-2 snapshot codec: bounded strings and lists, never reads outside the buffer
 void Test177();  // F6.3b pipe name, SDDL and client admission rule (pure)
 void Test178();  // F6.3b IPC pipe server on a real Windows named pipe
+void Test179();  // F6.3c CommandMailbox: pipe thread -> loop thread hand-over (FIFO, timeout, full queue, Close)
+void Test180();  // F6.3c wake loop: WakeReason::Command drains the mailbox and does not run an iteration
+void Test181();  // F6.3c --ipc flag conflicts
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 
 } // namespace vftest

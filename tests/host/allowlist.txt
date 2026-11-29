@@ -65,6 +65,7 @@ src src/session/window_fit.cpp
 src src/session/memory_screen.cpp
 src src/session/sidebar_nav.cpp
 src src/session/wake_loop.cpp
+src src/session/command_mailbox.cpp
 src src/session/welcome.cpp
 
 test tests/unit/contrast_unit_tests.cpp
@@ -101,6 +102,7 @@ test tests/unit/settings_screen_unit_tests.cpp
 test tests/unit/gui_cadence_unit_tests.cpp
 test tests/unit/ui_identity_unit_tests.cpp
 test tests/unit/wake_loop_unit_tests.cpp
+test tests/unit/command_mailbox_unit_tests.cpp
 
 exclude tests/unit/cli_forward_unit_tests.cpp compile
 exclude tests/unit/device_profile_unit_tests.cpp compile
