@@ -84,4 +84,7 @@ private:
 // True if `s` is at most kMaxStringBytes, has no NUL and is well-formed UTF-8 (no overlongs, surrogates or > U+10FFFF).
 bool IsWireString(const std::string& s);
 
+// Makes any text fit the wire: drops NUL bytes and invalid UTF-8, then cuts to kMaxStringBytes at a character boundary.
+std::string Clip(const std::string& s);
+
 } // namespace vegaflow::snapshot

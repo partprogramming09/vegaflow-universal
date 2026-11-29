@@ -176,8 +176,9 @@ bool ControlSurface::Bucket::Take(std::chrono::steady_clock::time_point now) {
 }
 
 ControlSurface::ControlSurface(SettingsActions& settings, ConfigActions& config_actions, GameActions& games, const app::AppConfig& config,
-                               const Clock& clock, ControlHooks hooks)
+                               const Clock& clock, ControlHooks hooks, ReadSources sources)
     : settings_(settings), config_actions_(config_actions), games_(games), config_(config), clock_(clock), hooks_(std::move(hooks)),
+      sources_(std::move(sources)),
       writes_{kRateBurst, kRateTokensPerSecond, kRateBurst, clock.Now()}, reads_{kReadBurst, kReadRatePerSecond, kReadBurst, clock.Now()} {}
 
 // True if this costly order may run now; records the moment. Checked after the bucket, before anything is executed.
@@ -197,7 +198,8 @@ ipc::Response ControlSurface::Handle(const ipc::Request& request) {
     rsp.op = request.op;
     Reject why = Reject::None;
     if (ipc::IsRead(request.op)) {
-        if (!reads_.Take(clock_.Now())) why = Reject::LimitReached; // F6.3a-2 fills the body
+        // Every read spends the read bucket first, even one that will be refused.
+        why = reads_.Take(clock_.Now()) ? Read(request, rsp.body) : Reject::LimitReached;
     } else if (!writes_.Take(clock_.Now()) || !Cooldown(request.op)) {
         why = Reject::LimitReached;
     } else {
@@ -208,6 +210,46 @@ ipc::Response ControlSurface::Handle(const ipc::Request& request) {
         rsp.reason = why;
     }
     return rsp;
+}
+
+// The six reads: the model from its source, as bytes. No source = Refused; a body over 64 KiB = LimitReached.
+Reject ControlSurface::Read(const ipc::Request& request, std::vector<uint8_t>& body) {
+    Body encoded;
+    switch (request.op) {
+        case Op::GetStatus:
+            if (!sources_.status) return Reject::Refused;
+            encoded = EncodeStatus(sources_.status());
+            break;
+        case Op::GetSettings:
+            if (!sources_.settings) return Reject::Refused;
+            encoded = EncodeSettings(sources_.settings());
+            break;
+        case Op::GetHistory: {
+            const auto* a = std::get_if<ipc::HistoryArgs>(&request.payload);
+            if (!sources_.history || !a) return Reject::Refused;
+            HistorySnapshot h = sources_.history(a->since_revision);
+            h.modified = !(a->since_revision != 0 && a->since_revision == h.revision);
+            if (!h.modified) h.model = {};
+            encoded = EncodeHistory(h);
+            break;
+        }
+        case Op::GetConfig:
+            if (!sources_.config) return Reject::Refused;
+            encoded = EncodeConfig(sources_.config());
+            break;
+        case Op::GetPrograms:
+            if (!sources_.programs) return Reject::Refused;
+            encoded = EncodePrograms(sources_.programs());
+            break;
+        case Op::GetGames:
+            if (!sources_.games) return Reject::Refused;
+            encoded = EncodeGames(sources_.games());
+            break;
+        default: return Reject::Refused;
+    }
+    if (!encoded) return Reject::LimitReached;
+    body = std::move(*encoded);
+    return Reject::None;
 }
 
 // An order is ok only if the state it wanted is there afterwards: every check below reads config_ again.

@@ -106,7 +106,14 @@ struct Rig {
         } else {
             h.audit = log;
         }
-        surface = std::make_unique<gs::ControlSurface>(*settings, *config_actions, *game_actions, config, clock, h);
+        gs::ReadSources sources; // the reads of F6.3a-2 need a source; empty models are enough here (their content is Test 176)
+        sources.status = [] { return vegaflow::StatusSnapshot{}; };
+        sources.settings = [] { return vegaflow::SettingsScreenModel{}; };
+        sources.history = [](uint64_t) { gs::HistorySnapshot h; h.revision = 1; return h; };
+        sources.config = [] { return gs::ConfigScreenModel{}; };
+        sources.programs = [] { return gs::ProgramsScreenModel{}; };
+        sources.games = [] { return gs::GamesScreenModel{}; };
+        surface = std::make_unique<gs::ControlSurface>(*settings, *config_actions, *game_actions, config, clock, h, std::move(sources));
     }
 
     ipc::Response Do(ipc::Op op, ipc::Payload p, uint32_t id = 9) { return surface->Handle(ipc::Request{id, op, std::move(p)}); }
@@ -114,6 +121,7 @@ struct Rig {
 };
 
 bool Ok(const ipc::Response& r) { return r.ok && r.reason == ipc::Reject::None && r.body.empty(); }
+bool OkRead(const ipc::Response& r) { return r.ok && r.reason == ipc::Reject::None && !r.body.empty(); } // a read carries its snapshot
 bool Rejected(const ipc::Response& r, ipc::Reject why) { return !r.ok && r.reason == why && r.body.empty(); }
 
 struct Row {
@@ -342,7 +350,7 @@ void Test174() {
         const size_t w = r.Writes();
         const auto cfg_rsp = r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, 2500});
         const bool unchanged = Rejected(cfg_rsp, Reject::LimitReached) && r.config.poll_interval_ms == 1500 && r.Writes() == w;
-        const bool reads_free = Ok(r.Do(Op::GetStatus, ipc::Empty{}));
+        const bool reads_free = OkRead(r.Do(Op::GetStatus, ipc::Empty{}));
         r.clock.Advance(std::chrono::seconds(1));
         size_t again = 0;
         for (int i = 0; i < 40; ++i) again += Ok(undo()) ? 1 : 0;
@@ -360,15 +368,15 @@ void Test174() {
         RecordResult(back && same, "Test 174.8b: a clock that goes backwards adds no tokens");
     }
 
-    // 9. The six reads answer ok with an empty body and run no hook.
+    // 9. The six reads answer ok with a snapshot body and run no hook.
     {
         Rig r;
         size_t bad = 0;
         for (Op op : {Op::GetStatus, Op::GetSettings, Op::GetHistory, Op::GetConfig, Op::GetPrograms, Op::GetGames}) {
             const ipc::Payload p = op == Op::GetHistory ? ipc::Payload{ipc::HistoryArgs{3}} : ipc::Payload{ipc::Empty{}};
-            if (!Ok(r.Do(op, p, 5))) ++bad;
+            if (!OkRead(r.Do(op, p, 5))) ++bad;
         }
-        RecordResult(bad == 0 && r.hook_log.empty() && r.audit.empty(), "Test 174.9: the six reads answer ok with an empty body");
+        RecordResult(bad == 0 && r.hook_log.empty() && r.audit.empty(), "Test 174.9: the six reads answer ok with a snapshot body");
     }
 
     // 10. A payload that does not belong to the order is Refused, not a crash.
@@ -484,12 +492,12 @@ void Test174() {
     {
         Rig r;
         size_t ok = 0;
-        for (int i = 0; i < 40; ++i) ok += Ok(r.Do(Op::GetGames, ipc::Empty{})) ? 1 : 0;
+        for (int i = 0; i < 40; ++i) ok += OkRead(r.Do(Op::GetGames, ipc::Empty{})) ? 1 : 0;
         const bool burst = ok == 40 && Rejected(r.Do(Op::GetGames, ipc::Empty{}), Reject::LimitReached);
         const bool writes_free = Ok(r.Do(Op::UndoOne, ipc::JournalArgs{1}));
         r.clock.Advance(std::chrono::seconds(1));
         size_t again = 0;
-        for (int i = 0; i < 30; ++i) again += Ok(r.Do(Op::GetStatus, ipc::Empty{})) ? 1 : 0;
+        for (int i = 0; i < 30; ++i) again += OkRead(r.Do(Op::GetStatus, ipc::Empty{})) ? 1 : 0;
         RecordResult(burst && writes_free && again == 20, "Test 174.15: reads are limited to 20/s with a burst of 40, apart from the writes", std::to_string(again));
     }
 }

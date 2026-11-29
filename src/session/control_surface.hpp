@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "model/ipc_protocol.hpp"
 #include "ports/clock.hpp"
@@ -26,7 +27,9 @@
 #include "session/config.hpp"
 #include "session/config_actions.hpp"
 #include "session/game_actions.hpp"
+#include "model/status_snapshot.hpp"
 #include "session/settings_actions.hpp"
+#include "session/snapshots.hpp"
 
 namespace vegaflow::session {
 
@@ -54,15 +57,28 @@ struct ControlHooks {
     std::function<bool(bool)> answer_restore_point_offer;            // arg: accepted; false = no offer was open
 };
 
+// Where each read gets its model (called on the handler thread, like Handle). A null function = that read is not available.
+// history(since): the journal's revision and its rows; if `since` is not 0 and equals the revision the rows are dropped
+// and only the "not modified" header is sent, so a source may skip building them in that case.
+struct ReadSources {
+    std::function<StatusSnapshot()> status;
+    std::function<SettingsScreenModel()> settings;
+    std::function<HistorySnapshot(uint64_t since)> history;
+    std::function<ConfigScreenModel()> config;
+    std::function<ProgramsScreenModel()> programs;
+    std::function<GamesScreenModel()> games;
+};
+
 class ControlSurface final : public IpcHandler {
 public:
     // `config` is the same object the actions edit; it is read to count exceptions and manual games.
     ControlSurface(SettingsActions& settings, ConfigActions& config_actions, GameActions& games, const app::AppConfig& config,
-                   const Clock& clock, ControlHooks hooks);
+                   const Clock& clock, ControlHooks hooks, ReadSources sources = {});
 
     ipc::Response Handle(const ipc::Request& request) override;
 
 private:
+    ipc::Reject Read(const ipc::Request& request, std::vector<uint8_t>& body);
     ipc::Reject Dispatch(const ipc::Request& request);
     ipc::Reject EditException(const ipc::ExceptionArgs& a);
     ipc::Reject EditManualGame(const ipc::ManualGameArgs& a);
@@ -85,6 +101,7 @@ private:
     const app::AppConfig& config_;
     const Clock& clock_;
     ControlHooks hooks_;
+    ReadSources sources_;
     Bucket writes_;
     Bucket reads_;
     std::map<ipc::Op, std::chrono::steady_clock::time_point> last_run_; // costly orders: when each one last passed

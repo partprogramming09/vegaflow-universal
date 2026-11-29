@@ -30,6 +30,23 @@ bool IsWireString(const std::string& s) {
     return true;
 }
 
+std::string Clip(const std::string& s) {
+    std::string out;
+    size_t i = 0;
+    while (i < s.size() && out.size() < kMaxStringBytes) {
+        // Try the longest well-formed character starting here (1 to 4 bytes); a byte that starts none is dropped.
+        size_t len = 0;
+        for (size_t n = 1; n <= 4 && i + n <= s.size(); ++n) {
+            if (IsWireString(s.substr(i, n))) { len = n; break; }
+        }
+        if (len == 0) { ++i; continue; }
+        if (out.size() + len > kMaxStringBytes) break;
+        out.append(s, i, len);
+        i += len;
+    }
+    return out;
+}
+
 void Writer::U8(uint8_t v) { bytes_.push_back(v); }
 void Writer::U16(uint16_t v) { for (int i = 0; i < 2; ++i) bytes_.push_back(static_cast<uint8_t>(v >> (8 * i))); }
 void Writer::U32(uint32_t v) { for (int i = 0; i < 4; ++i) bytes_.push_back(static_cast<uint8_t>(v >> (8 * i))); }
