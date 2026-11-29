@@ -182,6 +182,7 @@ Check 'config.json sigue con 2222' ((Get-Content $cfg -Raw) -match '"poll_interv
 if ($Shell) {
     $task = Get-ScheduledTask -TaskName 'VegaFlow' -ErrorAction SilentlyContinue
     Check '-Autostart: la tarea apunta al exe instalado' ([bool]$task -and [bool]($task.Actions | Where-Object { $_.Execute -ieq $exe }))
+    Check '-Autostart: la tarea lanza el daemon con --daemon' ([bool]$task -and [bool]($task.Actions | Where-Object { $_.Execute -ieq $exe -and $_.Arguments -eq '--daemon' }))
 }
 
 Write-Host '5. Un cambio real con el daemon instalado'
