@@ -8,7 +8,9 @@
 namespace vegaflow {
 
 // Steam's install folder from the registry (HKCU SteamPath, then HKLM InstallPath), or the default folder if it exists.
-// Empty if none exists.
+// Empty if none exists. `trusted_only` skips HKCU (see steam_path_policy.hpp); the no-argument form sets it when this process
+// is elevated, so the elevated daemon never trusts a value an unelevated process could have written.
+std::wstring FindSteamInstallPath(bool trusted_only);
 std::wstring FindSteamInstallPath();
 
 // The library folders listed in <steam_install>\steamapps\libraryfolders.vdf, in file order, with steam_install itself

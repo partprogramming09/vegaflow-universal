@@ -1,6 +1,7 @@
 #include "optimize/steam/steam_engine_optimizer.hpp"
 #include "optimize/steam/steam_internal.hpp"
 #include "optimize/dxvk_manager.hpp"
+#include "windows/steam_path_policy.hpp"
 #include "windows/steam_paths.hpp"
 
 namespace vegaflow {
@@ -105,7 +106,8 @@ std::vector<SteamGameEntry> SteamEngineOptimizer::ScanSteamLibrary() {
                     ContainsInsensitive(name, "Steam Linux Runtime")) {
                     continue;
                 }
-                if (installdir.empty()) continue;
+                // The manifest is data from outside: installdir must be one plain folder name (no "..", separators or drive).
+                if (!IsSafeInstallDirName(installdir)) continue;
 
                 std::filesystem::path install_path = sdir / L"common" / Utf8ToWide(installdir);
                 if (std::filesystem::exists(install_path, ec) && std::filesystem::is_directory(install_path, ec)) {

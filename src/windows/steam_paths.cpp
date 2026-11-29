@@ -1,7 +1,9 @@
 #include "windows/steam_paths.hpp"
 #include "bridge/ffi_callback_guard.hpp"
 #include "bridge/rust_bridge.h"
+#include "windows/privileges.hpp"
 #include "windows/registry.hpp"
+#include "windows/steam_path_policy.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -36,18 +38,24 @@ void AddUnique(std::vector<std::wstring>& list, std::wstring path) {
 
 } // namespace
 
-std::wstring FindSteamInstallPath() {
-    std::wstring path;
-    if (QueryRegString(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", path)) {
+std::wstring FindSteamInstallPath() { return FindSteamInstallPath(PrivilegeManager::IsProcessElevated()); }
+
+std::wstring FindSteamInstallPath(bool trusted_only) {
+    for (const SteamPathSource source : SteamPathSources(trusted_only)) {
+        std::wstring path;
+        switch (source) {
+            case SteamPathSource::HkcuSteamPath:
+                if (!QueryRegString(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", path)) continue;
+                break;
+            case SteamPathSource::HklmInstallPath:
+                if (!QueryRegString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath", path)) continue;
+                break;
+            case SteamPathSource::DefaultFolder: path = L"C:\\Program Files (x86)\\Steam"; break;
+        }
         std::replace(path.begin(), path.end(), L'/', L'\\');
         if (IsDirectory(path)) return path;
     }
-    if (QueryRegString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath", path)) {
-        std::replace(path.begin(), path.end(), L'/', L'\\');
-        if (IsDirectory(path)) return path;
-    }
-    const std::wstring fallback = L"C:\\Program Files (x86)\\Steam";
-    return IsDirectory(fallback) ? fallback : L"";
+    return L"";
 }
 
 std::vector<std::wstring> ReadSteamLibraryFolders(const std::wstring& steam_install) {

@@ -204,6 +204,7 @@ void Test185();  // F6.4b review fixes: settings inputs, uncertain orders, toggl
 void Test186();  // F6.4c daemon activation states (pure)
 void Test187();  // F6.4c close decision, bounded drain, start-up notices (pure)
 void Test188();  // F6.4c GUI preferences file (pure)
+void Test198();  // security review: Steam path sources and installdir names (pure)
 void Test197();  // security review: write-order cooldown and ExcludeGame cap (pure)
 void Test196();  // security review: GiveBackAll keeps --observe (pure)
 void Test195();  // security review: restricted pipe clients refused (pure)
