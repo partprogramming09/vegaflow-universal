@@ -138,9 +138,9 @@ struct GuiCallbacks {
     std::function<std::string()> on_ToggleVramOverride;
     // Ajustes del sistema screen: what the machine and the settings look like now, and turning one on or off by id.
     std::function<SettingsScreenInputs()> on_PollSettings;
-    // F6.4b (`--gui --ipc`): the daemon already built the rows; when set, the screen shows this model instead of building one
-    // from on_PollSettings' inputs. An empty model (no snapshot yet) shows "nothing to show".
-    std::function<SettingsScreenModel()> on_PollSettingsModel;
+    // F6.4b: where the "experimental features" choice of Ajustes lives (a GUI preference). Unset = in memory only, off at start.
+    std::function<bool()> on_LoadShowExperimental;
+    std::function<void(bool)> on_SaveShowExperimental;
     std::function<std::string(const std::string& setting_id, bool turn_on)> on_SetSetting;
     std::function<session::HistoryScreenModel()> on_PollHistory;
     std::function<std::string(uint64_t journal_id)> on_UndoChange; // undoes one row of Historial

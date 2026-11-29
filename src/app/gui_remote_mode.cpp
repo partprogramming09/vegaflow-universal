@@ -11,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -19,7 +20,9 @@
 #include "app/doctor_probe.hpp"
 #include "ports/text_convert.hpp"
 #include "session/doctor.hpp"
+#include "app/system_reads.hpp"
 #include "session/remote_cache.hpp"
+#include "session/system_info.hpp"
 #include "session/welcome.hpp"
 #include "ui/app_identity.hpp"
 #include "ui/gui_window.hpp"
@@ -62,79 +65,116 @@ std::optional<Snap> SnapOf(ipc::Op op) {
     return std::nullopt;
 }
 
-// The ONLY owner of the IpcPipeClient: one thread, one request at a time.
-class Transport {
-public:
-    explicit Transport(RemoteCache& cache) : cache_(cache), thread_([this] { Run(); }) {}
-    ~Transport() {
-        {
-            std::lock_guard<std::mutex> l(m_);
-            stop_ = true;
-        }
-        cv_.notify_all();
-        client_.Close(); // bounded by the deadline of a request in flight
-        thread_.join();
-    }
-    void Wake() { cv_.notify_all(); }
-
-private:
-    void Run() {
-        for (;;) {
-            if (Stopping()) return;
-            if (auto order = cache_.NextOrder()) {
-                SendOrder(*order);
-                continue;
-            }
-            if (auto read = cache_.NextRead(NowMs())) {
-                SendRead(*read);
-                continue;
-            }
-            std::unique_lock<std::mutex> l(m_);
-            cv_.wait_for(l, kIdleTick, [this] { return stop_; });
-        }
-    }
-    bool Stopping() {
-        std::lock_guard<std::mutex> l(m_);
-        return stop_;
-    }
-    void SendOrder(const ipc::Request& req) {
-        const IpcResponseResult res = client_.Request(req, kWriteTimeoutMs);
-        const uint64_t now = NowMs();
-        if (res.ok) {
-            cache_.OnLinkUp(now);
-            cache_.OnOrderAnswered(req, res.response, now);
-        } else {
-            cache_.OnOrderFailed(req, ToFailure(res.error), now); // before OnLinkDown: it keeps the sentence in the bar
-            cache_.OnLinkDown(ToFailure(res.error), now);
-        }
-    }
-    void SendRead(const ipc::Request& req) {
-        const auto snap = SnapOf(req.op);
-        const IpcResponseResult res = client_.Request(req, kReadTimeoutMs);
-        const uint64_t now = NowMs();
-        if (!res.ok) {
-            if (snap) cache_.OnReadFailed(*snap);
-            cache_.OnLinkDown(ToFailure(res.error), now);
-            return;
-        }
-        cache_.OnLinkUp(now);
-        if (!snap) return;
-        if (res.response.ok) cache_.StoreRead(*snap, res.response.body, now);
-        else cache_.OnReadFailed(*snap);
-    }
-
-    RemoteCache& cache_;
-    IpcPipeClient client_;
-    std::mutex m_;
-    std::condition_variable cv_;
-    bool stop_ = false;
-    std::thread thread_; // last: starts when everything above exists
+// Everything the transport thread touches lives here, behind a shared_ptr that the thread itself holds: if the window closes while a
+// request is still waiting for its deadline, the thread is let go (detached) and keeps this alive on its own; nothing of the window
+// (callbacks, UI state) is reachable from it.
+struct TransportShared {
+    RemoteCache cache;
+    IpcPipeClient client; // the ONLY owner of the client: one thread, one request at a time
+    std::mutex m;
+    std::condition_variable cv;
+    bool stop = false;
+    bool done = false;
 };
 
-// StatusSnapshot -> GuiDashboardData, field by field. NOT carried by the snapshot, so left at the GuiDashboardData default:
-// active_game_path (a machine path, deliberately not sent) and system_info (the Equipo/Requisitos screens' free text; not one
-// of the six reads). is_elevated is the DAEMON's elevation: the window itself is never elevated.
-GuiDashboardData ToDashboard(const StatusSnapshot& s) {
+void TransportRun(const std::shared_ptr<TransportShared>& sh) {
+    auto stopping = [&] {
+        std::lock_guard<std::mutex> l(sh->m);
+        return sh->stop;
+    };
+    auto send_order = [&](const ipc::Request& req) {
+        const IpcResponseResult res = sh->client.Request(req, kWriteTimeoutMs);
+        const uint64_t now = NowMs();
+        if (res.ok) {
+            sh->cache.OnLinkUp(now);
+            sh->cache.OnOrderAnswered(req, res.response, now);
+        } else {
+            sh->cache.OnOrderFailed(req, ToFailure(res.error), now); // sets the "may have been applied" text, which outranks the banner
+            sh->cache.OnLinkDown(ToFailure(res.error), now);
+        }
+    };
+    auto send_read = [&](const ipc::Request& req) {
+        const auto snap = SnapOf(req.op);
+        const IpcResponseResult res = sh->client.Request(req, kReadTimeoutMs);
+        const uint64_t now = NowMs();
+        if (!res.ok) {
+            if (snap) sh->cache.OnReadFailed(*snap);
+            sh->cache.OnLinkDown(ToFailure(res.error), now);
+            return;
+        }
+        sh->cache.OnLinkUp(now);
+        if (!snap) return;
+        if (res.response.ok) sh->cache.StoreRead(*snap, res.response.body, now);
+        else sh->cache.OnReadFailed(*snap);
+    };
+    while (!stopping()) {
+        if (auto order = sh->cache.NextOrder()) {
+            send_order(*order);
+            continue;
+        }
+        if (auto read = sh->cache.NextRead(NowMs())) {
+            send_read(*read);
+            continue;
+        }
+        std::unique_lock<std::mutex> l(sh->m);
+        sh->cv.wait_for(l, kIdleTick, [&] { return sh->stop; });
+    }
+    std::lock_guard<std::mutex> l(sh->m);
+    sh->done = true;
+    sh->cv.notify_all();
+}
+
+class Transport {
+public:
+    explicit Transport(std::shared_ptr<TransportShared> sh) : sh_(std::move(sh)) {
+        std::shared_ptr<TransportShared> mine = sh_;
+        thread_ = std::thread([mine] { TransportRun(mine); });
+    }
+    // The window thread never waits for the pipe: ask the thread to stop, give it kShutdownJoinMs, then let it go.
+    ~Transport() {
+        {
+            std::lock_guard<std::mutex> l(sh_->m);
+            sh_->stop = true;
+        }
+        sh_->cv.notify_all();
+        std::unique_lock<std::mutex> l(sh_->m);
+        const auto start = std::chrono::steady_clock::now();
+        for (;;) {
+            const uint64_t waited = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+            const auto step = session::remote::ShutdownAction(sh_->done, waited);
+            if (step == session::remote::ShutdownStep::Join) { l.unlock(); thread_.join(); return; }
+            if (step == session::remote::ShutdownStep::Detach) { l.unlock(); thread_.detach(); return; }
+            sh_->cv.wait_for(l, std::chrono::milliseconds(20));
+        }
+    }
+    void Wake() { sh_->cv.notify_all(); }
+
+private:
+    std::shared_ptr<TransportShared> sh_;
+    std::thread thread_;
+};
+
+// The machine's own facts (Equipo, Requisitos): static, readable without administrator rights (the same read as --system-info,
+// which runs before any elevation), so the window reads them itself once instead of asking the daemon. A thread, because the read
+// takes a while; the window shows the empty snapshot until it ends, and never waits for it.
+struct LocalInfo {
+    std::mutex m;
+    SystemInfoSnapshot info;
+    bool ready = false;
+};
+
+void ReadLocalInfo(const std::shared_ptr<LocalInfo>& li) {
+    WindowsSystemReads reads;
+    SystemInfoSnapshot snap = SystemInfo::Gather(reads, true);
+    std::lock_guard<std::mutex> l(li->m);
+    li->info = std::move(snap);
+    li->ready = true;
+}
+
+// StatusSnapshot -> GuiDashboardData, field by field. system_info comes from this process (LocalInfo), read once at start, so its live
+// memory numbers are those of that moment. NOT available, left at the default: active_game_path (a machine path the daemon deliberately
+// does not send; the window has no reliable way to know it without the daemon's process access). is_elevated is the DAEMON's elevation: the window itself is never elevated.
+GuiDashboardData ToDashboard(const StatusSnapshot& s, LocalInfo& li) {
     GuiDashboardData d;
     d.is_elevated = s.is_elevated;
     d.cpu_summary = s.cpu_summary;
@@ -192,15 +232,19 @@ GuiDashboardData ToDashboard(const StatusSnapshot& s) {
     d.uma_guard_triggered_live = s.uma_guard_triggered_live;
     d.automatic = s.automatic;
     d.uma_guard_enabled = s.uma_guard_enabled;
+    {
+        std::lock_guard<std::mutex> l(li.m);
+        if (li.ready) d.system_info = li.info;
+    }
     return d;
 }
 
-// %LOCALAPPDATA%\VegaFlow\welcome.seen: the GUI's own preferences live where this account can write. Empty when unknown.
-std::wstring WelcomeMarkPath() {
+// %LOCALAPPDATA%\VegaFlow\<name>: the GUI's own preferences live where this account can write. Empty when unknown.
+std::wstring LocalPrefPath(const wchar_t* name) {
     wchar_t buf[MAX_PATH] = {};
     const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
     if (len == 0 || len >= MAX_PATH) return {};
-    return std::wstring(buf) + L"\\VegaFlow\\welcome.seen";
+    return std::wstring(buf) + L"\\VegaFlow\\" + name;
 }
 
 } // namespace
@@ -217,18 +261,23 @@ int RunGuiRemoteMode() {
         return 0;
     }
 
-    RemoteCache cache;
+    auto shared = std::make_shared<TransportShared>();
+    RemoteCache& cache = shared->cache;
+    auto local_info = std::make_shared<LocalInfo>();
+    std::thread([local_info] { ReadLocalInfo(local_info); }).detach(); // never waited for: it owns only its shared state
     int exit_code = 0;
     {
-        Transport transport(cache);
+        Transport transport(shared);
         auto submit = [&](const OrderBuild& order) {
             const std::string text = cache.Submit(order, NowMs()).text;
             transport.Wake();
             return text;
         };
+        // The six old toggles: SetSetting with the value computed from a fresh status inside the cache (no data = nothing sent).
         auto toggle = [&](ipc::SettingId id) {
-            if (!cache.HasStatus()) return submit(OrderBuild{std::nullopt, session::remote::kNoConnection});
-            return submit(session::remote::BuildToggleFromStatus(id, cache.Status()));
+            const std::string text = cache.SubmitToggle(id, NowMs()).text;
+            transport.Wake();
+            return text;
         };
         auto action_of = [](int a, ipc::Action* out) {
             if (a < 0 || a >= ipc::kActionCount) return false;
@@ -247,7 +296,7 @@ int RunGuiRemoteMode() {
             const uint64_t now = NowMs();
             cache.NoteUiPoll(Snap::Status, now);
             transport.Wake();
-            GuiDashboardData d = cache.HasStatus() ? ToDashboard(cache.Status()) : GuiDashboardData{};
+            GuiDashboardData d = cache.HasStatus() ? ToDashboard(cache.Status(), *local_info) : GuiDashboardData{};
             if (!cache.HasStatus()) d.cpu_summary = d.gpu_summary = "Sin datos: el daemon no está activo";
             d.last_action_status = cache.StatusLine(now);
             return d;
@@ -266,12 +315,12 @@ int RunGuiRemoteMode() {
         cb.on_ToggleMmcssGaming = [&] { return toggle(ipc::SettingId::MmcssGaming); };
         cb.on_ToggleApuPowerMode = [&] { return toggle(ipc::SettingId::PowerProfile); };
 
-        // Ajustes: the daemon built the rows; the inputs callback only marks the screen as open.
+        // Ajustes: the screen is built HERE from the inputs the daemon read (GPU, tweaks, advice); the window adds its own
+        // "experimental" choice, kept in memory and in %LOCALAPPDATA%\VegaFlow\experimental.on.
         cb.on_PollSettings = [&]() -> SettingsScreenInputs {
             cache.NoteUiPoll(Snap::Settings, NowMs());
-            return SettingsScreenInputs{};
+            return cache.Settings().inputs;
         };
-        cb.on_PollSettingsModel = [&] { return cache.Settings(); };
         cb.on_SetSetting = [&](const std::string& id, bool on) { return submit(R::BuildSetSetting(id, on)); };
 
         cb.on_PollHistory = [&] {
@@ -312,7 +361,8 @@ int RunGuiRemoteMode() {
 
         // Local only: nothing here needs the daemon or administrator rights.
         SafeFileSystem file_system;
-        const std::wstring welcome_mark = WelcomeMarkPath();
+        const std::wstring welcome_mark = LocalPrefPath(L"welcome.seen");
+        const std::wstring experimental_mark = LocalPrefPath(L"experimental.on");
         cb.on_ShouldShowWelcome = [&] { return !welcome_mark.empty() && session::ShouldShowWelcome(file_system, welcome_mark); };
         cb.on_MarkWelcomeSeen = [&] {
             if (!welcome_mark.empty()) session::MarkWelcomeSeen(file_system, welcome_mark);
@@ -320,6 +370,12 @@ int RunGuiRemoteMode() {
         cb.on_RunDoctor = [] {
             WindowsDoctorProbe probe;
             return session::ReadDoctorReport(ui::kVersion, probe).text;
+        };
+        cb.on_LoadShowExperimental = [&] { return !experimental_mark.empty() && file_system.Exists(experimental_mark); };
+        cb.on_SaveShowExperimental = [&](bool on) {
+            if (experimental_mark.empty()) return;
+            if (on) file_system.Write(experimental_mark, "on\n");
+            else file_system.Remove(experimental_mark);
         };
         WindowsEventSource wake_source(nullptr);
         cb.on_AttachWake = [&](HWND hwnd, UINT msg) {
@@ -329,7 +385,7 @@ int RunGuiRemoteMode() {
         };
 
         exit_code = GuiWindow::RunGuiLoop(cb);
-    } // the transport thread stops here, before the cache and the callbacks it never touches go away
+    } // the transport thread is stopped here (bounded wait, then let go); it keeps only its own shared state
 
     if (mutex) CloseHandle(mutex);
     return exit_code;

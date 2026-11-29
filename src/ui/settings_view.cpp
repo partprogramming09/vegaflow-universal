@@ -182,9 +182,13 @@ void SettingsViewShow(GuiWindowState* st, bool show) {
 
 void SettingsViewRefresh(HWND hwnd, GuiWindowState* st) {
     st->hwnd = hwnd;
+    if (!st->settings_experimental_loaded) { // the saved choice is read once, before the first build
+        st->settings_experimental_loaded = true;
+        if (st->callbacks.on_LoadShowExperimental) st->settings_show_experimental = st->callbacks.on_LoadShowExperimental();
+    }
     if (st->callbacks.on_PollSettings) st->settings_inputs = st->callbacks.on_PollSettings();
     st->settings_inputs.show_experimental = st->settings_show_experimental;
-    st->settings_model = st->callbacks.on_PollSettingsModel ? st->callbacks.on_PollSettingsModel() : BuildSettingsScreen(st->settings_inputs);
+    st->settings_model = BuildSettingsScreen(st->settings_inputs);
     const auto rows = FlatRows(st);
 
     std::vector<std::string> signature = {st->settings_show_experimental ? "exp" : "std"};
@@ -397,6 +401,7 @@ bool SettingsViewCommand(HWND hwnd, GuiWindowState* st, int id, int notify_code,
     const auto rows = FlatRows(st);
     if (id == kSettingsExperimentalId) {
         st->settings_show_experimental = !st->settings_show_experimental;
+        if (st->callbacks.on_SaveShowExperimental) st->callbacks.on_SaveShowExperimental(st->settings_show_experimental);
         st->settings_scroll = 0;
         SettingsViewRefresh(hwnd, st);
         if (!st->settings_controls.empty()) SetFocus(st->settings_controls[0]); // the old button was destroyed with the rebuild

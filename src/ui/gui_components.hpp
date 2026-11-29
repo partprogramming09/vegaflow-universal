@@ -158,6 +158,7 @@ struct GuiWindowState {
     SettingsScreenModel settings_model;
     SettingsScreenInputs settings_inputs;
     bool settings_show_experimental = false;
+    bool settings_experimental_loaded = false; // on_LoadShowExperimental has been asked once
     std::string settings_open_tip;        // id of the row whose (i) text is open
     int settings_scroll = 0;
     std::vector<HWND> settings_controls;  // [0] experimental switch, then per row: switch, (i); in Tab order
