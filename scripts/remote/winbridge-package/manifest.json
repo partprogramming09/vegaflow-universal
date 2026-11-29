@@ -198,6 +198,16 @@
         "Keys": "^(\\{(TAB|ENTER|ESC|SPACE|LEFT|RIGHT|UP|DOWN)\\}|\\+\\{TAB\\}|\\^[1-8]|[0-9,])+$"
       }
     },
+    "ipc-e2e": {
+      "script": "ipc_e2e.ps1",
+      "timeout_s": 600,
+      "session": 1,
+      "description": "F6.6: elevated test daemon (--daemon --ipc --observe) + unelevated GUI (--gui --ipc): tokens, GiveBackAll, low-integrity/other-user/impostor rejections, cleanup (Step A..D or All)",
+      "params": {
+        "Step": "^(A|B|C|D|All)$",
+        "Keys": "^(\\{(TAB|ENTER|ESC|SPACE|LEFT|RIGHT|UP|DOWN)\\}|\\+\\{TAB\\}|\\^[1-8]|[0-9,])+$"
+      }
+    },
     "gui-second": {
       "script": "gui_second.ps1",
       "timeout_s": 60,
