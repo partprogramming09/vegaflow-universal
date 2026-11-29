@@ -21,6 +21,7 @@ int RunDaemon(
     bool once_mode,
     bool ipc = false,  // --ipc (F6.3c): also serve the GUI<->daemon pipe; needs elevation, ignored with --once
     bool safe_mode = false,
-    const std::string& safe_reason = {});
+    const std::string& safe_reason = {},
+    bool observe_only = false);  // --observe: safe_mode that no pipe order may clear
 
 } // namespace vegaflow::app

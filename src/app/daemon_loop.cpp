@@ -41,7 +41,8 @@ int RunDaemon(
     bool once_mode,
     bool ipc,
     bool safe_mode,
-    const std::string& safe_reason) {
+    const std::string& safe_reason,
+    bool observe_only) {
     using namespace vegaflow;
     // Built once from the boot profile, the same way each optimizer used to rebuild it on every call.
     ApuOptimizationPolicy policy = HardwareProfiler::BuildOptimizationPolicy(hw);
@@ -176,7 +177,7 @@ int RunDaemon(
                                steam_games, game_active, active_game_pid, active_game_exe, active_game_api, safe_mode, priv,
                                SteadyClock::Instance(),
                                [] { g_running.store(false); if (g_stop_event) SetEvent(g_stop_event); },
-                               startup_baseline};
+                               startup_baseline, observe_only};
         control = std::make_unique<DaemonControl>(deps);
         mailbox = std::make_unique<session::CommandMailbox>([command_event] { SetEvent(command_event); });
         IpcPipeServerOptions options;

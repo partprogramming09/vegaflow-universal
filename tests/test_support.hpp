@@ -204,6 +204,7 @@ void Test185();  // F6.4b review fixes: settings inputs, uncertain orders, toggl
 void Test186();  // F6.4c daemon activation states (pure)
 void Test187();  // F6.4c close decision, bounded drain, start-up notices (pure)
 void Test188();  // F6.4c GUI preferences file (pure)
+void Test196();  // security review: GiveBackAll keeps --observe (pure)
 void Test195();  // security review: restricted pipe clients refused (pure)
 void Test189();  // F6.4d daemon start-up recovery (journal revert/discard, restore-point offer)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order

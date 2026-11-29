@@ -52,6 +52,7 @@ struct DaemonControlDeps {
     const Clock& clock;
     std::function<void()> request_shutdown;     // normal stop: g_running = false and the stop event
     session::StartupBaseline startup_baseline;  // F6.4d: what the journal held before the daemon changed anything (see RunDaemon)
+    bool observe_only = false;                  // --observe, immutable: GiveBackAll must not end it (safe_mode may also come from abnormal exits)
 };
 
 class DaemonControl final : public IpcHandler {

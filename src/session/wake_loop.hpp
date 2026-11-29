@@ -49,6 +49,10 @@ struct ShutdownReverts {
 ShutdownReverts PlanShutdownReverts(bool safe_mode, bool game_active, bool ipc_active);
 
 // Message for the session-0 banner, or nullptr when the session has a desktop.
+// Security review F6 #3: whether safe mode stays on after "give everything back". --observe (observe_only) is the person's explicit
+// choice for this run: an order over the pipe never clears it. Safe mode caused by abnormal exits ends only when everything came back.
+bool SafeModeAfterGiveBack(bool safe_mode, bool observe_only, bool restore_succeeded);
+
 const char* NoDesktopWarning(uint32_t session_id);
 
 } // namespace vegaflow::session

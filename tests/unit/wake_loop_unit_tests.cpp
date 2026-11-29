@@ -276,4 +276,20 @@ void Test180() {
     }
 }
 
+// Security review F6 #3: GiveBackAll must not turn --observe off; abnormal-exit safe mode still ends when everything came back.
+void Test196() {
+    struct Row { bool safe, observe, ok, expect; };
+    const Row rows[] = {
+        {true,  true,  true,  true },   // --observe + clean restore: stays observing
+        {true,  true,  false, true },
+        {true,  false, true,  false},   // abnormal-exit safe mode: ends when everything came back
+        {true,  false, false, true },   // partial restore keeps it
+        {false, false, true,  false},
+        {false, false, false, false},
+    };
+    bool ok = true;
+    for (const Row& r : rows) ok = ok && session::SafeModeAfterGiveBack(r.safe, r.observe, r.ok) == r.expect;
+    RecordResult(ok, "Test 196: GiveBackAll never clears --observe, still clears abnormal-exit safe mode (pure)");
+}
+
 } // namespace vftest

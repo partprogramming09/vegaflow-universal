@@ -84,6 +84,11 @@ ShutdownReverts PlanShutdownReverts(bool safe_mode, bool game_active, bool ipc_a
     return r;
 }
 
+bool SafeModeAfterGiveBack(bool safe_mode, bool observe_only, bool restore_succeeded) {
+    if (observe_only) return safe_mode;
+    return restore_succeeded ? false : safe_mode;
+}
+
 const char* NoDesktopWarning(uint32_t session_id) {
     return session_id == 0
         ? "[WARN] Running in Windows session 0 (no desktop): game detection will not see any window."

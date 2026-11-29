@@ -17,6 +17,7 @@
 #include "session/config_actions.hpp"
 #include "session/config_screen.hpp"
 #include "session/control_surface.hpp"
+#include "session/wake_loop.hpp"
 #include "session/game_actions.hpp"
 #include "session/history_screen.hpp"
 #include "session/programs_screen.hpp"
@@ -258,7 +259,8 @@ void DaemonControl::Impl::GiveBackAll() {
     d.cpu_orchestrator.RestoreAll(false);
     isolated_count = 0;
     // Safe mode ends only when everything came back; a partial restore keeps it so the person can retry (as in the GUI).
-    if (session::RestoreAllSucceeded(rep, reg_rev, reg_tot)) d.safe_mode = false;
+    // --observe is never undone by a pipe order (security review F6 #3); only the safe mode of abnormal exits ends here.
+    d.safe_mode = session::SafeModeAfterGiveBack(d.safe_mode, d.observe_only, session::RestoreAllSucceeded(rep, reg_rev, reg_tot));
     last_status = session::RestoreAllMessage(rep, reg_rev, reg_tot);
     Audit(last_status);
 }

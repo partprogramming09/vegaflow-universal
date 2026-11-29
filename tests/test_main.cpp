@@ -234,6 +234,7 @@ int main() {
         {187, vftest::Test187},  // F6.4c close decision and start-up notices (pure)
         {188, vftest::Test188},  // F6.4c GUI preferences file (pure)
         {189, vftest::Test189},  // F6.4d daemon start-up recovery (pure)
+        {196, vftest::Test196},  // security review: GiveBackAll keeps --observe (pure)
         {195, vftest::Test195},  // security review: restricted pipe clients refused (pure)
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
