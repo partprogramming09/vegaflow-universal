@@ -22,6 +22,11 @@ ports::LaunchOutcome WindowsDaemonLauncher::LaunchElevated() {
     wchar_t exe[MAX_PATH * 4] = {};
     const DWORD len = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(sizeof(exe) / sizeof(exe[0])));
     if (len == 0 || len >= sizeof(exe) / sizeof(exe[0])) return ports::LaunchOutcome::Failed; // empty or truncated: never launch a guessed path
+    // The elevated daemon starts in the folder of its own exe, never in the working directory of an unelevated GUI.
+    std::wstring dir(exe, len);
+    const size_t slash = dir.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return ports::LaunchOutcome::Failed;
+    dir.resize(slash);
     if (dry_run_) return ports::LaunchOutcome::Started;
     // ShellExecuteEx wants COM on the calling thread; this one is a short-lived worker.
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -32,6 +37,7 @@ ports::LaunchOutcome WindowsDaemonLauncher::LaunchElevated() {
     info.lpVerb = L"runas";
     info.lpFile = exe;
     info.lpParameters = kDaemonArgs;
+    info.lpDirectory = dir.c_str();
     info.nShow = SW_HIDE;
     ports::LaunchOutcome out = ports::LaunchOutcome::Started;
     if (!ShellExecuteExW(&info)) {
