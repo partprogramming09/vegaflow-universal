@@ -21,6 +21,10 @@ namespace vegaflow {
 // Mandatory integrity levels (the last sub-authority of the token's integrity SID).
 inline constexpr uint32_t kIntegrityMedium = 0x2000;
 
+// The access a client must ask for in CreateFileW (not GENERIC_READ | GENERIC_WRITE: that includes FILE_CREATE_PIPE_INSTANCE,
+// which the DACL withholds), with SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION. It is the mask of BuildPipeSddl.
+inline constexpr uint32_t kPipeClientAccess = 0x0012019b;
+
 // What the daemon knows about itself.
 struct DaemonFacts {
     std::string user_sid; // text SID of the daemon's token user
@@ -30,7 +34,6 @@ struct DaemonFacts {
 // What a connected client's token says. Nothing here comes from the bytes the client sent.
 struct ClientFacts {
     std::string user_sid;
-    bool is_admin_member = false; // the token has the Administrators group enabled
     uint32_t integrity_rid = 0;
     bool is_app_container = false;
     uint32_t session_id = 0;
@@ -39,12 +42,14 @@ struct ClientFacts {
 // "\\.\pipe\VegaFlow-ipc-<sessionId>".
 std::wstring PipeNameForSession(uint32_t session_id);
 
-// DACL (SYSTEM and Administrators full, the daemon's user read+write, protected) plus a Medium mandatory label that
-// forbids write-up. Empty string if `user_sid` is not a well-formed text SID (S-1-<digits and dashes>).
+// Owner Administrators; protected DACL with SYSTEM full and the daemon's user with the explicit mask 0x0012019b (read and
+// write data, attributes, READ_CONTROL, SYNCHRONIZE; no FILE_CREATE_PIPE_INSTANCE); a Medium mandatory label that forbids
+// write-up and read-up, so a Low-integrity process cannot even open the pipe. Empty string if `user_sid` is not a
+// well-formed text SID (S-1-<digits and dashes>).
 std::string BuildPipeSddl(const std::string& user_sid);
 
-// True only if the client is the daemon's user (or an Administrator), at least Medium integrity, not an AppContainer
-// and in the daemon's session.
+// True only if the client is the daemon's user or SYSTEM (S-1-5-18), at least Medium integrity, not an AppContainer
+// and in the daemon's session. Another administrator is refused.
 bool ClientAllowed(const ClientFacts& client, const DaemonFacts& daemon);
 
 // Why ClientAllowed said no, as a fixed word ("user", "integrity", "appcontainer", "session"), "" if allowed.
@@ -55,8 +60,7 @@ const char* ClientDenyReason(const ClientFacts& client, const DaemonFacts& daemo
 std::optional<std::string> TokenUserSidText(HANDLE token);
 // The daemon's own facts (process token, process session).
 std::optional<DaemonFacts> ReadDaemonFacts();
-// Facts of a token opened by OpenThreadToken/OpenProcessToken with TOKEN_QUERY. For the Administrators test the token
-// must be an impersonation token.
+// Facts of a token opened with TOKEN_QUERY; an identification-level impersonation token is enough.
 std::optional<ClientFacts> ReadClientFacts(HANDLE token);
 #endif
 

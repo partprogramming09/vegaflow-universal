@@ -25,14 +25,13 @@ struct Row {
     const char* reason;
 };
 
-ClientFacts Good() { return {kMe, false, 0x2000, false, 1}; }
-ClientFacts With(const std::string& sid, bool admin, uint32_t rid, bool appc, uint32_t session) {
-    return {sid, admin, rid, appc, session};
-}
+const char* kSystem = "S-1-5-18";
+ClientFacts Good() { return {kMe, 0x2000, false, 1}; }
+ClientFacts With(const std::string& sid, uint32_t rid, bool appc, uint32_t session) { return {sid, rid, appc, session}; }
 
 } // namespace
 
-void Test175() {
+void Test177() {
     const DaemonFacts daemon{kMe, 1};
     std::vector<std::string> failures;
     auto check = [&](bool ok, const std::string& what) {
@@ -43,7 +42,7 @@ void Test175() {
     check(vegaflow::PipeNameForSession(0) == L"\\\\.\\pipe\\VegaFlow-ipc-0", "pipe name session 0");
 
     check(vegaflow::BuildPipeSddl(kMe) ==
-              std::string("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;") + kMe + ")S:(ML;;NW;;;ME)",
+              std::string("O:BAD:P(A;;GA;;;SY)(A;;0x0012019b;;;") + kMe + ")S:(ML;;NWNR;;;ME)",
           "exact SDDL");
     for (const char* bad : {"", "S-1", "S-1-", "S-1-5-", "S-1--5", "x-1-5-18", "S-1-5-21)(A;;GA;;;WD", "S-1-5-21 ", "S-1-5-2a",
                             "D:P(A;;GA;;;WD)"})
@@ -52,28 +51,28 @@ void Test175() {
 
     const std::vector<Row> rows = {
         {"same user, medium, same session", Good(), true, ""},
-        {"same user, high integrity", With(kMe, false, 0x3000, false, 1), true, ""},
-        {"different user", With(kOther, false, 0x2000, false, 1), false, "user"},
-        {"different user but administrator", With(kOther, true, 0x3000, false, 1), true, ""},
-        {"administrator with low integrity", With(kOther, true, 0x1000, false, 1), false, "integrity"},
-        {"low integrity", With(kMe, false, 0x1000, false, 1), false, "integrity"},
-        {"untrusted integrity", With(kMe, false, 0, false, 1), false, "integrity"},
-        {"appcontainer", With(kMe, false, 0x2000, true, 1), false, "appcontainer"},
-        {"appcontainer administrator", With(kOther, true, 0x3000, true, 1), false, "appcontainer"},
-        {"other session", With(kMe, false, 0x2000, false, 2), false, "session"},
-        {"other session administrator", With(kOther, true, 0x3000, false, 0), false, "session"},
-        {"empty user", With("", false, 0x2000, false, 1), false, "user"},
+        {"same user, high integrity", With(kMe, 0x3000, false, 1), true, ""},
+        {"different user", With(kOther, 0x2000, false, 1), false, "user"},
+        {"different user, high integrity (another administrator)", With(kOther, 0x3000, false, 1), false, "user"},
+        {"SYSTEM", With(kSystem, 0x4000, false, 1), true, ""},
+        {"SYSTEM in another session", With(kSystem, 0x4000, false, 0), false, "session"},
+        {"low integrity", With(kMe, 0x1000, false, 1), false, "integrity"},
+        {"untrusted integrity", With(kMe, 0, false, 1), false, "integrity"},
+        {"appcontainer", With(kMe, 0x2000, true, 1), false, "appcontainer"},
+        {"appcontainer SYSTEM", With(kSystem, 0x4000, true, 1), false, "appcontainer"},
+        {"other session", With(kMe, 0x2000, false, 2), false, "session"},
+        {"empty user", With("", 0x2000, false, 1), false, "user"},
     };
     for (const Row& r : rows) {
         check(ClientAllowed(r.client, daemon) == r.allowed, std::string("allowed: ") + r.name);
         check(std::string(ClientDenyReason(r.client, daemon)) == r.reason, std::string("reason: ") + r.name);
     }
     // A daemon that does not know its own user admits nobody, not even an empty client user.
-    check(!ClientAllowed(With("", false, 0x2000, false, 1), DaemonFacts{"", 1}), "daemon without a user admits nobody");
+    check(!ClientAllowed(With("", 0x2000, false, 1), DaemonFacts{"", 1}), "daemon without a user admits nobody");
 
     std::string joined;
     for (const auto& f : failures) joined += f + "; ";
-    RecordResult(failures.empty(), "Test 175: pipe name, SDDL and client admission rule (pure)", joined);
+    RecordResult(failures.empty(), "Test 177: pipe name, SDDL and client admission rule (pure)", joined);
 }
 
 } // namespace vftest

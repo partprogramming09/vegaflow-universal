@@ -23,14 +23,16 @@ struct IpcPipeServerOptions {
     std::wstring pipe_name;           // empty = PipeNameForSession(this process's session); tests inject their own
     DWORD frame_timeout_ms = 5000;    // the first frame after a connection, and the write of every answer
     DWORD idle_timeout_ms = 60000;    // waiting for the next frame of a connected client
-    DWORD stop_wait_ms = 5000;        // how long Stop() waits for the thread
+    DWORD stop_wait_ms = 5000;        // how long Stop() waits for the thread (then CancelSynchronousIo and 1 s more)
+    DWORD linger_ms = 2000;           // after a cut: how long to let the client read and close before disconnecting
     unsigned max_invalid_in_a_row = 3;
     std::function<void(const std::string&)> log; // reasons only (fixed words), never data from the client
 };
 
 class IpcPipeServer {
 public:
-    // `handler` must outlive the server. It is called only from the server's thread, one request at a time.
+    // It is called only from the server's thread, one request at a time. Stop() withdraws it before waiting, so no call
+    // starts after Stop(); a call already running when Stop() gives up may still finish, so `handler` must outlive it.
     IpcPipeServer(IpcHandler& handler, IpcPipeServerOptions options = {});
     ~IpcPipeServer();
     IpcPipeServer(const IpcPipeServer&) = delete;

@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cstring>
 #include <exception>
+#include <mutex>
+#include <stdexcept>
 #include <vector>
 
 #include "model/ipc_protocol.hpp"
@@ -23,7 +25,8 @@ enum class WaitResult { Done, Timeout, Stopped, Failed };
 } // namespace
 
 struct IpcPipeServer::Impl {
-    IpcHandler& handler;
+    std::mutex handler_mutex;
+    IpcHandler* handler; // nulled by Stop() before it waits; guarded by handler_mutex
     IpcPipeServerOptions options;
     std::wstring name;
     DaemonFacts daemon;
@@ -35,10 +38,14 @@ struct IpcPipeServer::Impl {
     std::atomic<bool> finished{false};
     bool stopping = false; // guarded by the single caller of Start/Stop
 
-    Impl(IpcHandler& h, IpcPipeServerOptions o) : handler(h), options(std::move(o)) {}
+    Impl(IpcHandler& h, IpcPipeServerOptions o) : handler(&h), options(std::move(o)) {}
 
+    // A throwing callback must not take the elevated daemon down.
     void Log(const char* text) const {
-        if (options.log) options.log(text);
+        try {
+            if (options.log) options.log(text);
+        } catch (...) {
+        }
     }
 
     // Waits for the overlapped operation; on timeout or stop it cancels it and drains it so `ov` is free again.
@@ -121,9 +128,20 @@ struct IpcPipeServer::Impl {
             Log("deny: cannot impersonate");
             return false;
         }
+        // Reverts on every path out of this scope, also on an exception; the explicit call below reports a failure.
+        struct RevertGuard {
+            bool active = true;
+            bool Revert() {
+                if (!active) return true;
+                active = false;
+                return RevertToSelf() != FALSE;
+            }
+            ~RevertGuard() { Revert(); }
+        } guard;
         UniqueHandle token;
+        // OpenAsSelf: the client may connect at identification level, which is all this needs.
         const BOOL opened = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, token.put());
-        if (!RevertToSelf()) {
+        if (!guard.Revert()) {
             // A thread that cannot revert must not go on serving: stop everything.
             Log("fatal: cannot revert impersonation");
             SetEvent(stop_event.get());
@@ -149,7 +167,13 @@ struct IpcPipeServer::Impl {
     ipc::Response Answer(const ipc::Request& request) {
         ipc::Response rsp;
         try {
-            rsp = handler.Handle(request);
+            IpcHandler* h = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(handler_mutex);
+                h = handler;
+            }
+            if (!h) throw std::runtime_error("stopped"); // refused below
+            rsp = h->Handle(request);
         } catch (...) {
             rsp = {};
             rsp.ok = false;
@@ -168,19 +192,20 @@ struct IpcPipeServer::Impl {
     }
 
     // Serves the connected client until it leaves, errs, is cut or the server stops. Returns after a DisconnectNamedPipe-worthy end.
-    void Serve() {
+    // Returns true if the peer is already gone (or the server stops), false if the server cut the connection.
+    bool Serve() {
         std::vector<uint8_t> frame;
         bool first = true;
         unsigned invalid = 0;
         while (true) {
             const Read r = ReadFrame(frame, first ? options.frame_timeout_ms : options.idle_timeout_ms);
-            if (r == Read::Closed || r == Read::Stopped) return;
-            if (r == Read::TooBig) { Log("cut: frame too large"); return; }
-            if (r == Read::Timeout) { Log(first ? "cut: no frame in time" : "cut: idle"); return; }
-            if (r == Read::Failed) { Log("cut: read failed"); return; }
+            if (r == Read::Closed || r == Read::Stopped) return true;
+            if (r == Read::TooBig) { Log("cut: frame too large"); return false; }
+            if (r == Read::Timeout) { Log(first ? "cut: no frame in time" : "cut: idle"); return false; }
+            if (r == Read::Failed) { Log("cut: read failed"); return false; }
             if (first) {
                 first = false;
-                if (!ClientPasses()) return; // no answer
+                if (!ClientPasses()) return true; // no answer, nothing to wait for
             }
             std::optional<std::vector<uint8_t>> out;
             const ipc::DecodeRequestResult decoded = ipc::DecodeRequest(frame.data(), frame.size());
@@ -196,14 +221,14 @@ struct IpcPipeServer::Impl {
                     out = ipc::EncodeResponse(refused);
                 }
             } else {
-                if (++invalid >= options.max_invalid_in_a_row) { Log("cut: too many invalid frames"); return; }
+                if (++invalid >= options.max_invalid_in_a_row) { Log("cut: too many invalid frames"); return false; }
                 ipc::Response rejected;
                 rejected.request_id = HeaderRequestId(frame);
                 rejected.ok = false;
                 rejected.reason = decoded.reason;
                 out = ipc::EncodeResponse(rejected);
             }
-            if (!out || !WriteFrame(*out)) { Log("cut: write failed"); return; }
+            if (!out || !WriteFrame(*out)) { Log("cut: write failed"); return true; }
         }
     }
 
@@ -217,8 +242,12 @@ struct IpcPipeServer::Impl {
                 DisconnectNamedPipe(pipe.get());
                 continue;
             }
-            Serve();
-            FlushFileBuffers(pipe.get()); // an answer already written must reach the client before the cut
+            if (!Serve()) {
+                // We cut it: give the client a short, bounded time to read what was written and close (a read that
+                // ends in ERROR_BROKEN_PIPE) before disconnecting; then disconnect anyway. Never a blocking flush.
+                std::vector<uint8_t> ignored;
+                ReadFrame(ignored, options.linger_ms);
+            }
             DisconnectNamedPipe(pipe.get());
         }
         finished = true;
@@ -227,7 +256,11 @@ struct IpcPipeServer::Impl {
     // The thread owns one heap-allocated shared_ptr, so the state outlives a server that gave up waiting.
     static DWORD WINAPI ThreadMain(LPVOID p) {
         std::unique_ptr<std::shared_ptr<Impl>> self(static_cast<std::shared_ptr<Impl>*>(p));
-        (*self)->Run();
+        try {
+            (*self)->Run();
+        } catch (...) {
+            (*self)->finished = true;
+        }
         return 0;
     }
 };
@@ -241,6 +274,10 @@ bool IpcPipeServer::running() const { return impl_->started && !impl_->finished;
 std::wstring IpcPipeServer::pipe_name() const { return impl_->name; }
 
 bool IpcPipeServer::Start(std::string* error) {
+    if (impl_->started) {
+        if (error) *error = "already started"; // the live handles are not touched
+        return false;
+    }
     auto fail = [&](const char* text) {
         if (error) *error = text;
         impl_->pipe.reset();
@@ -249,7 +286,6 @@ bool IpcPipeServer::Start(std::string* error) {
         return false;
     };
     Impl& s = *impl_;
-    if (s.started) return fail("already started");
 
     const auto daemon = ReadDaemonFacts();
     if (!daemon) return fail("cannot read the daemon's token");
@@ -294,12 +330,22 @@ void IpcPipeServer::Stop() {
     Impl& s = *impl_;
     if (!s.started || s.stopping) return;
     s.stopping = true;
+    {
+        // From here on the server thread can no longer reach the handler: a request that arrives answers Refused.
+        std::lock_guard<std::mutex> lock(s.handler_mutex);
+        s.handler = nullptr;
+    }
     SetEvent(s.stop_event.get());
     if (WaitForSingleObject(s.thread.get(), s.options.stop_wait_ms) != WAIT_OBJECT_0) {
-        // The handler is stuck: the thread keeps the shared state alive and this object lets go of it.
-        s.Log("stop: thread did not end in time");
-        s.thread.release();
-        return;
+        s.Log("stop: thread did not end in time, cancelling its I/O");
+        CancelSynchronousIo(s.thread.get());
+        if (WaitForSingleObject(s.thread.get(), 1000) != WAIT_OBJECT_0) {
+            // Stuck inside a handler call that began before Stop(): the thread keeps the state alive and this object
+            // lets go of it. No new call reaches the handler (it is null).
+            s.Log("stop: thread still running, detached");
+            s.thread.release();
+            return;
+        }
     }
     s.thread.reset();
     s.pipe.reset();

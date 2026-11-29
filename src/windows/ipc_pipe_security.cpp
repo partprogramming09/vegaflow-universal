@@ -37,14 +37,14 @@ bool WellFormedSid(const std::string& s) {
 
 std::string BuildPipeSddl(const std::string& user_sid) {
     if (!WellFormedSid(user_sid)) return {};
-    return "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;" + user_sid + ")S:(ML;;NW;;;ME)";
+    return "O:BAD:P(A;;GA;;;SY)(A;;0x0012019b;;;" + user_sid + ")S:(ML;;NWNR;;;ME)";
 }
 
 const char* ClientDenyReason(const ClientFacts& c, const DaemonFacts& d) {
     if (c.is_app_container) return "appcontainer";
     if (c.session_id != d.session_id) return "session";
     if (c.integrity_rid < kIntegrityMedium) return "integrity";
-    if (d.user_sid.empty() || (c.user_sid != d.user_sid && !c.is_admin_member)) return "user";
+    if (d.user_sid.empty() || (c.user_sid != d.user_sid && c.user_sid != "S-1-5-18")) return "user";
     return "";
 }
 
@@ -109,13 +109,6 @@ std::optional<ClientFacts> ReadClientFacts(HANDLE token) {
     if (!GetTokenInformation(token, TokenSessionId, &session, sizeof(session), &len)) return std::nullopt;
     facts.session_id = session;
 
-    BYTE admin_sid[SECURITY_MAX_SID_SIZE];
-    DWORD admin_len = sizeof(admin_sid);
-    BOOL member = FALSE;
-    if (CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admin_sid, &admin_len) &&
-        CheckTokenMembership(token, admin_sid, &member)) {
-        facts.is_admin_member = member != FALSE;
-    }
     return facts;
 }
 

@@ -70,7 +70,8 @@ public:
     bool Open(const std::wstring& name, DWORD wait_ms = 3000, DWORD* error = nullptr) {
         const DWORD start = GetTickCount();
         while (true) {
-            h_.reset(CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
+            h_.reset(CreateFileW(name.c_str(), vegaflow::kPipeClientAccess, 0, nullptr, OPEN_EXISTING,
+                                   FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
             if (h_) break;
             const DWORD e = GetLastError();
             if (error) *error = e;
@@ -155,7 +156,7 @@ DWORD HandleCount() {
 
 } // namespace
 
-void Test176() {
+void Test178() {
     std::vector<std::string> failures;
     auto check = [&](bool ok, const std::string& what) {
         if (!ok) failures.push_back(what);
@@ -204,13 +205,18 @@ void Test176() {
                             const std::string s(text);
                             LocalFree(text);
                             const auto daemon = vegaflow::ReadDaemonFacts();
-                            check(s.find("D:P") == 0, "DACL is protected: " + s);
+                            // Windows prints the owner first only if asked; the DACL and the label are what is compared.
+                            check(s.find("D:P") != std::string::npos, "DACL is protected: " + s);
                             check(s.find(";;;SY)") != std::string::npos, "SYSTEM in the DACL: " + s);
-                            check(s.find(";;;BA)") != std::string::npos, "Administrators in the DACL: " + s);
+                            check(s.find(";;;BA)") == std::string::npos, "no entry for Administrators: " + s);
                             check(daemon && s.find(";;;" + daemon->user_sid + ")") != std::string::npos, "daemon user in the DACL: " + s);
                             check(s.find(";;;WD)") == std::string::npos && s.find(";;;AU)") == std::string::npos && s.find(";;;BU)") == std::string::npos,
                                   "Everyone, Authenticated Users and Users absent: " + s);
-                            check(s.find("(ML;;NW;;;ME)") != std::string::npos, "Medium mandatory label with no write-up: " + s);
+                            check(s.find("(ML;;NWNR;;;ME)") != std::string::npos, "Medium mandatory label with no write-up and no read-up: " + s);
+                            // The mask is checked by behaviour: asking for FILE_CREATE_PIPE_INSTANCE (0x4) is denied.
+                            UniqueHandle extra(CreateFileW(opt.pipe_name.c_str(), vegaflow::kPipeClientAccess | 0x4, 0, nullptr, OPEN_EXISTING,
+                                                           SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
+                            check(!extra && GetLastError() == ERROR_ACCESS_DENIED, "FILE_CREATE_PIPE_INSTANCE is not granted");
                         } else {
                             check(false, "ConvertSecurityDescriptorToStringSecurityDescriptor");
                         }
@@ -337,6 +343,69 @@ void Test176() {
         }
     }
 
+    // 5b. A client that sends a request and never reads nor closes does not hold the server: it is cut after the idle
+    // time plus the linger, the next client is served, and Stop() is bounded with such a client connected.
+    {
+        FakeHandler handler;
+        IpcPipeServerOptions opt;
+        opt.pipe_name = UniqueName(L"stall");
+        opt.idle_timeout_ms = 500;
+        opt.linger_ms = 500;
+        IpcPipeServer server(handler, opt);
+        if (started(server, "stall")) {
+            Client stuck;
+            check(stuck.Open(opt.pipe_name), "client that never reads");
+            check(stuck.Send(ValidFrame(ipc::Op::GetStatus, 1)), "stalled client sends");
+            const DWORD t0 = GetTickCount();
+            check(Roundtrip(opt.pipe_name, 2), "next client served while the first never read nor closed");
+            check(GetTickCount() - t0 < 10000, "next client served in under 10 s");
+            Client stuck2;
+            check(stuck2.Open(opt.pipe_name), "another client that never reads");
+            check(stuck2.Send(ValidFrame(ipc::Op::GetStatus, 3)), "second stalled client sends");
+            const DWORD t1 = GetTickCount();
+            server.Stop();
+            check(GetTickCount() - t1 < opt.stop_wait_ms + 1500 && !server.running(), "Stop() is bounded with a stalled client");
+        }
+    }
+
+    // 5c. Start() twice leaves the live server alone; Stop() with a handler stuck inside Handle() returns in time and
+    // no call starts afterwards.
+    {
+        struct BlockingHandler : IpcHandler {
+            ipc::Response Handle(const ipc::Request& request) override {
+                ++calls;
+                entered.store(true);
+                if (block) Sleep(3000);
+                ipc::Response rsp;
+                rsp.request_id = request.request_id;
+                rsp.op = request.op;
+                return rsp;
+            }
+            std::atomic<int> calls{0};
+            std::atomic<bool> entered{false};
+            bool block = true;
+        } handler;
+        IpcPipeServerOptions opt;
+        opt.pipe_name = UniqueName(L"twice");
+        opt.stop_wait_ms = 500;
+        IpcPipeServer server(handler, opt);
+        if (started(server, "twice")) {
+            std::string err;
+            check(!server.Start(&err) && err == "already started", "second Start() is refused: " + err);
+            Client c;
+            check(c.Open(opt.pipe_name), "client for the blocked handler");
+            check(c.Send(ValidFrame(ipc::Op::PurgeMemory, 8)), "request that blocks the handler");
+            for (int i = 0; i < 100 && !handler.entered; ++i) Sleep(10);
+            check(handler.entered, "handler entered");
+            const DWORD t0 = GetTickCount();
+            server.Stop();
+            check(GetTickCount() - t0 < 2500, "Stop() returns in time with a handler stuck inside Handle()");
+            const int calls_at_stop = handler.calls;
+            Sleep(3500); // the handler wakes up and returns
+            check(handler.calls == calls_at_stop, "no call reaches the handler after Stop()");
+        }
+    }
+
     // 6. 1000 connections in a row leak no handles.
     {
         FakeHandler handler;
@@ -356,7 +425,7 @@ void Test176() {
 
     std::string joined;
     for (const auto& f : failures) joined += f + "; ";
-    RecordResult(failures.empty(), "Test 176: IPC pipe server on a real named pipe (round trip, cuts, squatting, stop, timeouts, handles)", joined);
+    RecordResult(failures.empty(), "Test 178: IPC pipe server on a real named pipe (round trip, cuts, squatting, stop, timeouts, handles)", joined);
 }
 
 } // namespace vftest
