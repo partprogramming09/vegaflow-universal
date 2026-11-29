@@ -223,6 +223,7 @@ int main() {
         {176, vftest::Test176},  // F6.3a-2 snapshots and the six reads
         {177, vftest::Test177},  // F6.3b pipe security (pure)
         {178, vftest::Test178},  // F6.3b pipe server on Windows
+        {182, vftest::Test182},  // F6.4a pipe client policy (pure)
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors
