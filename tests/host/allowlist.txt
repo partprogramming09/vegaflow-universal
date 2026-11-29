@@ -34,6 +34,7 @@ src src/model/snapshot_codec.cpp
 src src/windows/ipc_pipe_security.cpp
 src src/windows/ipc_pipe_client_policy.cpp
 src src/windows/steam_path_policy.cpp
+src src/windows/daemon_launch_dir.cpp
 src src/bridge/hardware_policy.cpp
 src src/session/doctor.cpp
 src src/session/profile_reasons.cpp
@@ -91,6 +92,7 @@ test tests/unit/ipc_protocol_unit_tests.cpp
 test tests/unit/ipc_pipe_security_unit_tests.cpp
 test tests/unit/ipc_pipe_client_policy_unit_tests.cpp
 test tests/unit/steam_path_policy_unit_tests.cpp
+test tests/unit/daemon_launch_dir_unit_tests.cpp
 test tests/unit/cli_daemon_flag_unit_tests.cpp
 test tests/unit/control_surface_unit_tests.cpp
 test tests/unit/snapshot_codec_unit_tests.cpp
