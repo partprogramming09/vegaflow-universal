@@ -219,6 +219,7 @@ int main() {
         {172, vftest::Test172},  // F6.1 IPC protocol v1 encoder/decoder
         {173, vftest::Test173},  // F6.2 --daemon flag conflicts
         {174, vftest::Test174},  // F6.3a ControlSurface
+        {175, vftest::Test175},  // F6.3a-2 snapshot codec
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors
