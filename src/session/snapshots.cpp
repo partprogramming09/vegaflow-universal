@@ -141,6 +141,31 @@ Decoded<StatusSnapshot> DecodeStatus(const std::vector<uint8_t>& b) {
 }
 
 // ---- Settings -----------------------------------------------------------------------------------------------------
+namespace {
+// The inputs the Ajustes screen is built from (never show_experimental: that one is the viewer's). Enums as one byte each.
+void PutSettingsInputs(Writer& w, const SettingsScreenInputs& in) {
+    const auto& t = in.tweaks;
+    w.U8(static_cast<uint8_t>(in.compression_advice)); w.U8(static_cast<uint8_t>(in.device.vendor)); w.U8(static_cast<uint8_t>(in.device.connection));
+    w.Bool(in.device.driver_tweaks_allowed); w.Bool(in.auto_engine_presets); w.Bool(in.memory_guard_active); w.Bool(in.elevated);
+    w.Bool(t.mpo_disabled); w.Bool(t.amd_shader_cache_forced); w.Bool(t.memory_compression_enabled); w.Bool(t.mmcss_gaming_optimized);
+    w.Bool(t.gamedvr_disabled); w.Bool(t.fse_disabled); w.Bool(t.apu_power_optimized); w.Bool(t.kernel_paging_shield_active); w.Bool(t.amd_vram_override_active);
+    w.U32(t.win32_priority_separation);
+}
+SettingsScreenInputs ReadSettingsInputs(Reader& r) {
+    SettingsScreenInputs in;
+    auto& t = in.tweaks;
+    const uint8_t advice = r.U8(), vendor = r.U8(), conn = r.U8();
+    if (advice > static_cast<uint8_t>(CompressionAdvice::Unknown) || vendor > static_cast<uint8_t>(GpuVendor::NVIDIA) ||
+        conn > static_cast<uint8_t>(GpuConnection::External)) r.Fail(ReadError::BadValue);
+    in.compression_advice = static_cast<CompressionAdvice>(advice); in.device.vendor = static_cast<GpuVendor>(vendor); in.device.connection = static_cast<GpuConnection>(conn);
+    in.device.driver_tweaks_allowed = r.Bool(); in.auto_engine_presets = r.Bool(); in.memory_guard_active = r.Bool(); in.elevated = r.Bool();
+    t.mpo_disabled = r.Bool(); t.amd_shader_cache_forced = r.Bool(); t.memory_compression_enabled = r.Bool(); t.mmcss_gaming_optimized = r.Bool();
+    t.gamedvr_disabled = r.Bool(); t.fse_disabled = r.Bool(); t.apu_power_optimized = r.Bool(); t.kernel_paging_shield_active = r.Bool(); t.amd_vram_override_active = r.Bool();
+    t.win32_priority_separation = r.U32();
+    return in;
+}
+} // namespace
+
 Body EncodeSettings(const SettingsScreenModel& m) {
     Writer w;
     w.U8(snapshot::kSnapshotVersion);
@@ -154,6 +179,7 @@ Body EncodeSettings(const SettingsScreenModel& m) {
             PutSettingRow(w, row, row.spec->id); // ids are short ASCII from the catalog
         }
     }
+    PutSettingsInputs(w, m.inputs);
     return Finish(w);
 }
 
@@ -179,6 +205,7 @@ Decoded<SettingsScreenModel> DecodeSettings(const std::vector<uint8_t>& b) {
         }
         m.families.push_back(std::move(f));
     }
+    m.inputs = ReadSettingsInputs(r);
     return Done(r, std::move(m));
 }
 

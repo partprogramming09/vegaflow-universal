@@ -200,6 +200,7 @@ void Test181();  // F6.3c --ipc flag conflicts
 void Test182();  // F6.4a pipe client trust rule and reconnect back-off (pure)
 void Test183();  // F6.4a IPC pipe client against a real IpcPipeServer
 void Test184();  // F6.4b remote cache: texts, orders, refresh policy, queue (pure)
+void Test185();  // F6.4b review fixes: settings inputs, uncertain orders, toggle rules, shutdown rule
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 
 } // namespace vftest

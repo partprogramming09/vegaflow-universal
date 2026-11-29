@@ -41,6 +41,8 @@ inline constexpr const char* kNoConnection = "Sin conexión con el daemon";
 inline constexpr const char* kSent = "Enviado…";
 inline constexpr const char* kDone = "Hecho.";
 inline constexpr const char* kQueueFull = "Hay demasiadas órdenes esperando al daemon: espera un momento y repite";
+inline constexpr const char* kNoRecentData = "Sin datos recientes del daemon";
+inline constexpr const char* kAlreadyInFlight = "Ya enviado: esperando la respuesta del daemon";
 inline constexpr const char* kBadSnapshot = "El daemon envió datos que la ventana no pudo leer";
 
 // Why the transport could not talk to the daemon: the closed set of windows/ipc_pipe_client's errors, without Windows.
@@ -85,12 +87,21 @@ ipc::Op ReadOp(Snap snap);
 uint8_t AffectedSnaps(ipc::Op op);
 inline constexpr uint8_t SnapBit(Snap s) { return static_cast<uint8_t>(1u << static_cast<unsigned>(s)); }
 
+// Closing the window: the UI thread may not wait for the pipe (a request can take up to its 8 s deadline). Pure rule:
+// join if the thread already ended, wait while under the bound, then let it go (it owns only shared state, never the window's).
+inline constexpr uint64_t kShutdownJoinMs = 1000; // closing the window waits at most this for the transport thread
+enum class ShutdownStep { Join, Wait, Detach };
+inline constexpr ShutdownStep ShutdownAction(bool thread_done, uint64_t waited_ms) {
+    return thread_done ? ShutdownStep::Join : (waited_ms < kShutdownJoinMs ? ShutdownStep::Wait : ShutdownStep::Detach);
+}
+
 // ---- Constants ---------------------------------------------------------------------------------------------------------
 inline constexpr size_t kQueueCapacity = 16;
 inline constexpr uint64_t kActiveWindowMs = 5000;   // a screen polled within this long is "open"
 inline constexpr uint64_t kStatusVisibleMs = 1000;
 inline constexpr uint64_t kStatusHiddenMs = 30000;
 inline constexpr uint64_t kHistoryPeriodMs = 5000;
+inline constexpr uint64_t kStatusFreshMs = 5000;    // a toggle is computed only from a status newer than this
 inline constexpr uint64_t kNoticeMs = 30000;         // how long the answer to an order keeps the status bar
 
 class RemoteCache {
@@ -117,6 +128,10 @@ public:
         std::string text; // what to answer the window at once
     };
     SubmitResult Submit(const OrderBuild& order, uint64_t now_ms);
+    // The old toggle buttons: SetSetting with the opposite of the status. Nothing is sent without a status newer than
+    // kStatusFreshMs that no write has outdated since (kNoRecentData); a second click while an order for the same setting
+    // is queued or unanswered is ignored (kAlreadyInFlight).
+    SubmitResult SubmitToggle(ipc::SettingId id, uint64_t now_ms);
     bool LinkUp() const;
     // The banner text when the link is not up, "" when it is.
     std::string Banner() const;
@@ -145,6 +160,8 @@ private:
         bool dirty = true;
     };
 
+    SubmitResult SubmitLocked(const OrderBuild& order, uint64_t now_ms);
+    void ReleaseLocked(const ipc::Request& request);
     void SetNoticeLocked(const std::string& text, uint64_t now_ms);
     void MarkDirtyLocked(uint8_t mask);
     bool DueLocked(Snap snap, uint64_t now_ms) const;
@@ -158,6 +175,10 @@ private:
     LinkFailure failure_ = LinkFailure::NotRunning;
     std::deque<ipc::Request> queue_;
     std::string notice_;
+    std::string uncertain_;          // "no se sabe si la orden se aplicó": outranks everything until the status is re-read
+    uint32_t inflight_settings_ = 0; // bit per SettingId: queued or sent without an answer yet
+    bool status_fresh_ = false;      // false from the answer of a write until the next status is stored
+    uint64_t status_at_ms_ = 0;
     uint64_t notice_until_ms_ = 0;
 
     bool has_status_ = false;

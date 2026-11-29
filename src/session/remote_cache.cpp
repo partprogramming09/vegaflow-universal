@@ -316,13 +316,32 @@ void RemoteCache::Note(const std::string& text, uint64_t now_ms) {
 
 std::string RemoteCache::StatusLine(uint64_t now_ms) const {
     std::lock_guard<std::mutex> l(m_);
-    if (!link_up_) return BannerLocked();
+    if (!link_up_) return uncertain_.empty() ? BannerLocked() : uncertain_ + " · " + BannerLocked();
+    if (!uncertain_.empty()) return uncertain_;
     if (!notice_.empty() && now_ms < notice_until_ms_) return notice_;
     return has_status_ ? status_.last_action_status : std::string();
 }
 
 RemoteCache::SubmitResult RemoteCache::Submit(const OrderBuild& order, uint64_t now_ms) {
     std::lock_guard<std::mutex> l(m_);
+    return SubmitLocked(order, now_ms);
+}
+
+RemoteCache::SubmitResult RemoteCache::SubmitToggle(ipc::SettingId id, uint64_t now_ms) {
+    std::lock_guard<std::mutex> l(m_);
+    if (!link_up_) {
+        SetNoticeLocked(kNoConnection, now_ms);
+        return {false, kNoConnection};
+    }
+    const bool fresh = has_status_ && status_fresh_ && now_ms >= status_at_ms_ && now_ms - status_at_ms_ <= kStatusFreshMs;
+    if (!fresh) {
+        SetNoticeLocked(kNoRecentData, now_ms);
+        return {false, kNoRecentData};
+    }
+    return SubmitLocked(BuildToggleFromStatus(id, status_), now_ms);
+}
+
+RemoteCache::SubmitResult RemoteCache::SubmitLocked(const OrderBuild& order, uint64_t now_ms) {
     SubmitResult out;
     if (!order.request) {
         out.text = order.error.empty() ? std::string("Esa orden no es válida y no se envió") : order.error;
@@ -334,16 +353,28 @@ RemoteCache::SubmitResult RemoteCache::Submit(const OrderBuild& order, uint64_t 
         SetNoticeLocked(out.text, now_ms);
         return out;
     }
+    const auto* setting = order.request->op == ipc::Op::SetSetting ? std::get_if<ipc::SettingArgs>(&order.request->payload) : nullptr;
+    const uint32_t bit = setting ? (1u << static_cast<unsigned>(setting->id)) : 0;
+    if (bit && (inflight_settings_ & bit)) { // a double click: the first order is still on its way
+        out.text = kAlreadyInFlight;
+        return out;
+    }
     if (queue_.size() >= kQueueCapacity) {
         out.text = kQueueFull;
         SetNoticeLocked(out.text, now_ms);
         return out;
     }
+    inflight_settings_ |= bit;
     queue_.push_back(*order.request);
     out.accepted = true;
     out.text = kSent;
     SetNoticeLocked(out.text, now_ms);
     return out;
+}
+
+void RemoteCache::ReleaseLocked(const ipc::Request& request) {
+    if (request.op != ipc::Op::SetSetting) return;
+    if (const auto* a = std::get_if<ipc::SettingArgs>(&request.payload)) inflight_settings_ &= ~(1u << static_cast<unsigned>(a->id));
 }
 
 std::optional<ipc::Request> RemoteCache::NextOrder() {
@@ -392,7 +423,14 @@ bool RemoteCache::StoreRead(Snap snap, const std::vector<uint8_t>& body, uint64_
     switch (snap) {
         case Snap::Status: {
             auto d = DecodeStatus(body);
-            if ((ok = d.reason == snapshot::ReadError::None)) { status_ = std::move(d.model); has_status_ = true; }
+            if ((ok = d.reason == snapshot::ReadError::None)) {
+                status_ = std::move(d.model);
+                has_status_ = true;
+                status_fresh_ = true;
+                status_at_ms_ = now_ms;
+                if (notice_ == uncertain_) notice_.clear();
+                uncertain_.clear(); // the state is known again
+            }
             break;
         }
         case Snap::Settings: {
@@ -441,9 +479,11 @@ void RemoteCache::MarkDirtyLocked(uint8_t mask) {
 
 void RemoteCache::OnOrderAnswered(const ipc::Request& request, const ipc::Response& response, uint64_t now_ms) {
     std::lock_guard<std::mutex> l(m_);
+    ReleaseLocked(request);
     if (response.ok) {
         SetNoticeLocked(kDone, now_ms);
         MarkDirtyLocked(AffectedSnaps(request.op));
+        if (AffectedSnaps(request.op) & SnapBit(Snap::Status)) status_fresh_ = false; // the status shown predates this write
     } else {
         SetNoticeLocked(RejectedText(response.reason), now_ms);
     }
@@ -451,8 +491,13 @@ void RemoteCache::OnOrderAnswered(const ipc::Request& request, const ipc::Respon
 
 void RemoteCache::OnOrderFailed(const ipc::Request& request, LinkFailure failure, uint64_t now_ms) {
     std::lock_guard<std::mutex> l(m_);
+    ReleaseLocked(request);
     SetNoticeLocked(OrderFailedText(failure), now_ms);
-    if (failure == LinkFailure::Timeout || failure == LinkFailure::BadReply || failure == LinkFailure::Broken) MarkDirtyLocked(AffectedSnaps(request.op));
+    if (failure == LinkFailure::Timeout || failure == LinkFailure::BadReply || failure == LinkFailure::Broken) {
+        MarkDirtyLocked(AffectedSnaps(request.op));
+        status_fresh_ = false;
+        uncertain_ = OrderFailedText(failure); // stays visible over the banner until a fresh status says what really happened
+    }
 }
 
 void RemoteCache::OnLinkUp(uint64_t /*now_ms*/) {
@@ -469,6 +514,7 @@ void RemoteCache::OnLinkDown(LinkFailure failure, uint64_t /*now_ms*/) {
     failure_ = failure;
     dropped_orders_ += queue_.size();
     queue_.clear();
+    inflight_settings_ = 0;
 }
 
 } // namespace vegaflow::session::remote

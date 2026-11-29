@@ -46,6 +46,8 @@ std::string SettingPreview(const SettingSpec& spec, bool on_now, bool elevated) 
 
 SettingsScreenModel BuildSettingsScreen(const SettingsScreenInputs& in) {
     SettingsScreenModel model;
+    model.inputs = in;
+    model.inputs.show_experimental = false;
     model.experimental_notice = in.show_experimental;
     for (const FamilyView& view : VisibleFamilies(in.device, in.show_experimental)) {
         SettingsFamilyModel fam;

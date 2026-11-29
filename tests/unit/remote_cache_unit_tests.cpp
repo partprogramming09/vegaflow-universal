@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "session/remote_cache.hpp"
+#include "session/settings_screen.hpp"
 #include "session/snapshots.hpp"
 #include "../test_support.hpp"
 
@@ -50,7 +51,14 @@ void Test184() {
             const std::string t = RejectText(static_cast<ipc::Reject>(v));
             all = all && !t.empty() && t != "motivo desconocido";
         }
-        RecordResult(all && RejectedText(ipc::Reject::Refused).rfind("El daemon lo rechazó: ", 0) == 0 &&
+        bool distinct = true; // two rejections must never read the same (except the decoder's "damaged message" family)
+        for (uint8_t a = 1; a <= 12; ++a) {
+            for (uint8_t b = a + 1; b <= 12; ++b) {
+                const auto da = [](uint8_t v) { return v == 1 || v == 4 || v == 5 || v == 6; };
+                if (!(da(a) && da(b)) && RejectText(static_cast<ipc::Reject>(a)) == RejectText(static_cast<ipc::Reject>(b))) distinct = false;
+            }
+        }
+        RecordResult(all && distinct && RejectedText(ipc::Reject::Refused).rfind("El daemon lo rechazó: ", 0) == 0 &&
                          RejectText(ipc::Reject::LimitReached) != RejectText(ipc::Reject::Refused),
                      "Test 184a: every Reject maps to a distinct, non-empty Spanish reason; the answer starts with 'El daemon lo rechazó'");
     }
@@ -117,7 +125,23 @@ void Test184() {
         const auto* pa = std::get_if<ipc::SettingArgs>(&a.request->payload);
         const auto* pb = std::get_if<ipc::SettingArgs>(&b.request->payload);
         const auto* pd = std::get_if<ipc::SettingArgs>(&d.request->payload);
-        RecordResult(pa && !pa->value && pb && pb->value && pd && pd->value && !x.request,
+        // The other three, in both directions, and a status that already says "on" turns it off.
+        StatusSnapshot t = s;
+        t.amd_vram_override_active = true;
+        t.amd_shader_cache_forced = false;
+        t.mmcss_gaming_optimized = true;
+        const auto v = BuildToggleFromStatus(ipc::SettingId::VramReporting, t);
+        const auto sc = BuildToggleFromStatus(ipc::SettingId::AmdDriverProfile, t);
+        const auto mm = BuildToggleFromStatus(ipc::SettingId::MmcssGaming, t);
+        const auto* pv = std::get_if<ipc::SettingArgs>(&v.request->payload);
+        const auto* ps = std::get_if<ipc::SettingArgs>(&sc.request->payload);
+        const auto* pm = std::get_if<ipc::SettingArgs>(&mm.request->payload);
+        StatusSnapshot off;
+        off.mem_compression_enabled = false; // compression already off -> the toggle turns it back on (value=false)
+        const auto pc = BuildToggleFromStatus(ipc::SettingId::MemoryCompressionOff, off);
+        const auto* ppc = std::get_if<ipc::SettingArgs>(&pc.request->payload);
+        RecordResult(pa && !pa->value && pb && pb->value && pd && pd->value && !x.request && pv && !pv->value && ps && ps->value && pm && !pm->value &&
+                         ppc && !ppc->value && pa->id == ipc::SettingId::MpoDisabled && pv->id == ipc::SettingId::VramReporting,
                      "Test 184d: toggles: MPO on -> turn off; compression enabled -> 'compression off' on; power profile off -> on");
     }
     // 5. What is read and when (fake clock).
@@ -171,7 +195,30 @@ void Test184() {
         c.NoteUiPoll(Snap::History, 5000);
         auto h1 = c.NextRead(5000);
         const auto* a1 = h1 ? std::get_if<ipc::HistoryArgs>(&h1->payload) : nullptr;
-        RecordResult(a0 && a0->since_revision == 0 && stored && a1 && a1->since_revision == 9,
+        // A "not modified" answer at the same revision keeps the rows already shown.
+        session::HistorySnapshot full;
+        full.revision = 12;
+        full.modified = true;
+        full.model.rows.resize(2);
+        full.model.rows[0].id = 7;
+        full.model.rows[1].id = 8;
+        c.StoreRead(Snap::History, *session::EncodeHistory(full), 5001);
+        session::HistorySnapshot same;
+        same.revision = 12;
+        same.modified = false;
+        const bool kept_ok = c.StoreRead(Snap::History, *session::EncodeHistory(same), 5002);
+        const bool kept = kept_ok && c.History().rows.size() == 2 && c.History().rows[1].id == 8;
+        session::HistorySnapshot newer;
+        newer.revision = 13;
+        newer.modified = true;
+        newer.model.rows.resize(1);
+        newer.model.rows[0].id = 9;
+        c.StoreRead(Snap::History, *session::EncodeHistory(newer), 5003);
+        const bool replaced = c.History().rows.size() == 1 && c.History().rows[0].id == 9;
+        c.NoteUiPoll(Snap::History, 10003);
+        const auto h2 = c.NextRead(10003);
+        const auto* a2 = h2 && h2->op == ipc::Op::GetHistory ? std::get_if<ipc::HistoryArgs>(&h2->payload) : nullptr;
+        RecordResult(a0 && a0->since_revision == 0 && stored && a1 && a1->since_revision == 9 && kept && replaced && a2 && a2->since_revision == 13,
                      "Test 184f: GetHistory starts at revision 0 and then asks since the stored revision, refreshed every 5 s while open");
     }
     // 7. Orders: no link -> "Sin conexión" and nothing queued; link up -> "Enviado…", FIFO, answered by "Hecho." or the rejection.
@@ -193,9 +240,13 @@ void Test184() {
         const bool rejected = c.StatusLine(23) == RejectedText(ipc::Reject::LimitReached);
         c.OnOrderFailed(*o2, LinkFailure::Timeout, 24);
         const bool timeout = c.StatusLine(25).find("no se sabe si") != std::string::npos;
-        // The answer stays in the bar for 30 s, then the daemon's own status comes back.
-        const bool expires = c.StatusLine(24 + kNoticeMs + 1) == "daemon dice";
-        RecordResult(refused_down && queued && fifo && done && rejected && timeout && expires,
+        // "No se sabe si" outranks later texts until a status is read again; then the answer stays 30 s and the daemon's own status comes back.
+        const bool sticky = c.StatusLine(26).find("no se sabe si") != std::string::npos;
+        c.OnOrderAnswered(*o1, Ok(), 27);
+        const bool done_hidden = c.StatusLine(28).find("no se sabe si") != std::string::npos;
+        c.StoreRead(Snap::Status, StatusBody("daemon dice"), 29);
+        const bool expires = c.StatusLine(29 + kNoticeMs + 1) == "daemon dice" && c.StatusLine(30) == kDone;
+        RecordResult(refused_down && queued && fifo && done && rejected && timeout && sticky && done_hidden && expires,
                      "Test 184g: orders: 'Sin conexión' with no link, 'Enviado…' then 'Hecho.' or the rejection, FIFO, timeout says 'no se sabe si'");
     }
     // 8. The queue is bounded: the 17th is refused with "cola llena" and nothing queued is lost.
@@ -232,6 +283,126 @@ void Test184() {
         const bool bad = c.StoreRead(Snap::Status, {0x63, 0x00}, 50);
         RecordResult(!bad && c.Status().last_action_status == "daemon dice" && c.StatusLine(51) == kBadSnapshot && c.Status().mpo_disabled,
                      "Test 184j: a body that does not decode keeps the previous snapshot and shows a notice");
+    }
+}
+
+void Test185() {
+    // 1. The Ajustes snapshot carries the inputs: the client rebuilds the screen with ITS OWN show_experimental, and the GPU
+    //    of the daemon (not "unknown") survives the trip.
+    {
+        SettingsScreenInputs in;
+        in.device.vendor = GpuVendor::AMD;
+        in.device.connection = GpuConnection::Integrated;
+        in.device.driver_tweaks_allowed = true;
+        in.compression_advice = CompressionAdvice::Discouraged;
+        in.auto_engine_presets = true;
+        in.memory_guard_active = true;
+        in.elevated = false;
+        in.tweaks.mpo_disabled = true;
+        in.tweaks.gamedvr_disabled = true;
+        in.tweaks.fse_disabled = true;
+        in.tweaks.win32_priority_separation = 0x26;
+        in.tweaks.kernel_paging_shield_active = true;
+        in.tweaks.amd_vram_override_active = true;
+        const auto body = session::EncodeSettings(BuildSettingsScreen(in));
+        const auto back = body ? session::DecodeSettings(*body) : session::Decoded<SettingsScreenModel>{snapshot::ReadError::Truncated, {}};
+        const auto& d = back.model.inputs;
+        const bool same = back.reason == snapshot::ReadError::None && d.device.vendor == GpuVendor::AMD &&
+                          d.device.connection == GpuConnection::Integrated && d.device.driver_tweaks_allowed &&
+                          d.compression_advice == CompressionAdvice::Discouraged && d.auto_engine_presets && d.memory_guard_active && !d.elevated &&
+                          d.tweaks.mpo_disabled && d.tweaks.gamedvr_disabled && d.tweaks.fse_disabled && d.tweaks.win32_priority_separation == 0x26 &&
+                          d.tweaks.kernel_paging_shield_active && d.tweaks.amd_vram_override_active && !d.tweaks.amd_shader_cache_forced;
+        size_t normal = 0, experimental = 0;
+        SettingsScreenInputs local = d;
+        local.show_experimental = false;
+        for (const auto& f : BuildSettingsScreen(local).families) normal += f.rows.size();
+        local.show_experimental = true;
+        const auto with = BuildSettingsScreen(local);
+        for (const auto& f : with.families) experimental += f.rows.size();
+        RecordResult(same && experimental > normal && with.experimental_notice && d.device.connection != GpuConnection::Unknown,
+                     "Test 185a: GetSettings carries the screen inputs (GPU, tweaks, compression advice...); the client's own show_experimental adds the experimental rows");
+        // A forged enum in the inputs block is refused, not defaulted.
+        auto bad = *body;
+        bool refused = false;
+        for (size_t i = 0; i < bad.size() && !refused; ++i) { // flip each byte to 0xEE: some position must be the vendor/connection/advice enum
+            auto c = bad;
+            c[i] = 0xEE;
+            refused = session::DecodeSettings(c).reason == snapshot::ReadError::BadValue;
+        }
+        RecordResult(refused, "Test 185b: an inputs enum outside its range is refused (BadValue)");
+    }
+    // 2. An order whose outcome is unknown stays visible over the "no connection" banner, until a fresh status arrives.
+    {
+        RemoteCache c;
+        Connect(c);
+        c.Submit(BuildNoArgs(ipc::Op::PurgeMemory), 10);
+        const auto sent = *c.NextOrder();
+        c.OnOrderFailed(sent, LinkFailure::Timeout, 20);
+        c.OnLinkDown(LinkFailure::Timeout, 20);
+        const std::string down = c.StatusLine(21);
+        const bool both = down.find("no se sabe si") != std::string::npos && down.find("El daemon no está activo") != std::string::npos &&
+                          down.find("no se sabe si") < down.find("El daemon no está activo");
+        // A plain "not sent" failure does not claim uncertainty.
+        RemoteCache d;
+        Connect(d);
+        d.Submit(BuildNoArgs(ipc::Op::PurgeMemory), 10);
+        const auto sent2 = *d.NextOrder();
+        d.OnOrderFailed(sent2, LinkFailure::NotRunning, 20);
+        d.OnLinkDown(LinkFailure::NotRunning, 20);
+        const bool certain = d.StatusLine(21).find("no se sabe si") == std::string::npos;
+        // Reconnect: the whole state is read again; the uncertainty text stays until the new status is stored, then goes.
+        c.OnLinkUp(30);
+        const bool still = c.StatusLine(31).find("no se sabe si") != std::string::npos;
+        const auto r = c.NextRead(30);
+        const bool reread = IsRead(r, ipc::Op::GetStatus);
+        c.StoreRead(Snap::Status, StatusBody("estado real"), 32);
+        const bool cleared = c.StatusLine(33).find("no se sabe si") == std::string::npos;
+        RecordResult(both && certain && still && reread && cleared,
+                     "Test 185c: 'no se sabe si la orden se aplicó' outranks the banner and stays after reconnecting until the status is re-read");
+    }
+    // 3. Toggles: SetSetting with the value computed from a FRESH status; no status, an old one, or a write just done = nothing sent.
+    {
+        RemoteCache c;
+        const auto none = c.SubmitToggle(ipc::SettingId::MpoDisabled, 0);
+        const bool no_status = !none.accepted && none.text == kNoConnection;
+        Connect(c, 100);
+        const auto ok = c.SubmitToggle(ipc::SettingId::MpoDisabled, 200); // status says mpo_disabled = true -> turn it off
+        const auto q = c.NextOrder();
+        const auto* a = q ? std::get_if<ipc::SettingArgs>(&q->payload) : nullptr;
+        const bool value = ok.accepted && a && a->id == ipc::SettingId::MpoDisabled && !a->value;
+        // The same id is in flight: a second click is ignored (nothing queued).
+        const auto again = c.SubmitToggle(ipc::SettingId::MpoDisabled, 210);
+        const bool ignored = !again.accepted && c.QueuedOrders() == 0 && again.text == kAlreadyInFlight;
+        // Another id is independent.
+        const auto other = c.SubmitToggle(ipc::SettingId::MmcssGaming, 211);
+        const bool independent = other.accepted && c.QueuedOrders() == 1;
+        (void)c.NextOrder();
+        // The answer frees the id, but the status is "not fresh" until it is read again.
+        c.OnOrderAnswered(*q, Ok(), 300);
+        const auto stale_after_write = c.SubmitToggle(ipc::SettingId::MpoDisabled, 301);
+        const bool wait_fresh = !stale_after_write.accepted && stale_after_write.text == kNoRecentData && c.QueuedOrders() == 0;
+        c.StoreRead(Snap::Status, StatusBody("x"), 400);
+        const bool again_ok = c.SubmitToggle(ipc::SettingId::MpoDisabled, 401).accepted;
+        // An old status (> 5 s) is not used.
+        const auto old = c.SubmitToggle(ipc::SettingId::PowerProfile, 400 + kStatusFreshMs + 1);
+        const bool too_old = !old.accepted && old.text == kNoRecentData;
+        // A link that drops frees the in-flight ids.
+        RemoteCache d;
+        Connect(d, 0);
+        d.SubmitToggle(ipc::SettingId::MpoDisabled, 1);
+        d.OnLinkDown(LinkFailure::Broken, 2);
+        d.OnLinkUp(3);
+        d.StoreRead(Snap::Status, StatusBody("y"), 4);
+        const bool freed = d.SubmitToggle(ipc::SettingId::MpoDisabled, 5).accepted;
+        RecordResult(no_status && value && ignored && independent && wait_fresh && again_ok && too_old && freed,
+                     "Test 185d: toggles send SetSetting from a fresh status only, ignore a second click of the same id in flight, and release it on answer or link loss");
+    }
+    // 4. Shutdown rule: a bounded wait, then the thread is let go (pure decision).
+    {
+        const bool ok = ShutdownAction(true, 0) == ShutdownStep::Join && ShutdownAction(false, 999) == ShutdownStep::Wait &&
+                        ShutdownAction(false, kShutdownJoinMs) == ShutdownStep::Detach && ShutdownAction(false, kShutdownJoinMs + 5000) == ShutdownStep::Detach &&
+                        kShutdownJoinMs <= 1000;
+        RecordResult(ok, "Test 185e: closing the window waits at most 1 s for the transport thread, then lets it go");
     }
 }
 

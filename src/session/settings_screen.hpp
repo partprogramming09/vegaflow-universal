@@ -41,6 +41,9 @@ struct SettingsFamilyModel {
 };
 
 struct SettingsScreenModel {
+    // F6.4b: what the model was built from (without show_experimental, which is the viewer's own choice). The pipe carries
+    // it so the client can rebuild the screen with its own preference; BuildSettingsScreen fills it.
+    SettingsScreenInputs inputs;
     std::vector<SettingsFamilyModel> families;
     bool experimental_notice = false; // show the warning banner (experimental features are on)
 };
