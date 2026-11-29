@@ -184,7 +184,7 @@ void SettingsViewRefresh(HWND hwnd, GuiWindowState* st) {
     st->hwnd = hwnd;
     if (st->callbacks.on_PollSettings) st->settings_inputs = st->callbacks.on_PollSettings();
     st->settings_inputs.show_experimental = st->settings_show_experimental;
-    st->settings_model = BuildSettingsScreen(st->settings_inputs);
+    st->settings_model = st->callbacks.on_PollSettingsModel ? st->callbacks.on_PollSettingsModel() : BuildSettingsScreen(st->settings_inputs);
     const auto rows = FlatRows(st);
 
     std::vector<std::string> signature = {st->settings_show_experimental ? "exp" : "std"};

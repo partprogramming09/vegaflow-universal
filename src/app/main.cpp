@@ -22,6 +22,7 @@
 #include "session/startup_prompts.hpp"
 #include "app/daemon_loop.hpp"
 #include "app/gui_mode.hpp"
+#include "app/gui_remote_mode.hpp"
 #include "app/monitor.hpp"
 #include "session/reports.hpp"
 #include "app/report_commands.hpp"
@@ -39,8 +40,8 @@ using namespace vegaflow::app;
 
 namespace {
 
-// Single-instance names per role. F6.2: the GUI still applies changes in its own process, so it takes the SAME mutex as
-// the daemon and the two cannot run together. F6.4 (the GUI becomes a pipe client) gives the GUI its own name here.
+// Single-instance names per role. Plain --gui still applies changes in its own process, so it takes the SAME mutex as the
+// daemon and the two cannot run together (until F6.5). `--gui --ipc` is a pipe client with its own mutex, taken in app/gui_remote_mode.
 constexpr const wchar_t* kDaemonInstanceMutex = L"Local\\VegaFlowUniversal_SingleInstance";
 constexpr const wchar_t* kGuiInstanceMutex = kDaemonInstanceMutex;
 
@@ -87,6 +88,9 @@ int main(int argc, char* argv[]) {
     CliOptions opts;
     if (const auto exit_code = ParseCommandLine(argc, argv, opts)) return *exit_code;
     if (const auto exit_code = RunOneShotCommand(opts, argc, argv)) return *exit_code;
+
+    // F6.4b: the GUI as a client of the daemon's pipe: no config, hardware, journal or privileges of its own.
+    if (IsRemoteGui(opts)) return RunGuiRemoteMode();
 
     // One path, next to the executable; it is only read when no account without administrator rights could write it.
     vegaflow::SafeFileSystem config_fs;

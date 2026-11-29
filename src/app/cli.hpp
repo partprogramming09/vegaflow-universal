@@ -39,11 +39,23 @@ struct CliOptions {
 inline const char* ModeFlagConflict(const CliOptions& opts) {
     if (opts.daemon_flag && opts.gui_flag) return "--daemon cannot be combined with --gui";
     if (opts.daemon_flag && opts.monitor_flag) return "--daemon cannot be combined with --monitor";
-    if (opts.ipc_flag && opts.gui_flag) return "--ipc cannot be combined with --gui";
+    // F6.4b: --gui --ipc is the GUI as a pipe client; it asks the daemon for everything, so these make no sense with it.
+    if (opts.ipc_flag && opts.gui_flag && opts.observe_flag) return "--observe cannot be combined with --gui --ipc (the daemon decides)";
+    if (opts.ipc_flag && opts.gui_flag && opts.elevate_flag) return "--elevate cannot be combined with --gui --ipc (the GUI never elevates)";
     if (opts.ipc_flag && opts.monitor_flag) return "--ipc cannot be combined with --monitor";
     if (opts.ipc_flag && opts.dry_run_flag) return "--ipc cannot be combined with --dry-run";
     if (opts.ipc_flag && opts.once_flag) return "--ipc cannot be combined with --once";
     return nullptr;
+}
+
+/// F6.4b: `--gui --ipc`: the window runs as a client of the daemon's pipe, unelevated and with no hardware access of its own.
+/// Plain `--gui` keeps its in-process, elevated behaviour until F6.5.
+inline bool IsRemoteGui(const CliOptions& opts) { return opts.gui_flag && opts.ipc_flag; }
+
+/// Whether RunOneShotCommand relaunches this process through UAC (runas): not for a simulated run, a status report or the
+/// remote GUI, which must never elevate. Pure, so the unit tests reach it.
+inline bool ShouldRelaunchElevated(const CliOptions& opts, bool already_elevated) {
+    return !opts.dry_run_flag && !opts.status_flag && !already_elevated && !IsRemoteGui(opts);
 }
 
 /// True when the process is already elevated and the command line asked for nothing else to run (a bare --elevate). Pure, so

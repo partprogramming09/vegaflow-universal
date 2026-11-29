@@ -122,7 +122,7 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             std::cout << "  --observe                In the daemon, --monitor and --gui: no automatic changes and no restore-point offer (safe mode on demand).\n";
             std::cout << "  --gui, -g                Launch native zero-overhead Win32/GDI dashboard with system tray support.\n";
             std::cout << "  --daemon                 Run the background daemon (the default mode, explicit; used by the autostart task). Not valid with --gui or --monitor.\n";
-            std::cout << "  --ipc                    Daemon only: also serve the GUI<->daemon named pipe (27 orders; needs Administrator). Not valid with --gui, --monitor, --dry-run or --once.\n";
+            std::cout << "  --ipc                    Daemon only: also serve the GUI<->daemon named pipe (27 orders; needs Administrator). With --gui it is the GUI as a client of that pipe: it never elevates and needs `--daemon --ipc` running. Not valid with --monitor, --dry-run or --once (nor --observe or --elevate with --gui).\n";
             std::cout << "  --system-info            Output complete hardware, APU UMA, RAM topology, and OS specs in JSON format.\n";
             std::cout << "  --version                Print the version and exit.\n";
             std::cout << "  --help, -h               Display this help menu.\n";
@@ -170,7 +170,7 @@ std::optional<int> RunOneShotCommand(const CliOptions& opts, int argc, char* arg
     // If not running as Administrator and not a simulated run (--dry-run),
     // relaunch immediately with elevated privileges via UAC (runas) to open natively as Administrator.
     auto forwarded_args = [&]() { return vegaflow::BuildForwardedArgs(argc, argv); };
-    if (!opts.dry_run_flag && !opts.status_flag && !vegaflow::PrivilegeManager::IsProcessElevated()) {
+    if (ShouldRelaunchElevated(opts, vegaflow::PrivilegeManager::IsProcessElevated())) {
         std::wstring forward_args = forwarded_args();
         if (forward_args.empty()) {
             forward_args = L"--gui";
