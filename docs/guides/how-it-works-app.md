@@ -85,7 +85,7 @@ How to read it, line by line:
 | One tick | `--once` | The same loop with one tick, then it undoes its changes and exits. | Yes, for the length of the run; undone before exit. |
 | Simulation | `--dry-run` | Prints what it would do, with the `dry_run` flag set. | No. |
 | Monitor | `--monitor` | Prints one telemetry line per poll interval (free RAM, standby memory, VRAM, active game). | Yes, when a game starts: the tick applies the same per-game changes as the loop (the new-game branch is in `RunGameSessionCycle`, `game_session.cpp`). The start-up settings of the loop and the window are not set. |
-| Window | `--gui` | Opens the Win32 window with tray support; sets GameDVR and the power profile at start and undoes them on close. | Yes, unless in safe mode. |
+| Window | `--gui` | Opens the Win32 window as a client of the daemon's pipe. It runs without administrator rights and changes nothing itself; the daemon makes the changes (see [Running without administrator rights](./running-without-admin.md)). The old window, which sets GameDVR and the power profile itself, is `--gui-local`. | No: the daemon decides. |
 | Observe / safe mode | `--observe`, or automatic after two unclean ends | No automatic change. The loop and the window skip the tick. | No, automatically. |
 | Status | `--status` | Prints a report of the hardware and the system state. | No. |
 | System info | `--system-info` | Prints the hardware and OS data as JSON. | No. |

@@ -89,12 +89,13 @@ docs/               the documentation site (VitePress)
 | APU memory, the 512 MB limit and the 4 tiers | [Hardware and tiers](docs/guides/hardware-and-tiers/index.md) |
 | How C++ and Rust split the work | [Rust and C++ core](docs/guides/rust-cpp-core.md) |
 | Anti-cheat handling and file isolation | [Security](docs/guides/security.md) |
+| Using the window without administrator rights, and why there are two programs | [Running without administrator rights](docs/guides/running-without-admin.md) |
 | Where each file lives and the layer rules | [Modules](docs/guides/modules/index.md) |
 | Everything, as a site | `pnpm docs:dev`, or start at [`docs/guides/index.md`](docs/guides/index.md) |
 
 ## Safety
 
-DLLs are never injected and the files of games with anti-cheat are never modified. Every disk and process operation goes through `SandboxGuard`, and every function that changes the system accepts `dry_run`. To report a vulnerability, see [SECURITY.md](SECURITY.md); to contribute, [CONTRIBUTING.md](CONTRIBUTING.md).
+DLLs are never injected and the files of games with anti-cheat are never modified. Every disk and process operation goes through `SandboxGuard`, and every function that changes the system accepts `dry_run`. The window (`--gui`) runs without administrator rights: only the background daemon is elevated, and the window asks it for each change over a private pipe that accepts a closed list of 27 orders ([how it works](docs/guides/running-without-admin.md), [security](docs/guides/security.md)). To report a vulnerability, see [SECURITY.md](SECURITY.md); to contribute, [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 

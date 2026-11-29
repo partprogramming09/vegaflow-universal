@@ -14,6 +14,7 @@ Start here. Each page answers one question: find yours.
 | Build and run the tests | [Build and test](./build-and-test.md) |
 | Install or uninstall VegaFlow, or check the zip | [Install and uninstall](./install-and-uninstall.md) |
 | Use the daemon or learn what each feature does | [Features](./usage-and-features/) |
+| Use the window without administrator rights, or know why there are two programs | [Running without administrator rights](./running-without-admin.md) |
 | Change a GPU, memory or power optimization | [Hardware and tiers](./hardware-and-tiers/), and before touching it, what was measured in [Verification status](../measurements/verification-status.md) |
 | Touch the Rust core or the C++ ↔ Rust boundary | [Rust and C++ core](./rust-cpp-core.md) |
 | Touch anti-cheat handling or file isolation | [Security](./security.md) |

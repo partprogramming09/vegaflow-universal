@@ -91,3 +91,40 @@ Implemented in [`src/windows/sandbox_guard.hpp`](https://github.com/partprogramm
    - **Safe mode:** after two abnormal shutdowns in a row (`effective_unclean_streak_ >= 2`, computed from `consecutive_unclean_exits`), VegaFlow starts without applying new settings and warns. `--once` also restores its temporary settings when it exits.
    - A corrupt journal warns without blocking startup, and lets you use `--restore-registry` on the direct backups. Before the first registry change, it offers once to create a Windows restore point (`SRSetRestorePointW` in `srclient.dll`). Tests: 49 (fake port) and 50 (real disk and registry in `HKCU` + `Engine.ini`).
    - Neither console question (restore point, revert after an unclean end) can block an unattended start: they are asked only in a visible console window, for at most 30 s, and no answer means no restore point and nothing reverted, with the offer left for the next attended start (2026-11-22; `session/startup_prompts.*`, `windows/console_prompt.*`, Test 136).
+
+## 4. The window without administrator rights
+
+**In short:** only the daemon runs as administrator. The window is an ordinary program of the same user, and it can reach the daemon only through a private pipe with a fixed list of 27 orders. A pipe is a named channel between two programs on one computer. For example, a program running with Low integrity, such as a browser's renderer, cannot even open the pipe. How to use it is in [Running without administrator rights](./running-without-admin.md).
+
+**Reader:** people and agents
+
+### What is protected and how
+
+| Layer | What it does |
+|---|---|
+| Pipe name | `\\.\pipe\VegaFlow-ipc-<session number>`: one pipe per Windows session |
+| Access list (DACL) | Owner: Administrators. SYSTEM has full control. The daemon's user gets only read and write of data (mask `0x0012019b`), not the right to create new pipe instances |
+| Integrity label | Medium, with no-write-up and no-read-up. A Low-integrity process cannot open the pipe |
+| Who the server accepts | Only a client of the daemon's own user, or SYSTEM; integrity Medium or higher; not an AppContainer; not a restricted token; same session. Another administrator account is refused |
+| What the window checks | It accepts a daemon of its own user or of SYSTEM. If it cannot read the daemon's token, it checks that the pipe's owner is Administrators |
+| Why the window has no sandbox | The window is a normal Medium-integrity program: no AppContainer and no restricted token. The server refuses those two kinds of client |
+| Closed protocol | 27 typed orders. Settings and ids are enumerations with fixed ranges. No paths, no registry keys and no free text. Games go by AppID. Programs go by a bare `.exe` name of letters, digits, `.`, `_`, `-` and space, up to 64 bytes |
+| Frame size | 16-byte header with a magic number, a version (1), the order and a request id. Requests have at most 4096 bytes of payload, answers at most 65536. Unknown versions and orders are refused |
+| Refusals | 12 fixed reasons: bad magic, unknown version, unknown order, payload too large, truncated, trailing bytes, bad enumeration, value out of range, bad name, name too long, refused by the server, limit reached |
+| Server limits | A 100 ms floor between the 14 write orders that have no cooldown; a cap of 256 excluded games; the limits on exceptions and manual games are the server's own rules |
+| Window limits | Writes of the same kind are spaced by 110 ms; a limit-reached answer is retried once, and while that retry is held, the queue of orders waits behind it |
+
+The 27 orders, by group: reads (6, state snapshots), system (6, for example purge memory, undo one change, give everything back), configuration and programs (5), games by AppID (6), and life cycle (4, for example shutdown with revert).
+
+### Residual risks (known, accepted)
+
+These are decided by design review on 2026-11-29: the same user is trusted. None of them gives a process with fewer rights administrator rights, but none has been tested as an attack yet.
+
+- A process of the same user can turn the daemon off with "give everything back". It can also resolve the pending journal, answer the restore-point offer, reset the configuration to factory values, and shut down the daemon without reverting.
+- A process of the same user can hold the pipe's only slot, so the window cannot connect for a while. The time was not measured.
+- The change journal (`change_journal.vfj`) has no size limit, so a long history makes the file grow.
+- The residuals of section 3.1 still apply, including the `libraryfolders.vdf` one, which predates this design.
+
+### Checks
+
+Unit tests cover the pipe policy, the encoder and decoder of the protocol, and the refusal cases. The end-to-end job `scripts/remote/ipc_e2e.sh` checks, on a real Windows session, an elevated daemon with an unelevated window, the refusals, an impostor on the pipe, and the clean-up. Results: pending evidence (see the evidence table in the guide). Not yet done: an attack test by an independent tool against the pipe.

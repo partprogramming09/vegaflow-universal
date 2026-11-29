@@ -41,6 +41,7 @@ export default defineConfig({
                 { text: 'Daemon and CLI', link: '/guides/usage-and-features/daemon-and-cli' },
               ],
             },
+            { text: 'Running without administrator rights', link: '/guides/running-without-admin' },
             { text: 'Install and uninstall', link: '/guides/install-and-uninstall' },
             { text: 'Build and test', link: '/guides/build-and-test' },
           ],
