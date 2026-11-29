@@ -3,8 +3,9 @@
 // hooks), built from the objects of RunDaemon. It is an IpcHandler: the daemon loop gives it to CommandMailbox::Drain, so
 // it runs ONLY on the loop thread (the owner of config, mem_mgr and cpu_orchestrator). Not thread-safe, on purpose.
 //
-// Answers that the daemon cannot give (no dialogs here): ResolvePendingJournal and AnswerRestorePointOffer have no hook, so
-// ControlSurface answers Refused. ShutdownDaemon with revert_all=false is Refused here too ("leave everything active" is
+// No dialogs here: the two start-up questions of the journal (revert what an unclean exit left, offer a restore point) wait in
+// session::StartupRecovery and are answered by ResolvePendingJournal / AnswerRestorePointOffer (Refused when nothing is open);
+// GetStatus shows them in StartupPending. ShutdownDaemon with revert_all=false is Refused here too ("leave everything active" is
 // closing the GUI without sending anything); with revert_all=true it is the normal stop of the daemon, which already
 // reverts everything on cleanup.
 // Temporary duplication: the actions and the reads are wired the way app/gui_mode.cpp wires them. It disappears in F6.4.
@@ -24,6 +25,7 @@
 #include "ports/clock.hpp"
 #include "ports/ipc_handler.hpp"
 #include "session/config.hpp"
+#include "session/startup_recovery.hpp"
 #include "windows/privileges.hpp"
 #include "windows/registry.hpp"
 #include "windows/safe_file_system.hpp"
@@ -49,6 +51,7 @@ struct DaemonControlDeps {
     const PrivilegeStatus& priv;
     const Clock& clock;
     std::function<void()> request_shutdown;     // normal stop: g_running = false and the stop event
+    session::StartupBaseline startup_baseline;  // F6.4d: what the journal held before the daemon changed anything (see RunDaemon)
 };
 
 class DaemonControl final : public IpcHandler {

@@ -24,6 +24,7 @@
 #include "session/settings_actions.hpp"
 #include "session/settings_screen.hpp"
 #include "session/snapshots.hpp"
+#include "session/startup_recovery.hpp"
 #include "windows/change_journal.hpp"
 #include "windows/sandbox_guard.hpp"
 #include "windows/system_counters.hpp"
@@ -37,9 +38,10 @@ constexpr auto kNoisyTtl = std::chrono::seconds(3);    // the process scan, same
 
 struct DaemonControl::Impl {
     explicit Impl(DaemonControlDeps deps)
-        : d(deps), dxvk(d.file_system), steam(d.file_system, &d.reg), game_files(steam, dxvk) {}
+        : d(deps), undo(d.file_system), dxvk(d.file_system), steam(d.file_system, &d.reg), game_files(steam, dxvk) {}
 
     DaemonControlDeps d;
+    WindowsSystemUndo undo;  // the same port Undo and GiveBackAll use; the start-up questions share it
     // Duplicated temporarily from gui_mode.cpp, disappears in F6.4: the same objects the Juegos / Ajustes / Configuración screens use.
     DxvkManager dxvk;
     SteamEngineOptimizer steam;
@@ -47,6 +49,7 @@ struct DaemonControl::Impl {
     std::unique_ptr<session::GameActions> games;
     std::unique_ptr<session::SettingsActions> settings;
     std::unique_ptr<session::ConfigActions> config_actions;
+    std::unique_ptr<session::StartupRecovery> recovery;
     std::unique_ptr<session::ControlSurface> surface;  // declared last: it references everything above
 
     SystemGraphicsTweaksState tweaks;
@@ -173,6 +176,7 @@ StatusSnapshot DaemonControl::Impl::Status() {
     s.uma_guard_enabled = d.policy.apply_uma_memory_guard && !d.safe_mode;
     s.startup.safe_mode = d.safe_mode;
     s.startup.config_warning = d.store.Report().Warning();
+    recovery->Fill(s.startup);
     return s;
 }
 
@@ -296,7 +300,24 @@ DaemonControl::DaemonControl(DaemonControlDeps deps) : impl_(std::make_unique<Im
         if (!revert_all) { m.refuse_shutdown = true; return; }  // Handle turns this into Refused after the bucket and cooldown
         if (m.d.request_shutdown) m.d.request_shutdown();
     };
-    // resolve_pending_journal and answer_restore_point_offer stay empty: the daemon has no dialogs, so ControlSurface refuses them.
+    // Same calls as the in-process GUI at start-up (main.cpp): RestoreAllRecordedChanges + RegBackup, ExecuteRestorePointOffer.
+    m.recovery = std::make_unique<session::StartupRecovery>(
+        session::StartupRecoveryDeps{[] { return GetActiveChangeJournal(); }, m.undo, [&m] { m.d.reg.RestoreAllBackups(); },
+                                     [&m](const std::string& line) { m.Audit(line); }},
+        m.d.startup_baseline);
+    hooks.resolve_pending_journal = [&m](ipc::JournalChoice c) {
+        std::string msg;
+        const bool ok = m.recovery->Resolve(c, &msg);
+        if (ok) m.last_status = msg;
+        m.tweaks_valid = false;
+        return ok;
+    };
+    hooks.answer_restore_point_offer = [&m](bool accepted) {
+        std::string msg;
+        const bool ok = m.recovery->AnswerOffer(accepted, &msg);
+        if (ok && !msg.empty()) m.last_status = msg;
+        return ok;
+    };
 
     session::ReadSources sources;
     sources.status = [&m] { return m.Status(); };

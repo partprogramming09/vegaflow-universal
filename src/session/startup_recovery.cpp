@@ -1,0 +1,67 @@
+#include "session/startup_recovery.hpp"
+
+#include <algorithm>
+
+#include "session/restore.hpp"
+
+namespace vegaflow::session {
+
+StartupBaseline CaptureStartupBaseline(const ChangeJournal& journal, bool offer_allowed) {
+    StartupBaseline b;
+    const StartupJournalEvaluation eval = EvaluateStartupJournal(journal);
+    if (eval.corrupt) return b;  // like main.cpp: a corrupt journal asks nothing
+    for (const auto& e : eval.pending_recovery_entries) b.open_entry_ids.push_back(e.id);
+    b.offer_restore_point = offer_allowed && ShouldOfferRestorePoint(journal);
+    return b;
+}
+
+StartupRecovery::StartupRecovery(StartupRecoveryDeps deps, StartupBaseline baseline)
+    : deps_(std::move(deps)), baseline_ids_(std::move(baseline.open_entry_ids)), offer_open_(baseline.offer_restore_point) {}
+
+uint32_t StartupRecovery::PendingCount() const {
+    if (discarded_ || baseline_ids_.empty() || !deps_.journal) return 0;
+    const ChangeJournal* j = deps_.journal();
+    if (!j) return 0;
+    uint32_t n = 0;
+    for (const auto& e : j->Entries()) {
+        if (!IsRevertibleKind(e.kind)) continue;
+        if (e.status != JournalEntryStatus::Pending && e.status != JournalEntryStatus::Committed) continue;
+        if (std::find(baseline_ids_.begin(), baseline_ids_.end(), e.id) != baseline_ids_.end()) ++n;
+    }
+    return n;
+}
+
+void StartupRecovery::Fill(StartupPending& out) const {
+    out.unclean_journal_count = PendingCount();
+    out.offer_restore_point = offer_open_;
+}
+
+bool StartupRecovery::Resolve(ipc::JournalChoice choice, std::string* message) {
+    ChangeJournal* j = deps_.journal ? deps_.journal() : nullptr;
+    if (!j || PendingCount() == 0) return false;
+    if (choice == ipc::JournalChoice::Discard) {
+        discarded_ = true;
+        const std::string msg = "Aviso del diario descartado: los cambios pendientes siguen en el Historial";
+        if (message) *message = msg;
+        if (deps_.audit) deps_.audit(msg);
+        return true;
+    }
+    const RestoreReport rep = RestoreAllRecordedChanges(*j, deps_.undo, false);
+    if (deps_.restore_registry_backups) deps_.restore_registry_backups();
+    if (message) *message = rep.summary_message;
+    if (deps_.audit) deps_.audit("Diario pendiente: " + rep.summary_message);
+    return true;
+}
+
+bool StartupRecovery::AnswerOffer(bool accepted, std::string* message) {
+    ChangeJournal* j = deps_.journal ? deps_.journal() : nullptr;
+    if (!j || !offer_open_) return false;
+    offer_open_ = false;
+    std::string msg;
+    ExecuteRestorePointOffer(*j, deps_.undo, accepted, "VegaFlow Universal - Antes del primer cambio del registro", &msg);
+    if (message) *message = msg;
+    if (deps_.audit && !msg.empty()) deps_.audit("Punto de restauración: " + msg);
+    return true;
+}
+
+} // namespace vegaflow::session

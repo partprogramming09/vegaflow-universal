@@ -24,6 +24,8 @@
 #include "windows/event_sources.hpp"
 #include "session/wake_loop.hpp"
 #include "app/daemon_control.hpp"
+#include "session/startup_recovery.hpp"
+#include "windows/change_journal.hpp"
 #include "session/command_mailbox.hpp"
 #include "windows/ipc_pipe_server.hpp"
 
@@ -53,6 +55,10 @@ int RunDaemon(
     std::wstring active_game_exe;
     std::string active_game_api;
     HWND active_game_hwnd = nullptr;
+
+    // F6.4d: what the journal holds NOW is what an earlier session left (the lines below start recording this session's changes).
+    session::StartupBaseline startup_baseline;
+    if (const ChangeJournal* j = GetActiveChangeJournal()) startup_baseline = session::CaptureStartupBaseline(*j, !safe_mode);
 
     if (safe_mode) {
         std::cout << "[WARN] MODO SEGURO ACTIVO (" << safe_reason << "): "
@@ -169,7 +175,8 @@ int RunDaemon(
         DaemonControlDeps deps{config, config_store, hw, cpu_orchestrator, mem_mgr, gfx, file_system, reg, policy,
                                steam_games, game_active, active_game_pid, active_game_exe, active_game_api, safe_mode, priv,
                                SteadyClock::Instance(),
-                               [] { g_running.store(false); if (g_stop_event) SetEvent(g_stop_event); }};
+                               [] { g_running.store(false); if (g_stop_event) SetEvent(g_stop_event); },
+                               startup_baseline};
         control = std::make_unique<DaemonControl>(deps);
         mailbox = std::make_unique<session::CommandMailbox>([command_event] { SetEvent(command_event); });
         IpcPipeServerOptions options;

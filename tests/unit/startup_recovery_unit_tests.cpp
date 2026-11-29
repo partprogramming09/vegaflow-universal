@@ -1,0 +1,155 @@
+// Unit tests (fake ports): the daemon's two start-up questions of the journal. Revert-all and discard apply only while
+// something from an EARLIER session is open; the restore-point offer is answered once; GetStatus shows what is pending.
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "session/startup_recovery.hpp"
+
+#include "../test_support.hpp"
+#include "fake_change_journal.hpp"
+
+namespace vftest {
+namespace {
+
+using namespace vegaflow;
+namespace s = vegaflow::session;
+
+class FakeJournal final : public ChangeJournal {
+public:
+    JournalHeader header;
+    std::vector<JournalEntry> entries;
+    uint64_t revision = 1, next_id = 1;
+    bool unclean = true;
+
+    uint64_t Add(JournalTargetKind kind, JournalEntryStatus st, const std::string& target) {
+        JournalEntry e; e.id = next_id++; e.kind = kind; e.status = st; e.target = target;
+        entries.push_back(e); ++revision; return e.id;
+    }
+    bool Load() override { return true; }
+    bool BeginSession() override { return true; }
+    bool EndSessionClean() override { return true; }
+    bool ResetRecoveryState() override { unclean = false; return true; }
+    bool SetRestorePointPrompted(bool p) override { header.restore_point_prompted = p; return true; }
+    uint64_t RecordPending(JournalEntry e) override { return Add(e.kind, JournalEntryStatus::Pending, e.target); }
+    bool MarkCommitted(uint64_t) override { return true; }
+    bool MarkReverted(uint64_t id) override { for (auto& e : entries) if (e.id == id) e.status = JournalEntryStatus::Reverted; ++revision; return true; }
+    bool MarkFailed(uint64_t, const std::string&) override { return true; }
+    bool MarkMatchingReverted(JournalTargetKind, const std::string&) override { return true; }
+    uint64_t RecordAuditEvent(const std::string& t, const std::string&, const std::string&) override { return Add(JournalTargetKind::AuditEvent, JournalEntryStatus::Committed, t); }
+    const JournalHeader& Header() const override { return header; }
+    bool DetectedPreviousUncleanExit() const override { return unclean; }
+    uint32_t EffectiveUncleanStreak() const override { return 1; }
+    bool IsSafeModeTriggered() const override { return false; }
+    const std::vector<JournalEntry>& Entries() const override { return entries; }
+    uint64_t Revision() const override { return revision; }
+};
+
+struct Rig {
+    FakeJournal journal;
+    FakeSystemUndo undo;
+    int registry_restores = 0;
+    std::vector<std::string> audit;
+    bool journal_present = true;
+    std::unique_ptr<s::StartupRecovery> rec;
+
+    void Start(bool offer_allowed = true) {
+        rec = std::make_unique<s::StartupRecovery>(
+            s::StartupRecoveryDeps{[this]() -> ChangeJournal* { return journal_present ? &journal : nullptr; }, undo,
+                                   [this] { ++registry_restores; }, [this](const std::string& l) { audit.push_back(l); }},
+            s::CaptureStartupBaseline(journal, offer_allowed));
+    }
+};
+
+bool Open(const FakeJournal& j, uint64_t id) {
+    for (const auto& e : j.entries)
+        if (e.id == id) return e.status == JournalEntryStatus::Pending || e.status == JournalEntryStatus::Committed;
+    return false;
+}
+
+} // namespace
+
+void Test189() {
+    std::string bad;
+    using JC = ipc::JournalChoice;
+    // No pending entries: both orders refused, nothing touched, Status shows nothing but the offer.
+    {
+        Rig r; r.Start(false);
+        StartupPending p; r.rec->Fill(p);
+        if (p.unclean_journal_count != 0 || p.offer_restore_point) bad += " empty-status";
+        if (r.rec->Resolve(JC::RevertAll) || r.rec->Resolve(JC::Discard)) bad += " resolve-without-pending";
+        if (r.rec->AnswerOffer(true) || r.undo.restore_point_calls != 0) bad += " offer-not-open";
+        if (r.registry_restores != 0 || !r.undo.reverted_ids.empty()) bad += " touched";
+    }
+    // RevertAll reverts the leftovers (and the registry backups), then the question is closed; asking again is refused.
+    {
+        Rig r;
+        const uint64_t a = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM\\a");
+        const uint64_t b = r.journal.Add(JournalTargetKind::PowerPlan, JournalEntryStatus::Pending, "plan");
+        r.journal.Add(JournalTargetKind::AuditEvent, JournalEntryStatus::Committed, "note");  // not a change
+        r.Start();
+        StartupPending p; r.rec->Fill(p);
+        if (p.unclean_journal_count != 2 || !p.offer_restore_point) bad += " status-pending";
+        std::string msg;
+        if (!r.rec->Resolve(JC::RevertAll, &msg)) bad += " revert-refused";
+        if (Open(r.journal, a) || Open(r.journal, b) || r.undo.reverted_ids.size() != 2) bad += " not-reverted";
+        if (r.registry_restores != 1 || msg.empty() || r.audit.empty()) bad += " backups-or-audit";
+        r.rec->Fill(p);
+        if (p.unclean_journal_count != 0) bad += " status-after";
+        if (r.rec->Resolve(JC::RevertAll) || r.rec->Resolve(JC::Discard)) bad += " second-resolve";
+    }
+    // Discard changes nothing in the journal and closes the question.
+    {
+        Rig r;
+        const uint64_t a = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM\\a");
+        r.Start();
+        if (!r.rec->Resolve(JC::Discard)) bad += " discard-refused";
+        if (!Open(r.journal, a) || !r.undo.reverted_ids.empty() || r.registry_restores != 0) bad += " discard-touched";
+        StartupPending p; r.rec->Fill(p);
+        if (p.unclean_journal_count != 0) bad += " discard-status";
+        if (r.rec->Resolve(JC::RevertAll)) bad += " revert-after-discard";
+    }
+    // A failed revert keeps the question open (retry); entries recorded AFTER the baseline are not "pending".
+    {
+        Rig r;
+        r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "stuck");
+        r.undo.fail_targets.insert("stuck");
+        r.Start();
+        r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "this-session");
+        StartupPending p; r.rec->Fill(p);
+        if (p.unclean_journal_count != 1) bad += " baseline-only";
+        r.rec->Resolve(JC::RevertAll);
+        r.rec->Fill(p);
+        if (p.unclean_journal_count != 1) bad += " failed-stays-open";
+    }
+    // No journal (corrupt): nothing is asked, both orders refused.
+    {
+        Rig r; r.journal.header.corrupt = true;
+        r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "x");
+        r.Start();
+        StartupPending p; r.rec->Fill(p);
+        if (p.unclean_journal_count != 0 || p.offer_restore_point || r.rec->Resolve(JC::RevertAll) || r.rec->AnswerOffer(true)) bad += " corrupt";
+        Rig q; q.Start(); q.journal_present = false;
+        if (q.rec->AnswerOffer(true) || q.rec->Resolve(JC::Discard)) bad += " no-journal";
+    }
+    // The restore-point offer: accept creates the point and marks the journal; decline creates nothing; answered once.
+    {
+        Rig r; r.Start();
+        if (!r.rec->OfferOpen() || !r.rec->AnswerOffer(true) || r.undo.restore_point_calls != 1 || !r.journal.header.restore_point_prompted) bad += " accept";
+        if (r.rec->OfferOpen() || r.rec->AnswerOffer(true) || r.undo.restore_point_calls != 1) bad += " twice";
+        Rig n; n.Start();
+        if (!n.rec->AnswerOffer(false) || n.undo.restore_point_calls != 0 || !n.journal.header.restore_point_prompted) bad += " decline";
+        Rig f; f.undo.restore_point_succeeds = false; f.Start();
+        std::string msg;
+        if (!f.rec->AnswerOffer(true, &msg) || f.rec->OfferOpen() || msg.empty()) bad += " windows-refused";
+        // Already prompted in main.cpp (visible console): no offer. Safe mode / --once: not allowed.
+        Rig p1; p1.journal.header.restore_point_prompted = true; p1.Start();
+        Rig p2; p2.Start(false);
+        if (p1.rec->OfferOpen() || p2.rec->OfferOpen()) bad += " offer-gating";
+    }
+    RecordResult(bad.empty(), "Test 189: daemon start-up recovery: revert/discard/offer apply only while open, status shows them",
+                 bad.empty() ? "all cases" : bad);
+}
+
+} // namespace vftest
