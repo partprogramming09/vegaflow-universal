@@ -1,12 +1,12 @@
 #!/bin/bash
-# ipc_e2e.sh STEP [KEYS]: runs scripts/remote/jobs/ipc_e2e.ps1 (Step A|B|C|D|E|K|All) in the desktop session of the laptop, elevated,
+# ipc_e2e.sh STEP [KEYS]: runs scripts/remote/jobs/ipc_e2e.ps1 (Step A|B|C|D|E|N|U|K|All) in the desktop session of the laptop, elevated,
 # through a scheduled task (the same context as a WinBridge session-1 job), and prints its output. Use this while `ipc-e2e`
 # is not in the deployed manifest (deploy needs VFJOB_RUNNER_SHA256); with it, `vfdev run ipc-e2e Step=A` does the same.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 set -a; . "$HERE/.env"; set +a
-STEP="${1:?uso: ipc_e2e.sh A|B|C|D|E|K|All [KEYS] [X,Y]}"; KEYS="${2:-}"; CLICK="${3:-}"
-case "$STEP" in A|B|C|D|E|K|All) ;; *) echo "paso invalido"; exit 1 ;; esac
+STEP="${1:?uso: ipc_e2e.sh A|B|C|D|E|N|U|K|All [KEYS] [X,Y]}"; KEYS="${2:-}"; CLICK="${3:-}"
+case "$STEP" in A|B|C|D|E|N|U|K|All) ;; *) echo "paso invalido"; exit 1 ;; esac
 case "$KEYS" in *[!0-9,{}A-Z^+]*) echo "teclas invalidas"; exit 1 ;; esac
 ssh -q -i "$VFJOB_KEY" -o BatchMode=yes "$VFJOB_HOST" 'if not exist C:\dev\vf-run\ipc_e2e mkdir C:\dev\vf-run\ipc_e2e' >/dev/null 2>&1
 scp -q -i "$VFJOB_KEY" -o BatchMode=yes "$HERE/jobs/ipc_e2e.ps1" "$VFJOB_HOST:C:/dev/vf-run/ipc_e2e/ipc_e2e.ps1" || exit 1

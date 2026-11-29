@@ -25,7 +25,7 @@
     Step B only: optional SendKeys tokens for the GUI before the panic hotkey (same allow-list as gui-keys).
 #>
 param(
-    [ValidateSet('A', 'B', 'C', 'D', 'E', 'K', 'All', 'Probe', 'Impostor')][string]$Step = 'All',
+    [ValidateSet('A', 'B', 'C', 'D', 'E', 'N', 'U', 'K', 'All', 'Probe', 'Impostor')][string]$Step = 'All',
     [string]$Keys = '',
     [string]$Click = '',
     [string]$OutFile = ''
@@ -449,14 +449,14 @@ function Step-E {
     $known = @(TestProcs | ForEach-Object { $_.Id })
     $o = Join-Path $dir 'e-observe.out.txt'; $e = Join-Path $dir 'e-observe.err.txt'
     Remove-Item $o, $e -ErrorAction SilentlyContinue
-    $p = Start-Process -FilePath $exe -ArgumentList '--gui', '--observe' -WorkingDirectory $work -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
-    $exited = $p.WaitForExit(15000)
-    $code = if ($exited) { $p.ExitCode } else { 'sigue vivo' }
+    $p = Start-Process -FilePath $exe -ArgumentList '--gui', '--observe' -WorkingDirectory $work -PassThru -Wait -RedirectStandardOutput $o -RedirectStandardError $e
+    $exited = $p.HasExited
+    $code = if ($exited -and $null -ne $p.ExitCode) { [int]$p.ExitCode } else { 'sin codigo' }
     $new = @(TestProcs | Where-Object { $known -notcontains $_.Id -and $_.MainWindowHandle -ne 0 })
     $new | ForEach-Object { $_ | Stop-Process -Force -ErrorAction SilentlyContinue }
     $msg = ((Get-Content $e -ErrorAction SilentlyContinue) + (Get-Content $o -ErrorAction SilentlyContinue)) -join ' | '
     Say "--gui --observe: exit=$code ventanas=$($new.Count) salida: $msg"
-    if ($exited -and $code -ne 0 -and $new.Count -eq 0) { Result 'E.gui-observe' 'OK' "error de uso, exit=$code, sin ventana" } else { Result 'E.gui-observe' 'FALLA' "exit=$code ventanas=$($new.Count)" }
+    if ($exited -and $code -is [int] -and $code -ne 0 -and $new.Count -eq 0) { Result 'E.gui-observe' 'OK' "error de uso, exit=$code, sin ventana" } else { Result 'E.gui-observe' 'FALLA' "exit=$code ventanas=$($new.Count)" }
     foreach ($args in @('--gui --ipc', '--gui')) {
         $known = @(TestProcs | ForEach-Object { $_.Id })
         $g = Start-Process -FilePath $exe -ArgumentList $args.Split(' ') -WorkingDirectory $work -PassThru
@@ -469,6 +469,52 @@ function Step-E {
         if ($win) { Result "E.$($args -replace ' ','')" 'OK' 'abre ventana y sigue vivo (sin daemon: el cliente espera)' } else { Result "E.$($args -replace ' ','')" 'FALLA' "vivo=$alive ventana=$win" }
     }
     Stop-All | ForEach-Object { Say "limpieza: $_" }
+}
+
+# ------------------------------------------------------------------ N
+function Step-N {
+    Say '== N: --gui a secas sin daemon, sin elevar: captura del aviso y del boton Activar =='
+    Stop-All | ForEach-Object { Say "limpieza previa: $_" }
+    $gui = Start-UnelevatedGui
+    Start-Sleep -Seconds 8
+    Say ('GUI viva=' + [bool]($gui -and (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue)))
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class VfDpiN { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+    [void][VfDpiN]::SetProcessDPIAware()
+    $shots = 'C:\ProgramData\VegaFlow\screens'; New-Item -ItemType Directory -Force -Path $shots | Out-Null
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $bmp.Save((Join-Path $shots 'f65-nodaemon.png'), [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    Say ('ventana: "' + $(if ($gui) { (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue).MainWindowTitle }) + '"; captura en ' + $shots + '\f65-nodaemon.png')
+    Stop-All | ForEach-Object { Say "limpieza: $_" }
+}
+
+# ------------------------------------------------------------------ U
+function Step-U {
+    Say '== U: --gui-local sin elevar pide elevacion (UAC); no se acepta =='
+    Stop-All | ForEach-Object { Say "limpieza previa: $_" }
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $t = 'VegaFlowE2E-Local'
+    Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
+    Register-ScheduledTask -TaskName $t -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited) `
+        -Action (New-ScheduledTaskAction -Execute $exe -Argument '--gui-local' -WorkingDirectory $work) | Out-Null
+    try {
+        $known = @(TestProcs | ForEach-Object { $_.Id })
+        Start-ScheduledTask -TaskName $t
+        $consent = $null; $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline -and -not $consent) { Start-Sleep -Milliseconds 500; $consent = Get-Process consent -ErrorAction SilentlyContinue | Select-Object -First 1 }
+        $elevated = @(TestProcs | Where-Object { $known -notcontains $_.Id })
+        Say ("consent.exe (pantalla de UAC)=" + [bool]$consent + "; procesos del test tras el relanzamiento=" + $elevated.Count)
+        if ($consent) { Result 'U.gui-local-uac' 'OK' 'el proceso sin elevar pidio elevacion (consent.exe activo); el aviso se cancela sin aceptar' }
+        else { Result 'U.gui-local-uac' 'FALLA' 'no aparecio la pantalla de UAC' }
+    } finally {
+        Get-Process consent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
+        Stop-All | ForEach-Object { Say "limpieza: $_" }
+    }
 }
 
 # ------------------------------------------------------------------ D
@@ -500,6 +546,8 @@ switch ($Step) {
     'C' { Step-C }
     'D' { Step-D }
     'E' { Step-E }
+    'N' { Step-N }
+    'U' { Step-U }
     'K' { Step-K }
     'All' { Step-A; Step-B; Step-C; Step-E; Step-D }
 }
