@@ -197,6 +197,8 @@ void Test178();  // F6.3b IPC pipe server on a real Windows named pipe
 void Test179();  // F6.3c CommandMailbox: pipe thread -> loop thread hand-over (FIFO, timeout, full queue, Close)
 void Test180();  // F6.3c wake loop: WakeReason::Command drains the mailbox and does not run an iteration
 void Test181();  // F6.3c --ipc flag conflicts
+void Test182();  // F6.4a pipe client trust rule and reconnect back-off (pure)
+void Test183();  // F6.4a IPC pipe client against a real IpcPipeServer
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 
 } // namespace vftest

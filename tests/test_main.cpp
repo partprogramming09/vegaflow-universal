@@ -226,6 +226,8 @@ int main() {
         {179, vftest::Test179},  // F6.3c CommandMailbox
         {180, vftest::Test180},  // F6.3c wake loop Command reason
         {181, vftest::Test181},  // F6.3c --ipc flag conflicts
+        {182, vftest::Test182},  // F6.4a pipe client policy (pure)
+        {183, vftest::Test183},  // F6.4a pipe client on Windows
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors
