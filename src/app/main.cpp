@@ -39,6 +39,11 @@ using namespace vegaflow::app;
 
 namespace {
 
+// Single-instance names per role. F6.2: the GUI still applies changes in its own process, so it takes the SAME mutex as
+// the daemon and the two cannot run together. F6.4 (the GUI becomes a pipe client) gives the GUI its own name here.
+constexpr const wchar_t* kDaemonInstanceMutex = L"Local\\VegaFlowUniversal_SingleInstance";
+constexpr const wchar_t* kGuiInstanceMutex = kDaemonInstanceMutex;
+
 LONG WINAPI VegaFlowCrashHandler(EXCEPTION_POINTERS* /*ep*/) {
     vegaflow::SetActiveChangeJournal(nullptr);
     return EXCEPTION_EXECUTE_HANDLER;
@@ -100,7 +105,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (!opts.once_flag) {
-        g_single_instance_mutex = CreateMutexW(nullptr, FALSE, L"Local\\VegaFlowUniversal_SingleInstance");
+        g_single_instance_mutex = CreateMutexW(nullptr, FALSE, opts.gui_flag ? kGuiInstanceMutex : kDaemonInstanceMutex);
         if (g_single_instance_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND hExisting = FindWindowW(vegaflow::ui::kWindowClass, nullptr);
             if (hExisting) {

@@ -175,7 +175,7 @@ if (-not $NoShell) {
         }
         Step "Programo '$taskName' al iniciar sesión (nivel más alto, solo el daemon)."
         if (-not $DryRun) {
-            $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $InstallDir
+            $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon' -WorkingDirectory $InstallDir
             $trigger = New-ScheduledTaskTrigger -AtLogOn
             $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Highest
             $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

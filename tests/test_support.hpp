@@ -188,6 +188,7 @@ void Test161();  // F5.3/F5.4 Epic and GOG folders go through SandboxGuard with 
 void Test170();  // F5.1 process tree inheritance through the Rust bridge
 void Test171();  // F5.2 windowless target cache, reused PID, two targets, OpenGL
 void Test172();  // F6.1 IPC protocol v1: 27 orders, encoder, validator, closed rejection reasons
+void Test173();  // F6.2 --daemon flag conflicts with --gui and --monitor
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 
 } // namespace vftest

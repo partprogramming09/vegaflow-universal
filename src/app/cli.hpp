@@ -28,9 +28,18 @@ struct CliOptions {
     bool create_restore_point_flag = false;
     bool monitor_flag = false;
     bool gui_flag = false;
+    bool daemon_flag = false; // --daemon: the default mode said out loud (RunDaemon); scheduled tasks start with it
     bool system_info_flag = false;
     std::string dxvk_remove_path;
 };
+
+/// Usage error for a combination of mode flags, or nullptr when there is none. Pure, so the unit tests reach it
+/// (cli.cpp is daemon-only code and is not linked into the test suite).
+inline const char* ModeFlagConflict(const CliOptions& opts) {
+    if (opts.daemon_flag && opts.gui_flag) return "--daemon cannot be combined with --gui";
+    if (opts.daemon_flag && opts.monitor_flag) return "--daemon cannot be combined with --monitor";
+    return nullptr;
+}
 
 /// Parses argv into `opts`. Returns an exit code if the process must exit right away (e.g. --help).
 std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts);

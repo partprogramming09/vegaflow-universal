@@ -85,6 +85,8 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             opts.monitor_flag = true;
         } else if (arg == "--gui" || arg == "-g") {
             opts.gui_flag = true;
+        } else if (arg == "--daemon") {
+            opts.daemon_flag = true;
         } else if (arg == "--system-info") {
             opts.system_info_flag = true;
         } else if (arg == "--version") {
@@ -117,6 +119,7 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             std::cout << "  --monitor, -m            Real-time console dashboard displaying live RAM and VRAM telemetry.\n";
             std::cout << "  --observe                In the daemon, --monitor and --gui: no automatic changes and no restore-point offer (safe mode on demand).\n";
             std::cout << "  --gui, -g                Launch native zero-overhead Win32/GDI dashboard with system tray support.\n";
+            std::cout << "  --daemon                 Run the background daemon (the default mode, explicit; used by the autostart task). Not valid with --gui or --monitor.\n";
             std::cout << "  --system-info            Output complete hardware, APU UMA, RAM topology, and OS specs in JSON format.\n";
             std::cout << "  --version                Print the version and exit.\n";
             std::cout << "  --help, -h               Display this help menu.\n";
@@ -126,6 +129,11 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             std::cerr << "[ERROR] Unknown option or missing value: " << arg << " (see --help)\n";
             return 2;
         }
+    }
+
+    if (const char* conflict = ModeFlagConflict(opts)) {
+        std::cerr << "[ERROR] " << conflict << " (see --help)\n";
+        return 2;
     }
 
     // E2.5: read-only, so it runs before the automatic UAC relaunch and works without administrator rights.
@@ -182,7 +190,7 @@ std::optional<int> RunOneShotCommand(const CliOptions& opts, int argc, char* arg
             }
         } else {
             std::cout << "[INFO] Process is already running with Administrator privileges.\n";
-            if (!opts.gui_flag && !opts.status_flag && !opts.purge_now_flag && !opts.monitor_flag && !opts.mpo_disable_flag && !opts.mpo_restore_flag
+            if (!opts.gui_flag && !opts.daemon_flag && !opts.status_flag && !opts.purge_now_flag && !opts.monitor_flag && !opts.mpo_disable_flag && !opts.mpo_restore_flag
                 && !opts.shader_cache_force_flag && !opts.shader_cache_default_flag && !opts.mem_compression_off_flag && !opts.mem_compression_on_flag
                 && !opts.apu_gpu_priority_flag && !opts.apu_balanced_flag && !opts.vram_override_flag && !opts.vram_restore_flag && !opts.restore_registry_flag
                 && !opts.recover_flag && !opts.create_restore_point_flag && !opts.once_flag && !opts.dry_run_flag && !opts.observe_flag

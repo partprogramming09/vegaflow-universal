@@ -123,7 +123,7 @@ try {
             if (-not (Test-Path -LiteralPath $wt)) { "no hay Windows Terminal en $wt"; exit 2 }
             Start-Process -FilePath $wt -ArgumentList @('-w', 'new', '-d', $work, $exe)
         } else {
-            $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $work
+            $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon' -WorkingDirectory $work
             $trigger = New-ScheduledTaskTrigger -AtLogOn
             $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Highest
             $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
