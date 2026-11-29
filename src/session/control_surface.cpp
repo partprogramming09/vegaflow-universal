@@ -159,6 +159,20 @@ std::chrono::milliseconds CooldownOf(Op op) {
         case Op::RestoreAffinity:
         case Op::RescanGames:
         case Op::FactoryResetConfig: return kCooldown;
+        case Op::SetSetting:
+        case Op::SetConfigNumber:
+        case Op::SetConfigToggle:
+        case Op::SetCategoryAction:
+        case Op::EditException:
+        case Op::EditManualGame:
+        case Op::ApplyEnginePreset:
+        case Op::RestoreGame:
+        case Op::ExcludeGame:
+        case Op::IncludeGame:
+        case Op::RemoveDxvk:
+        case Op::UndoOne:
+        case Op::ResolvePendingJournal:
+        case Op::AnswerRestorePointOffer: return kCooldownWrite;
         default: return std::chrono::milliseconds(0);
     }
 }
@@ -297,6 +311,7 @@ Reject ControlSurface::GameOrder(Op op, uint32_t app_id) {
         case Op::RestoreGame: games_.Restore(app_id); break;
         case Op::ExcludeGame:
             if (before->excluded) return Reject::Refused; // nothing to do
+            if (config_.process_policy.excluded_game_exes.size() >= kMaxExcludedGames) return Reject::LimitReached;
             games_.Exclude(app_id);
             break;
         case Op::IncludeGame:

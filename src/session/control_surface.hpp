@@ -42,6 +42,9 @@ inline constexpr double kReadRatePerSecond = 20.0;   // reads carry up to 64 KiB
 inline constexpr double kReadBurst = 40.0;
 // Minimum time between two equal costly orders, on the injected clock. A refused one does nothing and is not audited.
 inline constexpr std::chrono::milliseconds kCooldown{2000};         // PurgeMemory, IsolateBackground, RestoreAffinity, RescanGames, FactoryResetConfig
+inline constexpr std::chrono::milliseconds kCooldownWrite{100};      // the other 14 write orders (SetSetting ... AnswerRestorePointOffer): a floor, not a UI limit
+inline constexpr size_t kMaxExcludedGames = 256;     // excluded games; ExcludeGame is LimitReached beyond it
+// Known residual (security review F6 #6): the change journal behind these orders has no size cap of its own.
 inline constexpr std::chrono::milliseconds kCooldownDangerous{5000}; // GiveBackAll, ShutdownDaemon
 
 // What lives outside session/. An empty hook means "not available here": its order answers Reject::Refused.

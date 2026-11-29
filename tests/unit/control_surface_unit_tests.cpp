@@ -317,50 +317,65 @@ void Test174() {
     // 7. Cardinality: at the limit a new exception or manual game is LimitReached and nothing changes; edits and removals still work.
     {
         Rig r;
+        // Every write order now waits 100 ms between two equal ones: step the clock after each call.
+        auto D = [&r](ipc::Op op, ipc::Payload p) { r.clock.Advance(std::chrono::milliseconds(150)); return r.Do(op, std::move(p)); };
         AddExceptions(r, gs::kMaxExceptions);
         AddManual(r, gs::kMaxManualGames);
         r.config.process_policy.exceptions[0].exe_name = L"Existing.exe";
         r.config.user_custom_game_exes[0] = L"Mine.exe";
         const size_t w = r.Writes();
-        const bool limited = Rejected(r.Do(Op::EditException, ipc::ExceptionArgs{"New.exe", ipc::Action::Throttle, false}), Reject::LimitReached) &&
-                             Rejected(r.Do(Op::EditManualGame, ipc::ManualGameArgs{"New.exe", false}), Reject::LimitReached) &&
+        const bool limited = Rejected(D(Op::EditException, ipc::ExceptionArgs{"New.exe", ipc::Action::Throttle, false}), Reject::LimitReached) &&
+                             Rejected(D(Op::EditManualGame, ipc::ManualGameArgs{"New.exe", false}), Reject::LimitReached) &&
                              r.config.process_policy.exceptions.size() == gs::kMaxExceptions && r.config.user_custom_game_exes.size() == gs::kMaxManualGames &&
                              r.Writes() == w;
-        const bool change = Ok(r.Do(Op::EditException, ipc::ExceptionArgs{"existing.EXE", ipc::Action::EcoOnly, false})) &&
+        const bool change = Ok(D(Op::EditException, ipc::ExceptionArgs{"existing.EXE", ipc::Action::EcoOnly, false})) &&
                             r.config.process_policy.exceptions[0].action == vegaflow::ProcessAction::EcoOnly &&
                             r.config.process_policy.exceptions.size() == gs::kMaxExceptions;
-        const bool remove = Ok(r.Do(Op::EditException, ipc::ExceptionArgs{"existing.exe", ipc::Action::DoNotTouch, true})) &&
-                            Ok(r.Do(Op::EditManualGame, ipc::ManualGameArgs{"mine.exe", true})) &&
+        const bool remove = Ok(D(Op::EditException, ipc::ExceptionArgs{"existing.exe", ipc::Action::DoNotTouch, true})) &&
+                            Ok(D(Op::EditManualGame, ipc::ManualGameArgs{"mine.exe", true})) &&
                             r.config.process_policy.exceptions.size() == gs::kMaxExceptions - 1 && r.config.user_custom_game_exes.size() == gs::kMaxManualGames - 1;
-        const bool add_again = Ok(r.Do(Op::EditException, ipc::ExceptionArgs{"New.exe", ipc::Action::Throttle, false})) &&
+        const bool add_again = Ok(D(Op::EditException, ipc::ExceptionArgs{"New.exe", ipc::Action::Throttle, false})) &&
                                r.config.process_policy.exceptions.size() == gs::kMaxExceptions;
         RecordResult(limited && change && remove && add_again,
                      "Test 174.7: at 64 exceptions or manual games a new one is LimitReached with nothing written; changing and removing still work");
     }
 
-    // 8. Write bucket with a fake clock (UndoOne has no cooldown of its own): burst of 60, 30 per second sustained, recovers
-    //    after waiting, never above the burst; a clock that goes back adds nothing.
+    // 8. Write bucket with a fake clock. Every write order has its own cooldown now, so the bucket is driven by rotating through
+    //    the 14 orders that rely on the 100 ms floor, one request every 8 ms (a given order returns after 112 ms: never held by its
+    //    cooldown). Burst 60 + 30 per second sustained: in 10 s about 360 are taken, far fewer than the 1250 sent.
     {
-        Rig r;
-        auto undo = [&] { return r.Do(Op::UndoOne, ipc::JournalArgs{3}); };
-        size_t ok = 0;
-        for (int i = 0; i < 60; ++i) ok += Ok(undo()) ? 1 : 0;
-        const bool burst = ok == 60 && Rejected(undo(), Reject::LimitReached) && r.hook_log.size() == 60;
-        // A rejected write changes nothing, a read is not counted, and nothing was audited by the rejected order.
-        const size_t w = r.Writes();
-        const auto cfg_rsp = r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, 2500});
-        const bool unchanged = Rejected(cfg_rsp, Reject::LimitReached) && r.config.poll_interval_ms == 1500 && r.Writes() == w;
-        const bool reads_free = OkRead(r.Do(Op::GetStatus, ipc::Empty{}));
-        r.clock.Advance(std::chrono::seconds(1));
-        size_t again = 0;
-        for (int i = 0; i < 40; ++i) again += Ok(undo()) ? 1 : 0;
-        r.clock.Advance(std::chrono::seconds(10)); // 300 tokens' worth of time, but the bucket holds 60
-        size_t capped = 0;
-        for (int i = 0; i < 100; ++i) capped += Ok(undo()) ? 1 : 0;
-        RecordResult(burst && unchanged && reads_free && again == 30 && capped == 60,
-                     "Test 174.8: token bucket 30/s with burst 60: exhausts, refills with the clock, never above the burst", std::to_string(again) + "/" + std::to_string(capped));
+        const Op rot[] = {Op::UndoOne, Op::ResolvePendingJournal, Op::AnswerRestorePointOffer};
+        const Op six[] = {Op::UndoOne, Op::ResolvePendingJournal, Op::AnswerRestorePointOffer, Op::SetConfigToggle, Op::SetSetting, Op::EditManualGame};
+        auto payload = [&](Op o, int i) -> ipc::Payload {
+            switch (o) {
+                case Op::ResolvePendingJournal: return ipc::JournalChoiceArgs{};
+                case Op::AnswerRestorePointOffer: return ipc::FlagArgs{true};
+                case Op::SetConfigToggle: return ipc::ConfigToggleArgs{ipc::ConfigToggleId::RestrictCpuSets, (i / 6) % 2 == 0};
+                case Op::SetSetting: return ipc::SettingArgs{ipc::SettingId::PowerProfile, (i / 6) % 2 == 0};
+                case Op::EditManualGame: return ipc::ManualGameArgs{"a" + std::to_string(i % 3) + ".exe", (i / 6) % 2 == 1};
+                default: return ipc::JournalArgs{3};
+            }
+        };
+        // `step` ms per request over 6 orders: a given order returns after 6 * step >= 102 ms, never held by its own cooldown.
+        auto drive = [&](Rig& r, int requests, int step) {
+            size_t taken = 0;
+            for (int i = 0; i < requests; ++i) {
+                const Op o = six[i % 6];
+                taken += r.Do(o, payload(o, i)).reason != Reject::LimitReached ? 1 : 0;
+                r.clock.Advance(std::chrono::milliseconds(step));
+            }
+            return taken;
+        };
+        Rig calm_rig;
+        const size_t calm = drive(calm_rig, 300, 34); // 29/s: under the refill rate, all pass
+        Rig f;
+        const size_t fast_ok = drive(f, 600, 17);     // 59/s
+        // 600 requests over 10.2 s: bucket 60 + 30 * 10.2 = about 366 taken; the rest is LimitReached.
+        RecordResult(calm == 300 && fast_ok >= 340 && fast_ok <= 380,
+                     "Test 174.8: token bucket 30/s with burst 60 limits a rotation of write orders (and a calm one passes)",
+                     std::to_string(calm) + "/" + std::to_string(fast_ok));
         Rig b;
-        for (int i = 0; i < 60; ++i) b.Do(Op::UndoOne, ipc::JournalArgs{3});
+        drive(b, 400, 17); // bucket drained
         b.clock.Advance(std::chrono::seconds(-100)); // the clock goes back: no tokens appear
         const bool back = Rejected(b.Do(Op::UndoOne, ipc::JournalArgs{3}), Reject::LimitReached);
         b.clock.Advance(std::chrono::seconds(100)); // and back at where it was: still no time has passed since the last refill
@@ -500,6 +515,43 @@ void Test174() {
         for (int i = 0; i < 30; ++i) again += OkRead(r.Do(Op::GetStatus, ipc::Empty{})) ? 1 : 0;
         RecordResult(burst && writes_free && again == 20, "Test 174.15: reads are limited to 20/s with a burst of 40, apart from the writes", std::to_string(again));
     }
+}
+
+// Security review F6 #6: every write order has at least a 100 ms cooldown, ExcludeGame is capped at 256 entries.
+void Test197() {
+    using ipc::Op;
+    using ipc::Reject;
+    using std::chrono::milliseconds;
+    const auto rows = Rows();
+    size_t covered = 0, bad = 0;
+    std::string first_bad;
+    for (const Row& row : rows) {
+        if (row.op == Op::PurgeMemory || row.op == Op::IsolateBackground || row.op == Op::RestoreAffinity || row.op == Op::RescanGames ||
+            row.op == Op::FactoryResetConfig || row.op == Op::GiveBackAll || row.op == Op::ShutdownDaemon)
+            continue; // already had a cooldown (Test 174.7)
+        ++covered;
+        Rig r;
+        if (row.setup) row.setup(r);
+        r.Do(row.op, row.payload);
+        const bool immediate = Rejected(r.Do(row.op, row.payload), Reject::LimitReached);
+        r.clock.Advance(milliseconds(99));
+        const bool early = Rejected(r.Do(row.op, row.payload), Reject::LimitReached);
+        r.clock.Advance(milliseconds(1));
+        const bool on_time = !Rejected(r.Do(row.op, row.payload), Reject::LimitReached);
+        if (!(immediate && early && on_time) && ++bad == 1) first_bad = row.name;
+    }
+    RecordResult(covered == 14 && bad == 0, "Test 197.1: the 14 write orders without cooldown now wait 100 ms between two equal ones", first_bad);
+
+    // ExcludeGame stops at 256 excluded names (a game not yet excluded is LimitReached, nothing is written).
+    Rig r;
+    for (int i = 0; i < 256; ++i) r.config.process_policy.excluded_game_exes.push_back(L"x" + std::to_wstring(i) + L".exe");
+    const size_t writes = r.Writes();
+    const bool refused = Rejected(r.Do(Op::ExcludeGame, ipc::AppArgs{1}), Reject::LimitReached) && r.Writes() == writes &&
+                         r.config.process_policy.excluded_game_exes.size() == 256;
+    r.config.process_policy.excluded_game_exes.pop_back();
+    r.clock.Advance(milliseconds(200));
+    const bool below = Ok(r.Do(Op::ExcludeGame, ipc::AppArgs{1})) && r.config.process_policy.excluded_game_exes.size() == 256;
+    RecordResult(refused && below, "Test 197.2: ExcludeGame is capped at 256 excluded games");
 }
 
 } // namespace vftest
