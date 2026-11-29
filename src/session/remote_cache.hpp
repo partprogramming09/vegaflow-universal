@@ -196,6 +196,7 @@ private:
     mutable std::mutex m_;
     SnapState state_[kSnapCount];
     bool link_up_ = false;
+    void LinkUpLocked();
     bool ever_failed_ = false;
     size_t dropped_orders_ = 0; // orders dropped while the link was down, for the banner
     LinkFailure failure_ = LinkFailure::NotRunning;

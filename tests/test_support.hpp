@@ -213,6 +213,7 @@ void Test196();  // security review: GiveBackAll keeps --observe (pure)
 void Test195();  // security review: restricted pipe clients refused (pure)
 void Test189();  // F6.4d daemon start-up recovery (journal revert/discard, restore-point offer)
 void Test202();  // F6.5 --gui is the remote GUI, --gui-local, --daemon serves the pipe by default, --no-ipc (pure)
+void Test203();  // F6.5 a stored status proves the link: no "Conectando" banner over data (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 
 } // namespace vftest

@@ -458,6 +458,7 @@ bool RemoteCache::StoreRead(Snap snap, const std::vector<uint8_t>& body, uint64_
             if ((ok = d.reason == snapshot::ReadError::None)) {
                 status_ = std::move(d.model);
                 has_status_ = true;
+                LinkUpLocked(); // an answer that decoded proves the link, whoever forgot to say so: no "Conectando" over data
                 status_fresh_ = true;
                 status_at_ms_ = now_ms;
                 if (notice_ == uncertain_) notice_.clear();
@@ -569,6 +570,10 @@ void RemoteCache::OrderFailedLocked(const ipc::Request& request, LinkFailure fai
 
 void RemoteCache::OnLinkUp(uint64_t /*now_ms*/) {
     std::lock_guard<std::mutex> l(m_);
+    LinkUpLocked();
+}
+
+void RemoteCache::LinkUpLocked() {
     if (!link_up_) { // a new link: everything shown may be old, and any pause of a read that failed on the old one is over
         MarkDirtyLocked(0x3F);
         for (SnapState& st : state_) { st.retry_at_ms = 0; st.failures = 0; }

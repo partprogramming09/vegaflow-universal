@@ -530,4 +530,16 @@ void Test185() {
     }
 }
 
+void Test203() {
+    // F6.5: a status that arrived proves the link: the bar never says "Conectando" over data (before it, it does).
+    RemoteCache before;
+    const std::string waiting = before.StatusLine(0);
+    RemoteCache c;
+    c.StoreRead(Snap::Status, StatusBody("daemon dice"), 5);
+    const std::string line = c.StatusLine(6);
+    RecordResult(waiting.find("Conectando") != std::string::npos && line.find("Conectando") == std::string::npos &&
+                     c.Banner().empty() && c.LinkUp() && line == "daemon dice",
+                 "Test 203: a stored status marks the link up; no 'Conectando' banner over data (still shown before any data)");
+}
+
 } // namespace vftest
