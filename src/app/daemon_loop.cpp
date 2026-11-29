@@ -113,6 +113,9 @@ int RunDaemon(
         std::cerr << "[WARN] --ipc needs Administrator privileges: the daemon continues without the pipe.\n";
     }
     HANDLE command_event = ipc_enabled ? CreateEventW(nullptr, FALSE, FALSE, nullptr) : nullptr;
+    // The mailbox keeps a callback that rings this event, and a pipe thread let go at shutdown may still hold the mailbox: the handle is
+    // closed by whoever drops the LAST copy of this owner (this function or the mailbox's callback), never while a callback can ring it.
+    const std::shared_ptr<void> command_event_owner(command_event, [](void* h) { if (h) CloseHandle(static_cast<HANDLE>(h)); });
     if (ipc_enabled && !command_event) {
         std::cerr << "[WARN] Could not create the command event (error " << GetLastError() << "): the daemon continues without the pipe.\n";
     }
@@ -179,7 +182,7 @@ int RunDaemon(
                                [] { g_running.store(false); if (g_stop_event) SetEvent(g_stop_event); },
                                startup_baseline, observe_only};
         control = std::make_unique<DaemonControl>(deps);
-        mailbox = std::make_shared<session::CommandMailbox>([command_event] { SetEvent(command_event); });
+        mailbox = std::make_shared<session::CommandMailbox>([command_event, command_event_owner] { SetEvent(command_event); });
         IpcPipeServerOptions options;
         options.log = [](const std::string& m) { std::cerr << "[IPC] " << m << "\n"; };
         pipe_server = std::make_unique<IpcPipeServer>(mailbox, options);
@@ -226,10 +229,7 @@ int RunDaemon(
     pipe_server.reset();
     mailbox.reset();
     control.reset();
-    if (command_event) {
-        CloseHandle(command_event);
-        command_event = nullptr;
-    }
+    command_event = nullptr; // the handle itself closes with the last owner (see command_event_owner)
     if (g_stop_event) {
         CloseHandle(g_stop_event);
         g_stop_event = nullptr;
