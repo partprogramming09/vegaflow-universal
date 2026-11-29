@@ -42,6 +42,7 @@ std::string BuildPipeSddl(const std::string& user_sid) {
 
 const char* ClientDenyReason(const ClientFacts& c, const DaemonFacts& d) {
     if (c.is_app_container) return "appcontainer";
+    if (c.is_restricted) return "restricted";
     if (c.session_id != d.session_id) return "session";
     if (c.integrity_rid < kIntegrityMedium) return "integrity";
     if (d.user_sid.empty() || (c.user_sid != d.user_sid && c.user_sid != "S-1-5-18")) return "user";
@@ -104,6 +105,12 @@ std::optional<ClientFacts> ReadClientFacts(HANDLE token) {
     DWORD app_container = 0, len = 0;
     if (!GetTokenInformation(token, TokenIsAppContainer, &app_container, sizeof(app_container), &len)) return std::nullopt;
     facts.is_app_container = app_container != 0;
+
+    // IsTokenRestricted equivalent for a token handle: a restricted token (CreateRestrictedToken) of the same user at Medium
+    // integrity is a sandboxed process; it must not reach the elevated daemon's orders.
+    DWORD restricted = 0;
+    if (!GetTokenInformation(token, TokenIsRestricted, &restricted, sizeof(restricted), &len)) return std::nullopt;
+    facts.is_restricted = restricted != 0;
 
     DWORD session = 0;
     if (!GetTokenInformation(token, TokenSessionId, &session, sizeof(session), &len)) return std::nullopt;

@@ -75,4 +75,25 @@ void Test177() {
     RecordResult(failures.empty(), "Test 177: pipe name, SDDL and client admission rule (pure)", joined);
 }
 
+// Security review F6 #2: a restricted token of the same user, at Medium or High, is refused; the reason is "restricted".
+void Test195() {
+    const DaemonFacts daemon{kMe, 1};
+    std::vector<std::string> failures;
+    auto restricted = [&](ClientFacts f) {
+        f.is_restricted = true;
+        return f;
+    };
+    auto check = [&](bool ok, const std::string& what) {
+        if (!ok) failures.push_back(what);
+    };
+    check(!ClientAllowed(restricted(Good()), daemon), "restricted medium refused");
+    check(std::string(ClientDenyReason(restricted(Good()), daemon)) == "restricted", "reason restricted");
+    check(!ClientAllowed(restricted(With(kMe, 0x3000, false, 1)), daemon), "restricted high refused");
+    check(!ClientAllowed(restricted(With(kSystem, 0x4000, false, 1)), daemon), "restricted SYSTEM refused");
+    check(ClientAllowed(Good(), daemon), "unrestricted same user still allowed");
+    std::string joined;
+    for (const auto& f : failures) joined += f + "; ";
+    RecordResult(failures.empty(), "Test 195: restricted tokens are refused (pure)", joined);
+}
+
 } // namespace vftest

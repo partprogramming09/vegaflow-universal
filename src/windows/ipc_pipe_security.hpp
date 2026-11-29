@@ -37,6 +37,7 @@ struct ClientFacts {
     uint32_t integrity_rid = 0;
     bool is_app_container = false;
     uint32_t session_id = 0;
+    bool is_restricted = false; // TokenIsRestricted: a CreateRestrictedToken sandbox of the same user
 };
 
 // "\\.\pipe\VegaFlow-ipc-<sessionId>".
@@ -48,11 +49,11 @@ std::wstring PipeNameForSession(uint32_t session_id);
 // well-formed text SID (S-1-<digits and dashes>).
 std::string BuildPipeSddl(const std::string& user_sid);
 
-// True only if the client is the daemon's user or SYSTEM (S-1-5-18), at least Medium integrity, not an AppContainer
-// and in the daemon's session. Another administrator is refused.
+// True only if the client is the daemon's user or SYSTEM (S-1-5-18), at least Medium integrity, not an AppContainer,
+// not a restricted token (CreateRestrictedToken) and in the daemon's session. Another administrator is refused.
 bool ClientAllowed(const ClientFacts& client, const DaemonFacts& daemon);
 
-// Why ClientAllowed said no, as a fixed word ("user", "integrity", "appcontainer", "session"), "" if allowed.
+// Why ClientAllowed said no, as a fixed word ("user", "integrity", "appcontainer", "restricted", "session"), "" if allowed.
 const char* ClientDenyReason(const ClientFacts& client, const DaemonFacts& daemon);
 
 #ifdef _WIN32
