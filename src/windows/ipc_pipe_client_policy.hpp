@@ -12,6 +12,10 @@ struct ServerFacts {
     bool elevated = false;     // TokenElevation of its token
     std::string user_sid;      // text SID of its token user
     std::wstring image_path;   // QueryFullProcessImageNameW
+    // Plan B (security review F6 #8): the token of the daemon could not be opened (Medium -> High gives ERROR_ACCESS_DENIED).
+    // Then `user_sid` is the OWNER of the pipe object (the daemon creates it with owner Administrators, which a process
+    // that is not elevated cannot assign itself) and `elevated` is not known.
+    bool owner_only = false;
 };
 
 // The same facts about the client itself. GUI and daemon are one .exe, so the images must be the same file.
@@ -20,7 +24,9 @@ struct ClientFacts {
     std::wstring image_path;
 };
 
-// Why the server is not trusted, as a fixed word ("empty-user", "user", "not-elevated", "empty-image", "image"), "" if it is.
+// Why the server is not trusted, as a fixed word ("empty-user", "user", "owner", "not-elevated", "empty-image", "image"), "" if it is.
+// The server may run as the client's user or as SYSTEM (symmetric with the pipe server, which admits SYSTEM clients). With
+// owner_only the user check becomes: the pipe is owned by Administrators (S-1-5-32-544) or SYSTEM; the image must match anyway.
 const char* ServerDistrustReason(const ServerFacts& server, const ClientFacts& client);
 bool ServerTrusted(const ServerFacts& server, const ClientFacts& client);
 

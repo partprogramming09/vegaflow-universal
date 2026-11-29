@@ -1,5 +1,15 @@
 #include "windows/ipc_pipe_client.hpp"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <aclapi.h>
+#include <sddl.h>
+
 #include <atomic>
 #include <mutex>
 #include <optional>
@@ -72,8 +82,26 @@ std::optional<ipcclient::ServerFacts> ReadServerFacts(HANDLE pipe) {
     UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     if (!process) return std::nullopt;
     UniqueHandle token;
-    if (!OpenProcessToken(process.get(), TOKEN_QUERY, token.put())) return std::nullopt;
     ipcclient::ServerFacts facts;
+    if (!OpenProcessToken(process.get(), TOKEN_QUERY, token.put())) {
+        if (GetLastError() != ERROR_ACCESS_DENIED) return std::nullopt;
+        // Plan B: a Medium process cannot open the token of a High one. The owner of the pipe object stands in for it.
+        PSID owner = nullptr;
+        PSECURITY_DESCRIPTOR sd = nullptr;
+        if (GetSecurityInfo(pipe, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS)
+            return std::nullopt;
+        LPSTR text = nullptr;
+        const BOOL converted = owner && ConvertSidToStringSidA(owner, &text);
+        if (converted) {
+            facts.user_sid = text;
+            LocalFree(text);
+        }
+        LocalFree(sd);
+        if (!converted) return std::nullopt;
+        facts.owner_only = true;
+        facts.image_path = ImagePathOf(process.get());
+        return facts;
+    }
     auto sid = TokenUserSidText(token.get());
     if (!sid || !TokenIsElevated(token.get(), &facts.elevated)) return std::nullopt;
     facts.user_sid = *sid;

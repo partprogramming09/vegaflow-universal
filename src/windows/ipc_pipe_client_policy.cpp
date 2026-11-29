@@ -21,8 +21,12 @@ bool SameImagePath(const std::wstring& a, const std::wstring& b) {
 
 const char* ServerDistrustReason(const ServerFacts& server, const ClientFacts& client) {
     if (server.user_sid.empty() || client.user_sid.empty()) return "empty-user";
-    if (server.user_sid != client.user_sid) return "user";
-    if (!server.elevated) return "not-elevated";
+    if (server.owner_only) {
+        if (server.user_sid != "S-1-5-32-544" && server.user_sid != "S-1-5-18") return "owner";
+    } else {
+        if (server.user_sid != client.user_sid && server.user_sid != "S-1-5-18") return "user";
+        if (!server.elevated) return "not-elevated";
+    }
     if (server.image_path.empty() || client.image_path.empty()) return "empty-image";
     if (!SameImagePath(server.image_path, client.image_path)) return "image";
     return "";
