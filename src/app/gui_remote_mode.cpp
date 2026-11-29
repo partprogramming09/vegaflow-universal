@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -88,12 +89,38 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
         std::lock_guard<std::mutex> l(sh->m);
         return sh->stop;
     };
-    auto send_order = [&](const ipc::Request& req) {
+    // The pace of the write orders (see OrderPacer) and the one order that got LimitReached and is asked again once, later.
+    session::remote::OrderPacer pacer;
+    struct Retry { ipc::Request req; ipc::Response last; uint64_t due_ms; };
+    std::optional<Retry> retry;
+    auto finish_order = [&](const ipc::Request& req, const ipc::Response& rsp) {
+        const uint64_t now = NowMs();
+        sh->cache.OnLinkUp(now);
+        sh->cache.OnOrderAnswered(req, rsp, now);
+    };
+    // Waits (in short steps, so a stop is heard) until `op` may leave; false when the transport was told to stop meanwhile.
+    auto wait_for_pace = [&](ipc::Op op) {
+        for (;;) {
+            if (stopping()) return false;
+            const uint64_t delay = pacer.DelayMs(op, NowMs());
+            if (delay == 0) return true;
+            sh->idle.Wait(std::chrono::milliseconds(std::min<uint64_t>(delay, 20)));
+        }
+    };
+    auto send_order = [&](const ipc::Request& req, bool retried) {
+        if (!wait_for_pace(req.op)) { // closing: the order was taken but never sent
+            sh->cache.OnOrderFailed(req, LinkFailure::NotRunning, NowMs());
+            return;
+        }
         const IpcResponseResult res = sh->client.Request(req, kWriteTimeoutMs);
         const uint64_t now = NowMs();
+        pacer.OnSent(req.op, now);
         if (res.ok) {
-            sh->cache.OnLinkUp(now);
-            sh->cache.OnOrderAnswered(req, res.response, now);
+            if (session::remote::OrderPacer::ShouldRetry(res.response, retried)) {
+                retry = Retry{req, res.response, now + session::remote::kLimitRetryMs}; // not answered yet: its in-flight bit stays
+                return;
+            }
+            finish_order(req, res.response);
         } else {
             // One step: the "may have been applied" text (outranks the banner) and the link loss, never one without the other.
             sh->cache.OnOrderLost(req, ToFailure(res.error), now);
@@ -116,18 +143,26 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
     };
     while (!stopping()) {
         sh->busy = true; // set BEFORE taking the order: a closing window that sees "queue empty, not busy" has nothing in flight
-        if (auto order = sh->cache.NextOrder()) {
-            send_order(*order);
-            sh->busy = false;
+        if (retry && NowMs() >= retry->due_ms) {
+            Retry again = std::move(*retry);
+            retry.reset();
+            send_order(again.req, true);
+            sh->busy = retry.has_value();
             continue;
         }
-        sh->busy = false;
+        if (auto order = sh->cache.NextOrder()) {
+            send_order(*order, false);
+            sh->busy = retry.has_value(); // a retry waiting for its turn is still an order in flight
+            continue;
+        }
+        sh->busy = retry.has_value();
         if (auto read = sh->cache.NextRead(NowMs())) {
             send_read(*read);
             continue;
         }
         sh->idle.Wait(kIdleTick);
     }
+    if (retry) finish_order(retry->req, retry->last); // closing with a retry pending: answered with what the daemon said
     std::lock_guard<std::mutex> l(sh->m);
     sh->done = true;
     sh->cv.notify_all();

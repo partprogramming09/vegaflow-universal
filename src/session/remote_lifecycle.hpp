@@ -19,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "model/ipc_protocol.hpp"
@@ -56,6 +57,25 @@ private:
     std::condition_variable cv_;
     bool woken_ = false;
     bool stopped_ = false;
+};
+
+// ---- The pace of the write orders ---------------------------------------------------------------------------------------
+// The daemon refuses a write order that follows an equal one within 100 ms (Reject::LimitReached, ControlSurface kCooldownWrite), so
+// the transport spaces two writes of the SAME op by kSameOpGapMs and, if the daemon still answers LimitReached, asks again ONCE after
+// kLimitRetryMs instead of dropping the order. Pure: the clock is a parameter.
+inline constexpr uint64_t kSameOpGapMs = 110;
+inline constexpr uint64_t kLimitRetryMs = 250;
+
+class OrderPacer {
+public:
+    // How long until a write of `op` may leave (0 = now). A clock that went back counts as "waited long enough".
+    uint64_t DelayMs(ipc::Op op, uint64_t now_ms) const;
+    void OnSent(ipc::Op op, uint64_t now_ms);
+    // True when the answer is the daemon's cooldown/rate limit and the order was not retried yet.
+    static bool ShouldRetry(const ipc::Response& response, bool already_retried);
+
+private:
+    std::vector<std::pair<ipc::Op, uint64_t>> last_sent_;
 };
 
 // ---- The window's own "experimental" choice: %LOCALAPPDATA%\VegaFlow\experimental.on ----------------------------------------

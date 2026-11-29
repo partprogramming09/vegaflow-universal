@@ -291,4 +291,30 @@ void Test187() {
     }
 }
 
+// Review 2 of the F6 security patches (A): the daemon refuses a write that follows an equal one within 100 ms, so the transport spaces
+// writes of the same op by 110 ms (other ops are free) and a LimitReached answer is asked again once, never twice.
+void Test199() {
+    OrderPacer p;
+    const bool first_free = p.DelayMs(ipc::Op::SetSetting, 1000) == 0;
+    p.OnSent(ipc::Op::SetSetting, 1000);
+    const bool back_to_back = p.DelayMs(ipc::Op::SetSetting, 1000) == kSameOpGapMs;
+    const bool partial = p.DelayMs(ipc::Op::SetSetting, 1040) == kSameOpGapMs - 40;
+    const bool exact = p.DelayMs(ipc::Op::SetSetting, 1000 + kSameOpGapMs) == 0;
+    const bool other_op_free = p.DelayMs(ipc::Op::ExcludeGame, 1000) == 0;
+    const bool clock_back = p.DelayMs(ipc::Op::SetSetting, 500) == 0;
+    p.OnSent(ipc::Op::ExcludeGame, 1050);
+    p.OnSent(ipc::Op::SetSetting, 2000); // the stamp moves forward
+    const bool restamped = p.DelayMs(ipc::Op::SetSetting, 2010) == kSameOpGapMs - 10 && p.DelayMs(ipc::Op::ExcludeGame, 1050 + kSameOpGapMs) == 0;
+    ipc::Response limit;
+    limit.ok = false;
+    limit.reason = ipc::Reject::LimitReached;
+    ipc::Response refused = limit;
+    refused.reason = ipc::Reject::Refused;
+    ipc::Response ok;
+    const bool retry_rules = OrderPacer::ShouldRetry(limit, false) && !OrderPacer::ShouldRetry(limit, true) &&
+                             !OrderPacer::ShouldRetry(refused, false) && !OrderPacer::ShouldRetry(ok, false);
+    RecordResult(first_free && back_to_back && partial && exact && other_op_free && clock_back && restamped && retry_rules && kLimitRetryMs == 250,
+                 "Test 199: the transport spaces writes of the same op by >= 110 ms (other ops free) and retries a LimitReached answer once, after 250 ms");
+}
+
 } // namespace vftest

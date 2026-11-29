@@ -21,6 +21,29 @@ uint8_t BitOf(NoticeKind k) { return static_cast<uint8_t>(1u << static_cast<unsi
 
 } // namespace
 
+// ---- OrderPacer -------------------------------------------------------------------------------------------------------
+
+uint64_t OrderPacer::DelayMs(ipc::Op op, uint64_t now_ms) const {
+    for (const auto& e : last_sent_) {
+        if (e.first != op) continue;
+        if (now_ms < e.second) return 0;
+        const uint64_t since = now_ms - e.second;
+        return since >= kSameOpGapMs ? 0 : kSameOpGapMs - since;
+    }
+    return 0;
+}
+
+void OrderPacer::OnSent(ipc::Op op, uint64_t now_ms) {
+    for (auto& e : last_sent_) {
+        if (e.first == op) { e.second = now_ms; return; }
+    }
+    last_sent_.emplace_back(op, now_ms);
+}
+
+bool OrderPacer::ShouldRetry(const ipc::Response& response, bool already_retried) {
+    return !already_retried && !response.ok && response.reason == ipc::Reject::LimitReached;
+}
+
 // ---- DaemonLifecycle --------------------------------------------------------------------------------------------------
 
 void DaemonLifecycle::Observe(bool link_up, std::optional<LinkFailure> failure, uint64_t now_ms) {

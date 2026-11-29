@@ -234,6 +234,7 @@ int main() {
         {187, vftest::Test187},  // F6.4c close decision and start-up notices (pure)
         {188, vftest::Test188},  // F6.4c GUI preferences file (pure)
         {189, vftest::Test189},  // F6.4d daemon start-up recovery (pure)
+        {199, vftest::Test199},  // security review 2: write-order pacing and LimitReached retry (pure)
         {198, vftest::Test198},  // security review: Steam path sources and installdir names (pure)
         {197, vftest::Test197},  // security review: write-order cooldown and ExcludeGame cap (pure)
         {196, vftest::Test196},  // security review: GiveBackAll keeps --observe (pure)
