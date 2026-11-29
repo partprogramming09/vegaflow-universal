@@ -68,10 +68,17 @@ bool NameChar(unsigned char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == ' ' || c == '-';
 }
 
-bool EndsWithExe(const std::string& s) {
+bool AlnumChar(unsigned char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); }
+
+// <stem>.exe (any case): the stem starts with a letter or digit, does not end in '.' or ' ' and has no "..".
+bool StemAndExeOk(const std::string& s) {
     if (s.size() <= 4) return false; // a stem is required
     const std::string tail = s.substr(s.size() - 4);
-    return tail[0] == '.' && (tail[1] | 0x20) == 'e' && (tail[2] | 0x20) == 'x' && (tail[3] | 0x20) == 'e';
+    if (!(tail[0] == '.' && (tail[1] | 0x20) == 'e' && (tail[2] | 0x20) == 'x' && (tail[3] | 0x20) == 'e')) return false;
+    const std::string stem = s.substr(0, s.size() - 4);
+    if (!AlnumChar(static_cast<unsigned char>(stem.front()))) return false;
+    if (stem.back() == '.' || stem.back() == ' ') return false;
+    return stem.find("..") == std::string::npos;
 }
 
 // Field checks, shared by the decoder and the check the encoder runs on its own output.
@@ -103,7 +110,7 @@ bool ReadName(Reader& r, std::string* out, Reject* why) {
     for (char c : s) {
         if (!NameChar(static_cast<unsigned char>(c))) { *why = Reject::BadName; return false; }
     }
-    if (!EndsWithExe(s)) { *why = Reject::BadName; return false; }
+    if (!StemAndExeOk(s)) { *why = Reject::BadName; return false; }
     *out = std::move(s);
     return true;
 }
@@ -123,7 +130,7 @@ Reject ParsePayload(Op op, const uint8_t* data, size_t size, Payload* out) {
         }
         case Shape::Setting: {
             SettingArgs a;
-            if (!ReadEnum(r, 6, &a.id, &why) || !ReadBool(r, &a.value, &why)) return why;
+            if (!ReadEnum(r, kSettingIdCount, &a.id, &why) || !ReadBool(r, &a.value, &why)) return why;
             *out = a;
             break;
         }
@@ -137,7 +144,7 @@ Reject ParsePayload(Op op, const uint8_t* data, size_t size, Payload* out) {
         }
         case Shape::ConfigNumber: {
             ConfigNumberArgs a;
-            if (!ReadEnum(r, 1, &a.id, &why)) return why;
+            if (!ReadEnum(r, kConfigNumberIdCount, &a.id, &why)) return why;
             a.value = r.U32();
             if (r.Failed()) return Reject::Truncated;
             if (a.value < kMinPollIntervalMs || a.value > kMaxPollIntervalMs) return Reject::OutOfRange;
@@ -146,19 +153,19 @@ Reject ParsePayload(Op op, const uint8_t* data, size_t size, Payload* out) {
         }
         case Shape::ConfigToggle: {
             ConfigToggleArgs a;
-            if (!ReadEnum(r, 6, &a.id, &why) || !ReadBool(r, &a.value, &why)) return why;
+            if (!ReadEnum(r, kConfigToggleIdCount, &a.id, &why) || !ReadBool(r, &a.value, &why)) return why;
             *out = a;
             break;
         }
         case Shape::CategoryAction: {
             CategoryActionArgs a;
-            if (!ReadEnum(r, 7, &a.category, &why) || !ReadEnum(r, 3, &a.action, &why)) return why;
+            if (!ReadEnum(r, kCategoryCount, &a.category, &why) || !ReadEnum(r, kActionCount, &a.action, &why)) return why;
             *out = a;
             break;
         }
         case Shape::Exception: {
             ExceptionArgs a;
-            if (!ReadEnum(r, 3, &a.action, &why) || !ReadBool(r, &a.remove, &why) || !ReadName(r, &a.exe_name, &why)) return why;
+            if (!ReadEnum(r, kActionCount, &a.action, &why) || !ReadBool(r, &a.remove, &why) || !ReadName(r, &a.exe_name, &why)) return why;
             *out = std::move(a);
             break;
         }
@@ -178,7 +185,7 @@ Reject ParsePayload(Op op, const uint8_t* data, size_t size, Payload* out) {
         }
         case Shape::JournalChoice: {
             JournalChoiceArgs a;
-            if (!ReadEnum(r, 2, &a.choice, &why)) return why;
+            if (!ReadEnum(r, kJournalChoiceCount, &a.choice, &why)) return why;
             *out = a;
             break;
         }

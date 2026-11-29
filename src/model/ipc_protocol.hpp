@@ -113,6 +113,14 @@ enum class Category : uint8_t { RecordingStreaming = 0, CallsVoice, Messaging, B
 enum class Action : uint8_t { DoNotTouch = 0, EcoOnly = 1, Throttle = 2 };
 enum class JournalChoice : uint8_t { RevertAll = 0, Discard = 1 };
 
+// How many members each enum has: the decoder's bounds. Keep each equal to its last member + 1.
+inline constexpr uint8_t kSettingIdCount = static_cast<uint8_t>(SettingId::MemoryCompression) + 1;
+inline constexpr uint8_t kConfigNumberIdCount = static_cast<uint8_t>(ConfigNumberId::PollIntervalMs) + 1;
+inline constexpr uint8_t kConfigToggleIdCount = static_cast<uint8_t>(ConfigToggleId::AutoEnginePresets) + 1;
+inline constexpr uint8_t kCategoryCount = static_cast<uint8_t>(Category::CloudSync) + 1;
+inline constexpr uint8_t kActionCount = static_cast<uint8_t>(Action::Throttle) + 1;
+inline constexpr uint8_t kJournalChoiceCount = static_cast<uint8_t>(JournalChoice::Discard) + 1;
+
 // Payloads. One struct per shape; several orders share one.
 struct Empty { bool operator==(const Empty&) const = default; };
 struct HistoryArgs { uint64_t since_revision = 0; bool operator==(const HistoryArgs&) const = default; };

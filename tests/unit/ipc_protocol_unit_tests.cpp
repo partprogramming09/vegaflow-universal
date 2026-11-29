@@ -183,6 +183,18 @@ void Test172() {
         {"name with a quote", Req(kMan, Cat(Bytes{0}, Name("a\".exe"))), Reject::BadName},
         {"name with a NUL byte", Req(kMan, Cat(Bytes{0}, Name(std::string("a\0b.exe", 7)))), Reject::BadName},
         {"name with a high byte", Req(kMan, Cat(Bytes{0}, Name("\xC3\xA9.exe"))), Reject::BadName},
+        {"stem ..", Req(kMan, Cat(Bytes{0}, Name("..exe"))), Reject::BadName},
+        {"stem with .. inside", Req(kMan, Cat(Bytes{0}, Name("a..b.exe"))), Reject::BadName},
+        {"stem of one space", Req(kMan, Cat(Bytes{0}, Name(" .exe"))), Reject::BadName},
+        {"stem ending in a dot", Req(kMan, Cat(Bytes{0}, Name("a..exe"))), Reject::BadName},
+        {"stem ending in a space", Req(kMan, Cat(Bytes{0}, Name("a .exe"))), Reject::BadName},
+        {"stem starting with a dot", Req(kMan, Cat(Bytes{0}, Name(".a.exe"))), Reject::BadName},
+        {"stem starting with a dash", Req(kMan, Cat(Bytes{0}, Name("-a.exe"))), Reject::BadName},
+        {"stem starting with an underscore", Req(kMan, Cat(Bytes{0}, Name("_a.exe"))), Reject::BadName},
+        {"stem starting with a space", Req(kMan, Cat(Bytes{0}, Name(" a.exe"))), Reject::BadName},
+        {"config toggle id out of the enum", Req(static_cast<uint16_t>(Op::SetConfigToggle), Bytes{6, 1}), Reject::BadEnum},
+        {"poll interval 249", Req(kNum, Cat(Bytes{0}, Bytes{249, 0, 0, 0})), Reject::OutOfRange},
+        {"poll interval 60001", Req(kNum, Cat(Bytes{0}, Bytes{0x61, 0xEA, 0, 0})), Reject::OutOfRange},
         {"empty name", Req(kMan, Cat(Bytes{0}, Name(""))), Reject::BadName},
         {"name of 65 bytes", Req(kMan, Cat(Bytes{0}, Name(std::string(61, 'a') + ".exe"))), Reject::TooLong},
         {"name length byte 255", Req(kMan, Bytes{0, 255}), Reject::TooLong},
@@ -190,11 +202,30 @@ void Test172() {
         {"exception name with a path", Req(kExc, Cat(Bytes{1, 0}, Name("a\\b.exe"))), Reject::BadName},
         {"exception remove flag = 2", Req(kExc, Cat(Bytes{1, 2}, Name("a.exe"))), Reject::BadEnum},
     };
-    for (const Case& c : cases) check(Why(c.frame) == c.want, std::string("reject: ") + c.name);
+    std::set<uint8_t> reasons{static_cast<uint8_t>(Reject::None)};
+    for (const Case& c : cases) {
+        check(Why(c.frame) == c.want, std::string("reject: ") + c.name);
+        reasons.insert(static_cast<uint8_t>(c.want));
+    }
+    // The server's own two reasons travel in responses.
+    for (Reject server : {Reject::Refused, Reject::LimitReached}) {
+        const auto bytes = EncodeResponse(Response{5, Op::GiveBackAll, false, server, {}});
+        const auto back = bytes ? DecodeResponse(bytes->data(), bytes->size()) : DecodeResponseResult{Reject::Truncated, {}};
+        check(back.reason == Reject::None && back.response.reason == server, "server reason round-trips");
+        reasons.insert(static_cast<uint8_t>(server));
+    }
+    check(reasons.size() == 13, "every Reject value has a case (" + std::to_string(reasons.size()) + ")");
 
     // Names at the edge are accepted: 64 bytes, every allowed character, .exe in any case.
     check(Why(Req(kMan, Cat(Bytes{0}, Name(std::string(60, 'a') + ".exe")))) == Reject::None, "name of 64 bytes");
     check(Why(Req(kMan, Cat(Bytes{0}, Name("A-b_c.d 9.ExE")))) == Reject::None, "name with every allowed character");
+    check(Why(Req(kMan, Cat(Bytes{0}, Name("a.b.exe")))) == Reject::None, "stem with single dots");
+    check(Why(Req(kMan, Cat(Bytes{0}, Name("9 a-b_c.exe")))) == Reject::None, "stem starting with a digit");
+    check(Why(Req(kNum, Cat(Bytes{0}, Bytes{250, 0, 0, 0}))) == Reject::None, "poll interval 250");
+    check(Why(Req(kNum, Cat(Bytes{0}, Bytes{0x60, 0xEA, 0, 0}))) == Reject::None, "poll interval 60000");
+    check(!EncodeRequest(Request{1, Op::EditManualGame, ManualGameArgs{"a..b.exe", false}}).has_value(), "encode stem with ..");
+    check(!EncodeRequest(Request{1, Op::SetConfigToggle, ConfigToggleArgs{static_cast<ConfigToggleId>(kConfigToggleIdCount), true}}).has_value(),
+          "encode toggle id out of range");
     // The encoder refuses what the decoder would refuse.
     check(!EncodeRequest(Request{1, Op::EditManualGame, ManualGameArgs{"..\\x.exe", false}}).has_value(), "encode bad name");
     check(!EncodeRequest(Request{1, Op::GetStatus, AppArgs{1}}).has_value(), "encode payload of another order");
@@ -244,9 +275,10 @@ void Test172() {
     {
         Rng rng{0x9E3779B9u};
         size_t accepted = 0;
+        size_t accepted_responses = 0;
         for (int i = 0; i < 1000; ++i) {
             Bytes b;
-            const int kind = i % 3;
+            const int kind = i % 5;
             if (kind == 0) {
                 b.resize(rng.Next() % 64);
                 for (auto& x : b) x = static_cast<uint8_t>(rng.Next());
@@ -254,6 +286,22 @@ void Test172() {
                 b.resize(kHeaderBytes + rng.Next() % 24);
                 for (auto& x : b) x = static_cast<uint8_t>(rng.Next());
                 if (b.size() >= 6) { b[0] = 'V'; b[1] = 'F'; b[2] = 'R'; b[3] = 'Q'; b[4] = 1; b[5] = 0; }
+            } else if (kind == 3) {
+                // Noise behind the response magic, so DecodeResponse reaches its status checks.
+                b.resize(kHeaderBytes + rng.Next() % 8);
+                for (auto& x : b) x = static_cast<uint8_t>(rng.Next());
+                if (b.size() >= 6) { b[0] = 'V'; b[1] = 'F'; b[2] = 'R'; b[3] = 'S'; b[4] = 1; b[5] = 0; }
+                if (b.size() >= kHeaderBytes) {
+                    b[6] = static_cast<uint8_t>(kAllOps[rng.Next() % kAllOps.size()]);
+                    b[7] = 0;
+                    b[12] = static_cast<uint8_t>(b.size() - kHeaderBytes); b[13] = b[14] = b[15] = 0;
+                }
+            } else if (kind == 4) {
+                // A valid response with 1-2 bytes changed.
+                Response base{3, Op::GetGames, true, Reject::None, Bytes(rng.Next() % 6, 9)};
+                if (rng.Next() % 2) base = Response{3, Op::PurgeMemory, false, Reject::Refused, {}};
+                b = *EncodeResponse(base);
+                for (uint32_t n = 1 + rng.Next() % 2; n > 0; --n) b[rng.Next() % b.size()] = static_cast<uint8_t>(rng.Next());
             } else {
                 b = *EncodeRequest(all[rng.Next() % all.size()]);
                 for (uint32_t n = 1 + rng.Next() % 3; n > 0; --n) b[rng.Next() % b.size()] = static_cast<uint8_t>(rng.Next());
@@ -265,8 +313,13 @@ void Test172() {
                 check(again.has_value() && *again == b, "accepted random buffer re-encodes identically");
             }
             const auto rs = DecodeResponse(b.data(), b.size());
-            if (rs.reason == Reject::None) check(EncodeResponse(rs.response).has_value(), "accepted random response re-encodes");
+            if (rs.reason == Reject::None) {
+                ++accepted_responses;
+                const auto again = EncodeResponse(rs.response);
+                check(again.has_value() && *again == b, "accepted random response re-encodes identically");
+            }
         }
+        check(accepted_responses > 30, "fuzzed responses reach the status checks (accepted=" + std::to_string(accepted_responses) + ")");
         check(accepted > 30, "mutated frames reach the payload checks (accepted=" + std::to_string(accepted) + ")");
     }
     // A null buffer of size 0 is simply too short.
