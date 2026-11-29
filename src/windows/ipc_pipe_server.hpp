@@ -34,6 +34,9 @@ public:
     // It is called only from the server's thread, one request at a time. Stop() withdraws it before waiting, so no call
     // starts after Stop(); a call already running when Stop() gives up may still finish, so `handler` must outlive it.
     IpcPipeServer(IpcHandler& handler, IpcPipeServerOptions options = {});
+    // The server shares ownership of `handler`: the thread keeps it alive for as long as it exists, so a Stop() that gave up
+    // waiting can never leave it calling a destroyed handler (the owner may drop its own reference at once).
+    IpcPipeServer(std::shared_ptr<IpcHandler> handler, IpcPipeServerOptions options = {});
     ~IpcPipeServer();
     IpcPipeServer(const IpcPipeServer&) = delete;
     IpcPipeServer& operator=(const IpcPipeServer&) = delete;

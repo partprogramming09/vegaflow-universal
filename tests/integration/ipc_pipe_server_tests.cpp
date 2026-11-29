@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -403,6 +404,42 @@ void Test178() {
             const int calls_at_stop = handler.calls;
             Sleep(3500); // the handler wakes up and returns
             check(handler.calls == calls_at_stop, "no call reaches the handler after Stop()");
+        }
+    }
+
+    // 5d. Security review F6 #7: with a shared handler, dropping the owner's reference while Stop() gave up on a stuck call
+    // must not destroy the handler under the thread (it is destroyed only after the call returns).
+    {
+        struct SlowShared : IpcHandler {
+            SlowShared(std::atomic<bool>& e, std::atomic<bool>& d) : entered(e), destroyed(d) {}
+            ~SlowShared() override { destroyed.store(true); }
+            ipc::Response Handle(const ipc::Request& request) override {
+                entered.store(true);
+                Sleep(2500);
+                ipc::Response rsp;
+                rsp.request_id = request.request_id;
+                rsp.op = request.op;
+                return rsp;
+            }
+            std::atomic<bool>& entered;
+            std::atomic<bool>& destroyed;
+        };
+        std::atomic<bool> entered{false}, destroyed{false};
+        IpcPipeServerOptions opt;
+        opt.pipe_name = UniqueName(L"shared");
+        opt.stop_wait_ms = 200;
+        auto handler = std::make_shared<SlowShared>(entered, destroyed);
+        IpcPipeServer server(std::static_pointer_cast<IpcHandler>(handler), opt);
+        if (started(server, "shared")) {
+            Client c;
+            check(c.Open(opt.pipe_name), "client for the shared handler");
+            check(c.Send(ValidFrame(ipc::Op::PurgeMemory, 9)), "request that blocks the shared handler");
+            for (int i = 0; i < 100 && !entered; ++i) Sleep(10);
+            server.Stop();                 // gives up: the thread is inside Handle()
+            handler.reset();               // the owner (daemon loop) lets go
+            check(!destroyed.load(), "handler is not destroyed while its call is still running");
+            Sleep(3500);
+            check(destroyed.load(), "handler is destroyed once the thread is gone");
         }
     }
 

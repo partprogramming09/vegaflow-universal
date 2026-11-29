@@ -143,7 +143,7 @@ int RunDaemon(
     // Declared after everything ControlSurface references (config, hw, mem_mgr, cpu_orchestrator, gfx, file_system, reg, the
     // game state above), so they are destroyed first, in reverse order: server, mailbox, control.
     std::unique_ptr<DaemonControl> control;
-    std::unique_ptr<session::CommandMailbox> mailbox;
+    std::shared_ptr<session::CommandMailbox> mailbox; // shared with the pipe server: it outlives a thread Stop() gave up on
     std::unique_ptr<IpcPipeServer> pipe_server;
     // Stops every way in: no new request is taken and the pipe thread is gone before the loop reverts anything.
     // Close first so a pipe thread waiting for its answer returns at once and Stop() can join it.
@@ -179,10 +179,10 @@ int RunDaemon(
                                [] { g_running.store(false); if (g_stop_event) SetEvent(g_stop_event); },
                                startup_baseline, observe_only};
         control = std::make_unique<DaemonControl>(deps);
-        mailbox = std::make_unique<session::CommandMailbox>([command_event] { SetEvent(command_event); });
+        mailbox = std::make_shared<session::CommandMailbox>([command_event] { SetEvent(command_event); });
         IpcPipeServerOptions options;
         options.log = [](const std::string& m) { std::cerr << "[IPC] " << m << "\n"; };
-        pipe_server = std::make_unique<IpcPipeServer>(*mailbox, options);
+        pipe_server = std::make_unique<IpcPipeServer>(mailbox, options);
         std::string error;
         if (pipe_server->Start(&error)) {
             hooks.drain_commands = [&] { mailbox->Drain(*control); };

@@ -27,6 +27,7 @@ enum class WaitResult { Done, Timeout, Stopped, Failed };
 struct IpcPipeServer::Impl {
     std::mutex handler_mutex;
     IpcHandler* handler; // nulled by Stop() before it waits; guarded by handler_mutex
+    std::shared_ptr<IpcHandler> owned; // optional shared ownership of *handler; never reset by Stop(), dies with the last thread
     IpcPipeServerOptions options;
     std::wstring name;
     DaemonFacts daemon;
@@ -39,6 +40,7 @@ struct IpcPipeServer::Impl {
     bool stopping = false; // guarded by the single caller of Start/Stop
 
     Impl(IpcHandler& h, IpcPipeServerOptions o) : handler(&h), options(std::move(o)) {}
+    Impl(std::shared_ptr<IpcHandler> h, IpcPipeServerOptions o) : handler(h.get()), owned(std::move(h)), options(std::move(o)) {}
 
     // A throwing callback must not take the elevated daemon down.
     void Log(const char* text) const {
@@ -168,9 +170,11 @@ struct IpcPipeServer::Impl {
         ipc::Response rsp;
         try {
             IpcHandler* h = nullptr;
+            std::shared_ptr<IpcHandler> keep; // holds the handler alive for the whole call, even if Stop() gave up
             {
                 std::lock_guard<std::mutex> lock(handler_mutex);
                 h = handler;
+                keep = owned;
             }
             if (!h) throw std::runtime_error("stopped"); // refused below
             rsp = h->Handle(request);
@@ -268,6 +272,9 @@ struct IpcPipeServer::Impl {
 IpcPipeServer::IpcPipeServer(IpcHandler& handler, IpcPipeServerOptions options)
     : impl_(std::make_shared<Impl>(handler, std::move(options))) {}
 
+IpcPipeServer::IpcPipeServer(std::shared_ptr<IpcHandler> handler, IpcPipeServerOptions options)
+    : impl_(std::make_shared<Impl>(std::move(handler), std::move(options))) {}
+
 IpcPipeServer::~IpcPipeServer() { Stop(); }
 
 bool IpcPipeServer::running() const { return impl_->started && !impl_->finished; }
@@ -340,10 +347,10 @@ void IpcPipeServer::Stop() {
         s.Log("stop: thread did not end in time, cancelling its I/O");
         CancelSynchronousIo(s.thread.get());
         if (WaitForSingleObject(s.thread.get(), 1000) != WAIT_OBJECT_0) {
-            // Stuck inside a handler call that began before Stop(): the thread keeps the state alive and this object
-            // lets go of it. No new call reaches the handler (it is null).
+            // Stuck inside a handler call that began before Stop(): the thread keeps the state alive (the Impl, with the
+            // shared handler and every handle) and this object lets go of its reference. The thread's HANDLE stays owned
+            // by the Impl and is closed when the thread drops the last reference: no leak. No new call reaches the handler.
             s.Log("stop: thread still running, detached");
-            s.thread.release();
             return;
         }
     }
