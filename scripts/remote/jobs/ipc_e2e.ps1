@@ -5,26 +5,27 @@
     Uses only the test build (C:\dev\vf-run\build\vegaflow_daemon.exe, the one `vfdev cross-test` sends); the installed
     C:\ProgramData\VegaFlow is never touched. Every probe line is "ETIQUETA: valor"; "RESULT <id> OK|FALLA|INFO" lines are the verdicts.
     Steps (each one can run alone; A leaves the daemon and the GUI running for B and C, D cleans up):
-      A  elevated `--daemon --ipc --observe` (hidden, from this administrator session) + `--gui --ipc` UNELEVATED in session 1
+      A  elevated `--daemon --observe` (the pipe is on by default; hidden, from this administrator session) + plain `--gui` UNELEVATED in session 1
          (scheduled task, RunLevel Limited, interactive user). Proves both tokens with TokenElevation and the integrity level.
       B  panic hotkey Ctrl+Alt+Shift+R in the GUI sends GiveBackAll; checks the daemon is still alive, still --observe
          (no changes applied) and that the audit line reached its journal. With -Keys, also sends those keys to the GUI first (a safe toggle).
       C  rejections: a Low integrity client, a restricted-token client, another local user (temporary account, removed after) must get
          ACCESS_DENIED on the pipe; control: this administrator may open it. Then the impostor: another process creates the
          pipe name BEFORE the daemon starts -> the daemon must not serve, the GUI must not talk to the impostor.
+      E  command line: `--gui --ipc` is still accepted (window opens), `--gui --observe` is a usage error (exit != 0, no window), `--gui` with no daemon stays open
       D  closes the GUI and the daemon of the test, removes the temporary user, task and files, lists what is left.
       K  sends -Keys to the unelevated GUI of step A (the gui-keys job cannot: it picks the first process of the exe, which is the daemon)
       Impostor  internal: runs UNELEVATED (like a same-user medium process would) and owns the pipe name, then reports whether the GUI connected and what it sent
       Probe  internal: opens the pipe once and writes the Win32 error to -OutFile (run as the other user).
 .PARAMETER Step
-    A | B | C | D | All | Probe
+    A | B | C | D | E | All | Probe
 .PARAMETER Click
     Step K only: "x,y" screen pixels to left-click (only if that point belongs to a window of the GUI process).
 .PARAMETER Keys
     Step B only: optional SendKeys tokens for the GUI before the panic hotkey (same allow-list as gui-keys).
 #>
 param(
-    [ValidateSet('A', 'B', 'C', 'D', 'K', 'All', 'Probe', 'Impostor')][string]$Step = 'All',
+    [ValidateSet('A', 'B', 'C', 'D', 'E', 'K', 'All', 'Probe', 'Impostor')][string]$Step = 'All',
     [string]$Keys = '',
     [string]$Click = '',
     [string]$OutFile = ''
@@ -165,7 +166,7 @@ function Start-TestDaemon([string]$tag) {
     Say "arranca el daemon de prueba ($tag)"
     $out = Join-Path $dir "daemon-$tag.out.txt"; $err = Join-Path $dir "daemon-$tag.err.txt"
     Remove-Item $out, $err -ErrorAction SilentlyContinue
-    $p = Start-Process -FilePath $exe -ArgumentList '--daemon', '--ipc', '--observe' -WorkingDirectory $work -WindowStyle Hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    $p = Start-Process -FilePath $exe -ArgumentList '--daemon', '--observe' -WorkingDirectory $work -WindowStyle Hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $deadline -and -not [Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { Start-Sleep -Milliseconds 300 }
     if ($ev) { $ev.Dispose() }
@@ -176,7 +177,7 @@ function Start-TestDaemon([string]$tag) {
 
 function Start-UnelevatedGui {
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute $exe -Argument '--gui --ipc' -WorkingDirectory $work
+    $action = New-ScheduledTaskAction -Execute $exe -Argument '--gui' -WorkingDirectory $work
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
@@ -207,7 +208,7 @@ function Stop-All {
 
 # ------------------------------------------------------------------ A
 function Step-A {
-    Say "== A: daemon elevado --daemon --ipc --observe + GUI sin elevar (sesion $sessionId) =="
+    Say "== A: daemon elevado --daemon --observe (pipe por defecto) + GUI --gui a secas sin elevar (sesion $sessionId) =="
     Stop-All | ForEach-Object { Say "limpieza previa: $_" }
     # The daemon refuses to save config.json in a folder that users can write (the test folder is): then every config toggle is refused.
     # Lock the test config folder to Administrators/SYSTEM for the run (the ACL is saved and step D restores it).
@@ -422,7 +423,7 @@ function Step-C {
         $outTxt = Get-Content $d.Out -Raw
         $errTxt = (Get-Content $d.Err -ErrorAction SilentlyContinue) -join ' | '
         Say ("daemon con impostor: vivo=$alive; stderr: $errTxt")
-        if ($errTxt -match 'IPC pipe could not start') { Result 'C.impostor-daemon' 'OK' 'el daemon no sirvio el pipe (FIRST_PIPE_INSTANCE) y siguio sin --ipc' }
+        if ($errTxt -match 'IPC pipe could not start') { Result 'C.impostor-daemon' 'OK' 'el daemon no sirvio el pipe (FIRST_PIPE_INSTANCE) y siguio sin pipe' }
         else { Result 'C.impostor-daemon' 'FALLA' "stderr=$errTxt" }
         $gui = Start-UnelevatedGui
         $t = (Get-Date).AddSeconds(55)
@@ -437,6 +438,37 @@ function Step-C {
         Stop-ScheduledTask -TaskName $itask -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName $itask -Confirm:$false -ErrorAction SilentlyContinue
     }
+}
+
+# ------------------------------------------------------------------ E
+function Step-E {
+    Say '== E: linea de comandos de la GUI (F6.5): --gui --ipc se acepta, --gui --observe es error de uso =='
+    Stop-All | ForEach-Object { Say "limpieza previa: $_" }
+    $ev = $null
+    if ([Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { $ev.Dispose(); throw 'Global\VegaFlowStop ya existe: hay otro daemon y no se prueba.' }
+    $known = @(TestProcs | ForEach-Object { $_.Id })
+    $o = Join-Path $dir 'e-observe.out.txt'; $e = Join-Path $dir 'e-observe.err.txt'
+    Remove-Item $o, $e -ErrorAction SilentlyContinue
+    $p = Start-Process -FilePath $exe -ArgumentList '--gui', '--observe' -WorkingDirectory $work -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+    $exited = $p.WaitForExit(15000)
+    $code = if ($exited) { $p.ExitCode } else { 'sigue vivo' }
+    $new = @(TestProcs | Where-Object { $known -notcontains $_.Id -and $_.MainWindowHandle -ne 0 })
+    $new | ForEach-Object { $_ | Stop-Process -Force -ErrorAction SilentlyContinue }
+    $msg = ((Get-Content $e -ErrorAction SilentlyContinue) + (Get-Content $o -ErrorAction SilentlyContinue)) -join ' | '
+    Say "--gui --observe: exit=$code ventanas=$($new.Count) salida: $msg"
+    if ($exited -and $code -ne 0 -and $new.Count -eq 0) { Result 'E.gui-observe' 'OK' "error de uso, exit=$code, sin ventana" } else { Result 'E.gui-observe' 'FALLA' "exit=$code ventanas=$($new.Count)" }
+    foreach ($args in @('--gui --ipc', '--gui')) {
+        $known = @(TestProcs | ForEach-Object { $_.Id })
+        $g = Start-Process -FilePath $exe -ArgumentList $args.Split(' ') -WorkingDirectory $work -PassThru
+        Start-Sleep -Seconds 6
+        $alive = -not $g.HasExited
+        $g.Refresh()
+        $win = $alive -and $g.MainWindowHandle -ne 0
+        Say "${args}: vivo=$alive ventana=$win"
+        if ($alive) { $g | Stop-Process -Force -ErrorAction SilentlyContinue }
+        if ($win) { Result "E.$($args -replace ' ','')" 'OK' 'abre ventana y sigue vivo (sin daemon: el cliente espera)' } else { Result "E.$($args -replace ' ','')" 'FALLA' "vivo=$alive ventana=$win" }
+    }
+    Stop-All | ForEach-Object { Say "limpieza: $_" }
 }
 
 # ------------------------------------------------------------------ D
@@ -467,8 +499,9 @@ switch ($Step) {
     'B' { Step-B }
     'C' { Step-C }
     'D' { Step-D }
+    'E' { Step-E }
     'K' { Step-K }
-    'All' { Step-A; Step-B; Step-C; Step-D }
+    'All' { Step-A; Step-B; Step-C; Step-E; Step-D }
 }
 } catch {
     Say ('ERROR en el paso ' + $Step + ': ' + $_.Exception.Message + ' @ ' + $_.InvocationInfo.PositionMessage)
