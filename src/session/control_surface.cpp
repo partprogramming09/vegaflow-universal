@@ -282,10 +282,6 @@ Reject ControlSurface::EditManualGame(const ipc::ManualGameArgs& a) {
 
 // Games: the action says only a sentence, so the answer is the Juegos screen model (Poll) read again after the call.
 Reject ControlSurface::GameOrder(Op op, uint32_t app_id) {
-    if (op == Op::RescanGames) { // the action reports no failure: ok once it ran
-        games_.Rescan();
-        return Reject::None;
-    }
     auto row_of = [&](const GamesScreenModel& screen) -> const GameRow* {
         const auto it = std::find_if(screen.rows.begin(), screen.rows.end(), [&](const GameRow& r) { return r.app_id == app_id; });
         return it == screen.rows.end() ? nullptr : &*it;
@@ -376,7 +372,10 @@ Reject ControlSurface::Dispatch(const ipc::Request& request) {
             const auto* a = std::get_if<ipc::ManualGameArgs>(&p);
             return a ? EditManualGame(*a) : Reject::Refused;
         }
-        case Op::RescanGames:
+        case Op::RescanGames: // no game: F6.4b gave it an empty payload
+            if (!empty) return Reject::Refused;
+            games_.Rescan();
+            return Reject::None;
         case Op::ApplyEnginePreset:
         case Op::RestoreGame:
         case Op::ExcludeGame:

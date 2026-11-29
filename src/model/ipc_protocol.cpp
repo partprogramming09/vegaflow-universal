@@ -17,7 +17,6 @@ Shape ShapeOf(Op op) {
         case Op::SetCategoryAction: return Shape::CategoryAction;
         case Op::EditException: return Shape::Exception;
         case Op::EditManualGame: return Shape::ManualGame;
-        case Op::RescanGames:
         case Op::ApplyEnginePreset:
         case Op::RestoreGame:
         case Op::ExcludeGame:

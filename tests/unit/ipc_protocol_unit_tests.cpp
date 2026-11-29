@@ -70,7 +70,7 @@ std::vector<Request> AllRequests() {
         r(Op::SetCategoryAction, CategoryActionArgs{Category::CloudSync, Action::Throttle}),
         r(Op::EditException, ExceptionArgs{"My Game-2.exe", Action::EcoOnly, false}),
         r(Op::EditManualGame, ManualGameArgs{"juego.EXE", true}),
-        r(Op::RescanGames, AppArgs{570}),
+        r(Op::RescanGames, Empty{}), // F6.4b: a rescan has no game, so no AppID
         r(Op::ApplyEnginePreset, AppArgs{1}),
         r(Op::RestoreGame, AppArgs{0xFFFFFFFFu}),
         r(Op::ExcludeGame, AppArgs{730}),
@@ -245,6 +245,7 @@ void Test172() {
     check(!EncodeRequest(Request{1, Op::EditManualGame, ManualGameArgs{"..\\x.exe", false}}).has_value(), "encode bad name");
     check(!EncodeRequest(Request{1, Op::GetStatus, AppArgs{1}}).has_value(), "encode payload of another order");
     check(!EncodeRequest(Request{1, Op::RestoreGame, AppArgs{0}}).has_value(), "encode app_id 0");
+    check(!EncodeRequest(Request{1, Op::RescanGames, AppArgs{1}}).has_value(), "encode RescanGames with an AppID (it carries none)");
     check(!EncodeRequest(Request{1, static_cast<Op>(0x7777), Empty{}}).has_value(), "encode unknown op");
 
     // 5. Responses: ok with and without a body (reads only), rejected with each reason, and bad ones.

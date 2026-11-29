@@ -93,13 +93,14 @@ void Test184() {
         const auto e3 = BuildManualGame("game.exe", true);
         const auto g1 = BuildGameOrder(ipc::Op::ExcludeGame, 730);
         const auto g2 = BuildGameOrder(ipc::Op::ExcludeGame, 0);
-        const auto g3 = BuildGameOrder(ipc::Op::RescanGames, 0);
+        const auto g3 = BuildNoArgs(ipc::Op::RescanGames); // no AppID: a rescan has no game
+        const auto g4 = BuildGameOrder(ipc::Op::RescanGames, 5);
         const auto u0 = BuildUndoOne(0);
         const auto u1 = BuildUndoOne(7);
         const auto p1 = BuildNoArgs(ipc::Op::PurgeMemory);
         const auto p2 = BuildNoArgs(ipc::Op::SetSetting);
         const bool others = c1.request && !c2.request && !c3.request && e1.request && !e2.request && e3.request && g1.request && !g2.request &&
-                            g3.request && !u0.request && u1.request && p1.request && !p2.request;
+                            g3.request && std::holds_alternative<ipc::Empty>(g3.request->payload) && !g4.request && !u0.request && u1.request && p1.request && !p2.request;
         RecordResult(numbers && settings && others,
                      "Test 184c: callbacks become typed orders; poll interval seconds -> ms, bad numbers, paths, AppID 0 and unknown ids are refused locally");
     }

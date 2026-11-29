@@ -70,7 +70,7 @@ OrderBuild BuildCategoryAction(const std::string& id, int action); // 0 do not t
 OrderBuild BuildException(const std::string& exe, ipc::Action action, bool remove);
 OrderBuild BuildManualGame(const std::string& exe, bool remove);
 OrderBuild BuildGameOrder(ipc::Op op, uint32_t app_id);
-OrderBuild BuildNoArgs(ipc::Op op); // purge, isolate, restore affinity, give back all, factory reset (rescan is BuildGameOrder: the wire shape carries an AppID)
+OrderBuild BuildNoArgs(ipc::Op op); // purge, isolate, restore affinity, give back all, factory reset, rescan games
 OrderBuild BuildUndoOne(uint64_t journal_id);
 
 // The old "toggle" buttons, as "set to the opposite of what the last status shows".

@@ -160,7 +160,7 @@ std::vector<Row> Rows() {
          }},
         {"EditManualGame add", Op::EditManualGame, ipc::ManualGameArgs{"Foo.exe", false}, nullptr,
          [](Rig& r) { return r.config.user_custom_game_exes.size() == 1; }},
-        {"RescanGames", Op::RescanGames, ipc::AppArgs{1}, nullptr, [](Rig& r) { return r.scans == 1; }},
+        {"RescanGames", Op::RescanGames, ipc::Empty{}, nullptr, [](Rig& r) { return r.scans == 1; }},
         {"ApplyEnginePreset 1", Op::ApplyEnginePreset, ipc::AppArgs{1}, nullptr, [](Rig& r) { return r.files.calls == std::vector<std::string>{"apply:1"}; }},
         {"RestoreGame 1", Op::RestoreGame, ipc::AppArgs{1}, nullptr, [](Rig& r) { return r.files.calls == std::vector<std::string>{"restore:1"}; }},
         {"ExcludeGame 1", Op::ExcludeGame, ipc::AppArgs{1}, nullptr, [](Rig& r) { return r.config.process_policy.excluded_game_exes.size() == 1; }},
@@ -382,7 +382,7 @@ void Test174() {
     // 10. A payload that does not belong to the order is Refused, not a crash.
     {
         Rig r;
-        RecordResult(Rejected(r.Do(Op::PurgeMemory, ipc::AppArgs{1}), Reject::Refused) && Rejected(r.Do(Op::SetSetting, ipc::Empty{}), Reject::Refused),
+        RecordResult(Rejected(r.Do(Op::RescanGames, ipc::AppArgs{1}), Reject::Refused) && Rejected(r.Do(Op::PurgeMemory, ipc::AppArgs{1}), Reject::Refused) && Rejected(r.Do(Op::SetSetting, ipc::Empty{}), Reject::Refused),
                      "Test 174.10: a payload of the wrong shape is Refused");
     }
 
@@ -482,7 +482,7 @@ void Test174() {
         Rig o; // the cooldown is per order: a different one is not held back, and the other costly ones have it too
         const bool other = Ok(o.Do(Op::PurgeMemory, ipc::Empty{})) && Ok(o.Do(Op::IsolateBackground, ipc::Empty{})) && Ok(o.Do(Op::RestoreAffinity, ipc::Empty{})) &&
                            Rejected(o.Do(Op::IsolateBackground, ipc::Empty{}), Reject::LimitReached) && Rejected(o.Do(Op::RestoreAffinity, ipc::Empty{}), Reject::LimitReached) &&
-                           Ok(o.Do(Op::RescanGames, ipc::AppArgs{1})) && Rejected(o.Do(Op::RescanGames, ipc::AppArgs{1}), Reject::LimitReached) && o.scans == 1 &&
+                           Ok(o.Do(Op::RescanGames, ipc::Empty{})) && Rejected(o.Do(Op::RescanGames, ipc::Empty{}), Reject::LimitReached) && o.scans == 1 &&
                            Ok(o.Do(Op::FactoryResetConfig, ipc::Empty{})) && Rejected(o.Do(Op::FactoryResetConfig, ipc::Empty{}), Reject::LimitReached);
         RecordResult(purge && still && again && give && give_wait && give_again && shut && shut_wait && shut_again && other,
                      "Test 174.14: PurgeMemory/Isolate/Affinity/Rescan/FactoryReset wait 2 s, GiveBackAll and ShutdownDaemon 5 s, refused without running or auditing");

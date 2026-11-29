@@ -303,7 +303,7 @@ int RunGuiRemoteMode() {
             cache.NoteUiPoll(Snap::Games, NowMs());
             return cache.Games();
         };
-        cb.on_RescanSteamLibrary = [&] { return submit(R::BuildGameOrder(ipc::Op::RescanGames, 0)); };
+        cb.on_RescanSteamLibrary = [&] { return submit(R::BuildNoArgs(ipc::Op::RescanGames)); };
         cb.on_ApplyGameEnginePreset = [&](uint32_t id) { return submit(R::BuildGameOrder(ipc::Op::ApplyEnginePreset, id)); };
         cb.on_RestoreGameEngineConfig = [&](uint32_t id) { return submit(R::BuildGameOrder(ipc::Op::RestoreGame, id)); };
         cb.on_ExcludeGame = [&](uint32_t id) { return submit(R::BuildGameOrder(ipc::Op::ExcludeGame, id)); };

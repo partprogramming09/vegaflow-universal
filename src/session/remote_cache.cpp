@@ -190,8 +190,6 @@ OrderBuild BuildManualGame(const std::string& exe, bool remove) { return Make(ip
 
 OrderBuild BuildGameOrder(ipc::Op op, uint32_t app_id) {
     switch (op) {
-        case ipc::Op::RescanGames: // the wire shape carries an AppID and the server ignores it for this order
-            return Make(op, ipc::AppArgs{app_id == 0 ? 1u : app_id});
         case ipc::Op::ApplyEnginePreset:
         case ipc::Op::RestoreGame:
         case ipc::Op::ExcludeGame:
@@ -208,6 +206,7 @@ OrderBuild BuildNoArgs(ipc::Op op) {
         case ipc::Op::PurgeMemory:
         case ipc::Op::IsolateBackground:
         case ipc::Op::RestoreAffinity:
+        case ipc::Op::RescanGames:
         case ipc::Op::GiveBackAll:
         case ipc::Op::FactoryResetConfig: return Make(op, ipc::Empty{});
         default: return Fail("Esa orden lleva argumentos");
