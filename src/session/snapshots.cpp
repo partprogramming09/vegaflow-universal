@@ -29,6 +29,45 @@ uint32_t ToPpm(double v) {
     return ppm >= static_cast<double>(std::numeric_limits<uint32_t>::max()) ? std::numeric_limits<uint32_t>::max() : static_cast<uint32_t>(ppm);
 }
 
+// The smallest an element can be on the wire, MEASURED from the same writer the encoder uses (never typed by hand), so a
+// list of the smallest possible elements always passes the "count fits the remaining bytes" check of the reader.
+template <typename F>
+size_t MinBytes(F write_default) {
+    Writer w;
+    write_default(w);
+    return w.size();
+}
+
+void PutCpuSet(Writer& w, const StatusCpuSet& c) { w.U32(c.id); w.U32(c.core); w.U32(c.group); }
+void PutSettingFamilyHead(Writer& w, const SettingsFamilyModel& f) { w.U8(static_cast<uint8_t>(f.family)); Text(w, f.title); Text(w, f.scope); w.Count(0, 0); }
+// `id` is the catalog id (any text for the measurement: only its length prefix counts, so the minimum assumes an empty id).
+void PutSettingRow(Writer& w, const SettingRow& row, const std::string& id) {
+    w.Str(id);
+    w.Bool(row.on); Text(w, row.evidence_label); Text(w, row.tip); Text(w, row.preview); w.Bool(row.discouraged); w.Bool(row.needs_confirm);
+}
+void PutHistoryRow(Writer& w, const HistoryRow& r) {
+    w.U64(r.id); Text(w, r.when); Text(w, r.what); Text(w, r.before); Text(w, r.after); Text(w, r.state); w.Bool(r.can_undo); Text(w, r.manual_hint);
+}
+void PutConfigGroupHead(Writer& w, const ConfigGroup& g) { Text(w, g.title); Text(w, g.note); w.Count(0, 0); }
+void PutConfigRow(Writer& w, const ConfigRow& r) {
+    Text(w, r.id); w.U8(static_cast<uint8_t>(r.kind)); Text(w, r.name); Text(w, r.help); Text(w, r.value); Text(w, r.unit);
+    w.Bool(r.on); Text(w, r.chip); w.Bool(r.applies_live);
+}
+void PutCategory(Writer& w, const ProgramCategoryRow& c) { Text(w, c.id); Text(w, c.title); Text(w, c.apps); w.U8(static_cast<uint8_t>(c.action)); }
+void PutException(Writer& w, const ProgramExceptionRow& e) { Text(w, e.exe); w.U8(static_cast<uint8_t>(e.action)); }
+void PutGameHead(Writer& w, const GameRow& g) { // everything before the changes list items
+    w.U32(g.app_id); Text(w, g.name); Text(w, g.engine); w.U8(static_cast<uint8_t>(g.status)); Text(w, g.exe); Text(w, g.detail);
+    Text(w, g.file_hint); Text(w, g.backup_hint);
+}
+void PutGameTail(Writer& w, const GameRow& g) {
+    w.Bool(g.excluded); w.Bool(g.can_apply); w.Bool(g.can_restore); w.Bool(g.dxvk_installed); w.Bool(g.can_dxvk); Text(w, g.dxvk_hint);
+}
+void PutGame(Writer& w, const GameRow& g) { // a game with no changes
+    PutGameHead(w, g); w.Count(g.changes.size(), kMaxGameChanges);
+    for (const auto& c : g.changes) Text(w, c);
+    PutGameTail(w, g);
+}
+
 template <typename T>
 Decoded<T> Done(Reader& r, T&& model) {
     r.Finish();
@@ -46,7 +85,7 @@ Body EncodeStatus(const StatusSnapshot& s) {
     w.U8(snapshot::kSnapshotVersion);
     w.Bool(s.is_elevated); Text(w, s.cpu_summary); Text(w, s.gpu_summary); w.U32(s.physical_cores); w.U32(s.logical_processors);
     w.Count(s.cpu_sets.size(), kMaxCpuSets);
-    for (const auto& c : s.cpu_sets) { w.U32(c.id); w.U32(c.core); w.U32(c.group); }
+    for (const auto& c : s.cpu_sets) PutCpuSet(w, c);
     w.Count(s.game_cpu_sets.size(), kMaxCpuSets);
     for (uint32_t v : s.game_cpu_sets) w.U32(v);
     w.Count(s.background_cpu_sets.size(), kMaxCpuSets);
@@ -72,13 +111,15 @@ Body EncodeStatus(const StatusSnapshot& s) {
 }
 
 Decoded<StatusSnapshot> DecodeStatus(const std::vector<uint8_t>& b) {
+    static const size_t kCpuSetMin = MinBytes([](Writer& w) { PutCpuSet(w, {}); });
+    static const size_t kU32Min = MinBytes([](Writer& w) { w.U32(0); });
     Reader r(b);
     StatusSnapshot s;
     r.Version();
     s.is_elevated = r.Bool(); s.cpu_summary = r.Str(); s.gpu_summary = r.Str(); s.physical_cores = r.U32(); s.logical_processors = r.U32();
-    for (uint32_t i = 0, n = r.Count(kMaxCpuSets, 12); i < n && r.ok(); ++i) { StatusCpuSet c; c.id = r.U32(); c.core = r.U32(); c.group = r.U32(); s.cpu_sets.push_back(c); }
-    for (uint32_t i = 0, n = r.Count(kMaxCpuSets, 4); i < n && r.ok(); ++i) s.game_cpu_sets.push_back(r.U32());
-    for (uint32_t i = 0, n = r.Count(kMaxCpuSets, 4); i < n && r.ok(); ++i) s.background_cpu_sets.push_back(r.U32());
+    for (uint32_t i = 0, n = r.Count(kMaxCpuSets, kCpuSetMin); i < n && r.ok(); ++i) { StatusCpuSet c; c.id = r.U32(); c.core = r.U32(); c.group = r.U32(); s.cpu_sets.push_back(c); }
+    for (uint32_t i = 0, n = r.Count(kMaxCpuSets, kU32Min); i < n && r.ok(); ++i) s.game_cpu_sets.push_back(r.U32());
+    for (uint32_t i = 0, n = r.Count(kMaxCpuSets, kU32Min); i < n && r.ok(); ++i) s.background_cpu_sets.push_back(r.U32());
     s.total_ram_mb = r.U64(); s.free_ram_mb = r.U64(); s.standby_ram_mb = r.U64(); s.modified_ram_mb = r.U64();
     s.vram_local_used_mb = r.U64(); s.vram_local_budget_mb = r.U64();
     s.last_purge_before_free_mb = r.U64(); s.last_purge_after_free_mb = r.U64();
@@ -110,25 +151,26 @@ Body EncodeSettings(const SettingsScreenModel& m) {
         w.Count(f.rows.size(), kMaxSettingRows);
         for (const auto& row : f.rows) {
             if (!row.spec) return std::nullopt; // a row with no catalog entry cannot be named
-            w.Str(row.spec->id); // ids are short ASCII from the catalog
-            w.Bool(row.on); Text(w, row.evidence_label); Text(w, row.tip); Text(w, row.preview); w.Bool(row.discouraged); w.Bool(row.needs_confirm);
+            PutSettingRow(w, row, row.spec->id); // ids are short ASCII from the catalog
         }
     }
     return Finish(w);
 }
 
 Decoded<SettingsScreenModel> DecodeSettings(const std::vector<uint8_t>& b) {
+    static const size_t kFamilyMin = MinBytes([](Writer& w) { PutSettingFamilyHead(w, {}); });
+    static const size_t kRowMin = MinBytes([](Writer& w) { PutSettingRow(w, {}, std::string()); });
     Reader r(b);
     SettingsScreenModel m;
     r.Version();
     m.experimental_notice = r.Bool();
-    for (uint32_t i = 0, n = r.Count(kMaxSettingFamilies, 9); i < n && r.ok(); ++i) {
+    for (uint32_t i = 0, n = r.Count(kMaxSettingFamilies, kFamilyMin); i < n && r.ok(); ++i) {
         SettingsFamilyModel f;
         const uint8_t fam = r.U8();
         if (fam > static_cast<uint8_t>(SettingFamily::Windows)) r.Fail(ReadError::BadValue);
         f.family = static_cast<SettingFamily>(fam);
         f.title = r.Str(); f.scope = r.Str();
-        for (uint32_t k = 0, c = r.Count(kMaxSettingRows, 11); k < c && r.ok(); ++k) {
+        for (uint32_t k = 0, c = r.Count(kMaxSettingRows, kRowMin); k < c && r.ok(); ++k) {
             SettingRow row;
             row.spec = FindSetting(r.Str());
             if (!row.spec && r.ok()) r.Fail(ReadError::BadValue);
@@ -151,8 +193,7 @@ Body EncodeHistoryRows(const HistorySnapshot& h, size_t rows) {
         Text(w, h.model.empty_text);
         w.Count(rows, kMaxHistoryRows);
         for (size_t i = 0; i < rows; ++i) {
-            const auto& r = h.model.rows[i];
-            w.U64(r.id); Text(w, r.when); Text(w, r.what); Text(w, r.before); Text(w, r.after); Text(w, r.state); w.Bool(r.can_undo); Text(w, r.manual_hint);
+            PutHistoryRow(w, h.model.rows[i]);
         }
     }
     return Finish(w);
@@ -170,6 +211,7 @@ Body EncodeHistory(const HistorySnapshot& h) {
 }
 
 Decoded<HistorySnapshot> DecodeHistory(const std::vector<uint8_t>& b) {
+    static const size_t kRowMin = MinBytes([](Writer& w) { PutHistoryRow(w, {}); });
     Reader r(b);
     HistorySnapshot h;
     r.Version();
@@ -177,7 +219,7 @@ Decoded<HistorySnapshot> DecodeHistory(const std::vector<uint8_t>& b) {
     h.revision = r.U64();
     if (h.modified) {
         h.model.empty_text = r.Str();
-        for (uint32_t i = 0, n = r.Count(kMaxHistoryRows, 21); i < n && r.ok(); ++i) {
+        for (uint32_t i = 0, n = r.Count(kMaxHistoryRows, kRowMin); i < n && r.ok(); ++i) {
             HistoryRow row;
             row.id = r.U64(); row.when = r.Str(); row.what = r.Str(); row.before = r.Str(); row.after = r.Str(); row.state = r.Str();
             row.can_undo = r.Bool(); row.manual_hint = r.Str();
@@ -195,22 +237,21 @@ Body EncodeConfig(const ConfigScreenModel& m) {
     for (const auto& g : m.groups) {
         Text(w, g.title); Text(w, g.note);
         w.Count(g.rows.size(), kMaxConfigRows);
-        for (const auto& r : g.rows) {
-            Text(w, r.id); w.U8(static_cast<uint8_t>(r.kind)); Text(w, r.name); Text(w, r.help); Text(w, r.value); Text(w, r.unit);
-            w.Bool(r.on); Text(w, r.chip); w.Bool(r.applies_live);
-        }
+        for (const auto& r : g.rows) PutConfigRow(w, r);
     }
     return Finish(w);
 }
 
 Decoded<ConfigScreenModel> DecodeConfig(const std::vector<uint8_t>& b) {
+    static const size_t kGroupMin = MinBytes([](Writer& w) { PutConfigGroupHead(w, {}); });
+    static const size_t kRowMin = MinBytes([](Writer& w) { PutConfigRow(w, {}); });
     Reader r(b);
     ConfigScreenModel m;
     r.Version();
-    for (uint32_t i = 0, n = r.Count(kMaxConfigGroups, 8); i < n && r.ok(); ++i) {
+    for (uint32_t i = 0, n = r.Count(kMaxConfigGroups, kGroupMin); i < n && r.ok(); ++i) {
         ConfigGroup g;
         g.title = r.Str(); g.note = r.Str();
-        for (uint32_t k = 0, c = r.Count(kMaxConfigRows, 15); k < c && r.ok(); ++k) {
+        for (uint32_t k = 0, c = r.Count(kMaxConfigRows, kRowMin); k < c && r.ok(); ++k) {
             ConfigRow row;
             row.id = r.Str();
             const uint8_t kind = r.U8();
@@ -238,9 +279,9 @@ Body EncodePrograms(const ProgramsScreenModel& m) {
     Writer w;
     w.U8(snapshot::kSnapshotVersion);
     w.Count(m.categories.size(), kMaxProgramCategories);
-    for (const auto& c : m.categories) { Text(w, c.id); Text(w, c.title); Text(w, c.apps); w.U8(static_cast<uint8_t>(c.action)); }
+    for (const auto& c : m.categories) PutCategory(w, c);
     w.Count(m.exceptions.size(), kMaxProgramExceptions);
-    for (const auto& e : m.exceptions) { Text(w, e.exe); w.U8(static_cast<uint8_t>(e.action)); }
+    for (const auto& e : m.exceptions) PutException(w, e);
     w.Count(m.games.size(), kMaxProgramGames);
     for (const auto& g : m.games) Text(w, g);
     Text(w, m.no_exceptions_text); Text(w, m.no_games_text);
@@ -248,20 +289,23 @@ Body EncodePrograms(const ProgramsScreenModel& m) {
 }
 
 Decoded<ProgramsScreenModel> DecodePrograms(const std::vector<uint8_t>& b) {
+    static const size_t kCategoryMin = MinBytes([](Writer& w) { PutCategory(w, {}); });
+    static const size_t kExceptionMin = MinBytes([](Writer& w) { PutException(w, {}); });
+    static const size_t kStringMin = MinBytes([](Writer& w) { Text(w, std::string()); });
     Reader r(b);
     ProgramsScreenModel m;
     r.Version();
-    for (uint32_t i = 0, n = r.Count(kMaxProgramCategories, 7); i < n && r.ok(); ++i) {
+    for (uint32_t i = 0, n = r.Count(kMaxProgramCategories, kCategoryMin); i < n && r.ok(); ++i) {
         ProgramCategoryRow c;
         c.id = r.Str(); c.title = r.Str(); c.apps = r.Str(); c.action = ReadAction(r);
         m.categories.push_back(std::move(c));
     }
-    for (uint32_t i = 0, n = r.Count(kMaxProgramExceptions, 3); i < n && r.ok(); ++i) {
+    for (uint32_t i = 0, n = r.Count(kMaxProgramExceptions, kExceptionMin); i < n && r.ok(); ++i) {
         ProgramExceptionRow e;
         e.exe = r.Str(); e.action = ReadAction(r);
         m.exceptions.push_back(std::move(e));
     }
-    for (uint32_t i = 0, n = r.Count(kMaxProgramGames, 2); i < n && r.ok(); ++i) m.games.push_back(r.Str());
+    for (uint32_t i = 0, n = r.Count(kMaxProgramGames, kStringMin); i < n && r.ok(); ++i) m.games.push_back(r.Str());
     m.no_exceptions_text = r.Str(); m.no_games_text = r.Str();
     return Done(r, std::move(m));
 }
@@ -272,28 +316,26 @@ Body EncodeGames(const GamesScreenModel& m) {
     w.U8(snapshot::kSnapshotVersion);
     w.Count(m.rows.size(), kMaxGameRows);
     for (const auto& g : m.rows) {
-        w.U32(g.app_id); Text(w, g.name); Text(w, g.engine); w.U8(static_cast<uint8_t>(g.status)); Text(w, g.exe); Text(w, g.detail);
-        Text(w, g.file_hint); Text(w, g.backup_hint);
-        w.Count(g.changes.size(), kMaxGameChanges);
-        for (const auto& c : g.changes) Text(w, c);
-        w.Bool(g.excluded); w.Bool(g.can_apply); w.Bool(g.can_restore); w.Bool(g.dxvk_installed); w.Bool(g.can_dxvk); Text(w, g.dxvk_hint);
+        PutGame(w, g);
     }
     Text(w, m.empty_text);
     return Finish(w);
 }
 
 Decoded<GamesScreenModel> DecodeGames(const std::vector<uint8_t>& b) {
+    static const size_t kRowMin = MinBytes([](Writer& w) { PutGame(w, {}); });
+    static const size_t kStringMin = MinBytes([](Writer& w) { Text(w, std::string()); });
     Reader r(b);
     GamesScreenModel m;
     r.Version();
-    for (uint32_t i = 0, n = r.Count(kMaxGameRows, 30); i < n && r.ok(); ++i) {
+    for (uint32_t i = 0, n = r.Count(kMaxGameRows, kRowMin); i < n && r.ok(); ++i) {
         GameRow g;
         g.app_id = r.U32(); g.name = r.Str(); g.engine = r.Str();
         const uint8_t st = r.U8();
         if (st > static_cast<uint8_t>(GameStatus::Excluded)) r.Fail(ReadError::BadValue);
         g.status = static_cast<GameStatus>(st);
         g.exe = r.Str(); g.detail = r.Str(); g.file_hint = r.Str(); g.backup_hint = r.Str();
-        for (uint32_t k = 0, c = r.Count(kMaxGameChanges, 2); k < c && r.ok(); ++k) g.changes.push_back(r.Str());
+        for (uint32_t k = 0, c = r.Count(kMaxGameChanges, kStringMin); k < c && r.ok(); ++k) g.changes.push_back(r.Str());
         g.excluded = r.Bool(); g.can_apply = r.Bool(); g.can_restore = r.Bool(); g.dxvk_installed = r.Bool(); g.can_dxvk = r.Bool(); g.dxvk_hint = r.Str();
         m.rows.push_back(std::move(g));
     }

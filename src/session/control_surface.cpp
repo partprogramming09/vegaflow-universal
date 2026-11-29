@@ -214,6 +214,8 @@ ipc::Response ControlSurface::Handle(const ipc::Request& request) {
 
 // The six reads: the model from its source, as bytes. No source = Refused; a body over 64 KiB = LimitReached.
 Reject ControlSurface::Read(const ipc::Request& request, std::vector<uint8_t>& body) {
+    // Only GetHistory has arguments; the other five must carry none (the decoder checks it, this layer does not trust it).
+    if (request.op != Op::GetHistory && !std::holds_alternative<ipc::Empty>(request.payload)) return Reject::Refused;
     Body encoded;
     switch (request.op) {
         case Op::GetStatus:
@@ -222,7 +224,14 @@ Reject ControlSurface::Read(const ipc::Request& request, std::vector<uint8_t>& b
             break;
         case Op::GetSettings:
             if (!sources_.settings) return Reject::Refused;
-            encoded = EncodeSettings(sources_.settings());
+            {
+                const SettingsScreenModel model = sources_.settings();
+                // A row with no catalog entry is a configuration error of the source, not a size problem.
+                for (const auto& f : model.families)
+                    for (const auto& row : f.rows)
+                        if (!row.spec) return Reject::Refused;
+                encoded = EncodeSettings(model);
+            }
             break;
         case Op::GetHistory: {
             const auto* a = std::get_if<ipc::HistoryArgs>(&request.payload);

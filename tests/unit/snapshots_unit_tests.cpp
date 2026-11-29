@@ -514,6 +514,87 @@ void Test176() {
         for (int i = 0; i < 40; ++i) ok_n += r2.Do(ipc::Op::GetStatus).ok ? 1 : 0;
         if (ok_n != 40 || r2.Do(ipc::Op::GetStatus).reason != ipc::Reject::LimitReached) failures += "reads bucket; ";
     }
+    // 9. Regression (review): every list accepts N elements with ALL fields empty/zero, N = 0, 1, 2, 5 and its maximum. The
+    //    per-element minimum comes from the encoder, so a list of the smallest possible rows must round-trip.
+    {
+        auto light = [&](const char* label, auto model, auto enc, auto dec) {
+            const auto b = enc(model);
+            if (!b) { failures += std::string(label) + ": encode refused; "; return; }
+            const auto d = dec(*b);
+            if (d.reason != sn::ReadError::None) { failures += std::string(label) + ": decode reason " + std::to_string(static_cast<int>(d.reason)) + "; "; return; }
+            const std::string diff = Diff(model, d.model);
+            if (!diff.empty()) failures += std::string(label) + ": differs in " + diff + "; ";
+        };
+        const auto& cat = vegaflow::SettingsCatalog();
+        auto tag = [](const char* what, size_t n) { return std::string(what) + "/" + std::to_string(n); };
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxCpuSets}) {
+            StatusSnapshot a; a.cpu_sets.assign(n, {}); light(tag("status.cpu_sets", n).c_str(), a, gs::EncodeStatus, gs::DecodeStatus);
+            StatusSnapshot b; b.game_cpu_sets.assign(n, 0); light(tag("status.game_cpu_sets", n).c_str(), b, gs::EncodeStatus, gs::DecodeStatus);
+            StatusSnapshot c; c.background_cpu_sets.assign(n, 0); light(tag("status.background_cpu_sets", n).c_str(), c, gs::EncodeStatus, gs::DecodeStatus);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxSettingFamilies}) {
+            vegaflow::SettingsScreenModel m; m.families.assign(n, {});
+            light(tag("settings.families", n).c_str(), m, gs::EncodeSettings, gs::DecodeSettings);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxSettingRows}) {
+            vegaflow::SettingsScreenModel m; m.families.assign(1, {});
+            vegaflow::SettingRow row; row.spec = &cat[0];
+            m.families[0].rows.assign(n, row);
+            light(tag("settings.rows", n).c_str(), m, gs::EncodeSettings, gs::DecodeSettings);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxHistoryRows}) {
+            gs::HistorySnapshot h; h.model.rows.assign(n, {});
+            light(tag("history.rows", n).c_str(), h, gs::EncodeHistory, gs::DecodeHistory);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxConfigGroups}) {
+            gs::ConfigScreenModel m; m.groups.assign(n, {});
+            light(tag("config.groups", n).c_str(), m, gs::EncodeConfig, gs::DecodeConfig);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxConfigRows}) {
+            gs::ConfigScreenModel m; m.groups.assign(1, {}); m.groups[0].rows.assign(n, {});
+            light(tag("config.rows", n).c_str(), m, gs::EncodeConfig, gs::DecodeConfig);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxProgramCategories}) {
+            gs::ProgramsScreenModel m; m.categories.assign(n, {});
+            light(tag("programs.categories", n).c_str(), m, gs::EncodePrograms, gs::DecodePrograms);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxProgramExceptions}) {
+            gs::ProgramsScreenModel m; m.exceptions.assign(n, {});
+            light(tag("programs.exceptions", n).c_str(), m, gs::EncodePrograms, gs::DecodePrograms);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxProgramGames}) {
+            gs::ProgramsScreenModel m; m.games.assign(n, std::string());
+            light(tag("programs.games", n).c_str(), m, gs::EncodePrograms, gs::DecodePrograms);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxGameRows}) {
+            gs::GamesScreenModel m; m.rows.assign(n, {});
+            light(tag("games.rows", n).c_str(), m, gs::EncodeGames, gs::DecodeGames);
+        }
+        for (size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5}, gs::kMaxGameChanges}) {
+            gs::GamesScreenModel m; m.rows.assign(1, {}); m.rows[0].changes.assign(n, std::string());
+            light(tag("games.changes", n).c_str(), m, gs::EncodeGames, gs::DecodeGames);
+        }
+    }
+    // 10. Review: a settings row with no catalog entry is a configuration error (Refused), not a size problem; reads with a
+    //     payload other than Empty (built by hand, the decoder would not let it through) are Refused.
+    {
+        gs::ReadSources src;
+        src.settings = [] { auto m = FullSettings(1, 1); m.families[0].rows[0].spec = nullptr; return m; };
+        src.status = [] { return FullStatus(); };
+        src.config = [] { return FullConfig(1, 1); };
+        src.programs = [] { return FullPrograms(1); };
+        src.games = [] { return FullGames(1, 0); };
+        src.history = [](uint64_t) { return FullHistory(1); };
+        Rig r(src);
+        const auto bad = r.Do(ipc::Op::GetSettings);
+        if (bad.ok || bad.reason != ipc::Reject::Refused || !bad.body.empty()) failures += "null setting spec is Refused; ";
+        for (ipc::Op op : {ipc::Op::GetStatus, ipc::Op::GetSettings, ipc::Op::GetConfig, ipc::Op::GetPrograms, ipc::Op::GetGames}) {
+            const auto rsp = r.Do(op, ipc::JournalArgs{3});
+            if (rsp.ok || rsp.reason != ipc::Reject::Refused || !rsp.body.empty()) failures += "read with args is Refused (op " + std::to_string(static_cast<int>(op)) + "); ";
+        }
+        const auto h = r.Do(ipc::Op::GetHistory, ipc::Empty{});
+        if (h.ok || h.reason != ipc::Reject::Refused) failures += "history without args is Refused; ";
+    }
     RecordResult(failures.empty(), "Test 176: the six reads encode and decode a full snapshot field by field, refuse bad bytes and respect 64 KiB", failures);
 }
 
