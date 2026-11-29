@@ -6,13 +6,17 @@
 //                         = one launch attempt (BeginActivate returns true once); no retry loop. After a successful launch the
 //                         transport's own status reads are the probe: the lifecycle waits kLaunchWaitMs for the link and then gives up.
 //   Closing               DecideClose + CloseOrders: with no daemon the window just closes; with one it asks (or follows the remembered
-//                         choice); "give everything back" = GiveBackAll then ShutdownDaemon(revert_all=true). DrainAction bounds how
+//                         choice); "give everything back" = ShutdownDaemon(revert_all=true) ALONE (it reverts by itself; a
+//                         GiveBackAll before it could take >1 s and the shutdown would never leave). DrainAction bounds how
 //                         long the close waits for those orders to leave (the UI thread never waits for the pipe longer than 1 s).
 //   Start-up notices      StartupNoticeTracker: what GetStatus says is pending (journal, restore point, config warning), each shown
 //                         once per session with the order its buttons send.
 
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -20,10 +24,47 @@
 #include "model/ipc_protocol.hpp"
 #include "model/status_snapshot.hpp"
 #include "ports/daemon_launcher.hpp"
+#include "ports/file_system.hpp"
 #include "session/gui_prefs.hpp"
 #include "session/remote_cache.hpp"
 
 namespace vegaflow::session::remote {
+
+// ---- The transport thread's idle wait ---------------------------------------------------------------------------------
+// Wake() sets a flag that the wait's predicate reads (a bare notify would be ignored: the predicate was still false), so a wake that
+// comes before the wait is not lost either. One waiter.
+class IdleWait {
+public:
+    void Wake() {
+        { std::lock_guard<std::mutex> l(m_); woken_ = true; }
+        cv_.notify_all();
+    }
+    void Stop() {
+        { std::lock_guard<std::mutex> l(m_); stopped_ = true; }
+        cv_.notify_all();
+    }
+    bool Stopped() const { std::lock_guard<std::mutex> l(m_); return stopped_; }
+    // Returns when woken or stopped, or after `tick`; consumes the wake.
+    void Wait(std::chrono::milliseconds tick) {
+        std::unique_lock<std::mutex> l(m_);
+        cv_.wait_for(l, tick, [&] { return woken_ || stopped_; });
+        woken_ = false;
+    }
+
+private:
+    mutable std::mutex m_;
+    std::condition_variable cv_;
+    bool woken_ = false;
+    bool stopped_ = false;
+};
+
+// ---- The window's own "experimental" choice: %LOCALAPPDATA%\VegaFlow\experimental.on ----------------------------------------
+inline constexpr const char* kExperimentalMarkContent = "on\n";
+// ON only when the file reads (through the sandboxed read) with exactly that content; missing, empty, "off", garbage, a directory,
+// a file that cannot be read = OFF.
+bool LoadExperimentalMark(FileSystem& fs, const std::wstring& path);
+// <local_app_data>\VegaFlow\<name>, trimming trailing backslashes/slashes of the base; empty when the base is empty or only separators.
+std::wstring JoinLocalPref(const std::wstring& local_app_data, const std::wstring& name);
 
 // ---- Starting the daemon ----------------------------------------------------------------------------------------------
 inline constexpr uint64_t kLaunchWaitMs = 15000; // after a launch, how long the pipe may stay silent before "no respondió"

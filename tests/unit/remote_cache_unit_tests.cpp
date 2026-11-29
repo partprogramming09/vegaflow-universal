@@ -404,6 +404,130 @@ void Test185() {
                         kShutdownJoinMs <= 1000;
         RecordResult(ok, "Test 185e: closing the window waits at most 1 s for the transport thread, then lets it go");
     }
+    // 5. Review 2 #1: a read the daemon refuses (ok=false) or does not answer is NOT retried in a tight loop: it waits, then tries again.
+    {
+        RemoteCache c;
+        Connect(c, 0);
+        uint64_t t = 10;
+        c.NoteUiPoll(Snap::Settings, t);
+        const bool first = IsRead(c.NextRead(t), ipc::Op::GetSettings);
+        c.OnReadFailed(Snap::Settings, ReadFailure::Refused, t);
+        bool silent = true;
+        for (uint64_t k = 1; k < kRefusedWaitMs; k += 7) { // the screen keeps polling meanwhile: still no read of Settings
+            c.NoteUiPoll(Snap::Settings, t + k);
+            const auto r = c.NextRead(t + k);
+            silent = silent && !(r && r->op == ipc::Op::GetSettings);
+        }
+        c.NoteUiPoll(Snap::Settings, t + kRefusedWaitMs);
+        const bool again = IsRead(c.NextRead(t + kRefusedWaitMs), ipc::Op::GetSettings);
+        // No answer at all: the pause grows (250, 500, ...) and never passes the cap.
+        RemoteCache d;
+        Connect(d, 0);
+        uint64_t now = 10;
+        uint64_t prev_wait = 0;
+        bool grows = true, capped = true;
+        d.NoteUiPoll(Snap::Settings, now);
+        grows = IsRead(d.NextRead(now), ipc::Op::GetSettings); // the first read; each loop below ends with the next read already taken
+        for (int i = 0; i < 8 && grows; ++i) {
+            d.OnReadFailed(Snap::Settings, ReadFailure::NoAnswer, now);
+            uint64_t wait = 0;
+            for (; wait <= kReadRetryMaxMs + 1; ++wait) {
+                d.NoteUiPoll(Snap::Settings, now + wait);
+                if (IsRead(d.NextRead(now + wait), ipc::Op::GetSettings)) break;
+            }
+            grows = grows && wait >= prev_wait && wait > 0;
+            capped = capped && wait <= kReadRetryMaxMs;
+            prev_wait = wait;
+            now += wait; // the search above took the read at now + wait
+        }
+        RecordResult(first && silent && again && grows && capped && prev_wait == kReadRetryMaxMs,
+                     "Test 185f: a refused read waits kRefusedWaitMs; no answer backs off exponentially up to the cap; never a tight loop");
+    }
+    // 6. Review 2 #5: a corrupt body is retried a bounded number of times (with a pause), then left until the screen is opened again.
+    {
+        RemoteCache c;
+        Connect(c, 0);
+        uint64_t now = 10;
+        int reads = 0;
+        for (int i = 0; i < 50; ++i) {
+            c.NoteUiPoll(Snap::Settings, now);
+            if (IsRead(c.NextRead(now), ipc::Op::GetSettings)) {
+                ++reads;
+                c.StoreRead(Snap::Settings, {0x63, 0x00}, now);
+            }
+            now += 400;
+        }
+        const bool bounded = reads >= 2 && reads <= 1 + static_cast<int>(kBadBodyRetries);
+        // The screen is closed for a while and opened again: it reads again, and a good body clears the counter.
+        now += kActiveWindowMs + 1;
+        c.NoteUiPoll(Snap::Settings, now);
+        const bool reopen = IsRead(c.NextRead(now), ipc::Op::GetSettings);
+        SettingsScreenInputs in;
+        const auto body = session::EncodeSettings(BuildSettingsScreen(in));
+        const bool stored = body && c.StoreRead(Snap::Settings, *body, now);
+        c.NoteUiPoll(Snap::Settings, now + 1);
+        RecordResult(bounded && reopen && stored && !c.NextRead(now + 2).has_value(),
+                     "Test 185g: StoreRead==false re-asks (paused) at most kBadBodyRetries times, then waits for the screen to be reopened");
+    }
+    // 7. Review 2 #7: queuing a write that changes the state outdates the status AT ONCE: a toggle computed from it is refused.
+    {
+        RemoteCache c;
+        Connect(c, 0);
+        const bool queued = c.Submit(BuildNoArgs(ipc::Op::GiveBackAll), 100).accepted;
+        const auto t = c.SubmitToggle(ipc::SettingId::MpoDisabled, 101);
+        RemoteCache d;
+        Connect(d, 0);
+        d.Submit(BuildUndoOne(7), 100);
+        const auto t2 = d.SubmitToggle(ipc::SettingId::PowerProfile, 101);
+        RemoteCache e; // SetSetting changes only its own setting (guarded by the in-flight bit): another toggle stays valid
+        Connect(e, 0);
+        e.Submit(BuildSetSetting("mpo_disabled", false), 100);
+        const auto t3 = e.SubmitToggle(ipc::SettingId::MmcssGaming, 101);
+        const auto t3_same = e.SubmitToggle(ipc::SettingId::MpoDisabled, 102);
+        RemoteCache f; // a write that leaves the status alone (a game order) keeps the toggle usable
+        Connect(f, 0);
+        f.Submit(BuildGameOrder(ipc::Op::ExcludeGame, 5), 100);
+        const bool keeps = f.SubmitToggle(ipc::SettingId::MmcssGaming, 101).accepted;
+        RecordResult(queued && !t.accepted && t.text == kNoRecentData && !t2.accepted && t3.accepted && !t3_same.accepted && t3_same.text == kAlreadyInFlight && keeps,
+                     "Test 185h: GiveBackAll/UndoOne queued = status no longer fresh (toggle refused); SetSetting guards only its own id; a game order does not outdate it");
+    }
+    // 8. Review 2 #6: a failed order and the link loss are ONE step: no moment with the link up and the order already forgotten.
+    {
+        RemoteCache c;
+        Connect(c, 0);
+        c.Submit(BuildSetSetting("mpo_disabled", true), 10);
+        c.Submit(BuildNoArgs(ipc::Op::PurgeMemory), 10);
+        const auto taken = c.NextOrder();
+        c.OnOrderLost(*taken, LinkFailure::Timeout, 20);
+        const auto late = c.Submit(BuildNoArgs(ipc::Op::PurgeMemory), 21);
+        RecordResult(taken && !c.LinkUp() && c.QueuedOrders() == 0 && !late.accepted && late.text == kNoConnection &&
+                         c.StatusLine(22).find("no se sabe si la orden se aplicó") != std::string::npos &&
+                         c.Banner().find("1 orden no se envió") != std::string::npos,
+                     "Test 185i: OnOrderLost = failed order + link down under one lock (uncertain text, queue dropped and counted, new orders refused)");
+    }
+    // 9. Review 2 #4: one take of the status (value or nothing), no HasStatus()+Status() pair that can disagree.
+    {
+        RemoteCache c;
+        const bool none = !c.StatusIfKnown().has_value();
+        Connect(c, 0);
+        const auto s = c.StatusIfKnown();
+        RecordResult(none && s && s->mpo_disabled && s->last_action_status == "daemon dice", "Test 185j: StatusIfKnown() is nothing before the first status and the snapshot after, in one lock");
+    }
+    // 10. Review 2 #9: numbers are trimmed like the local screen and milliseconds keep their leading zeros.
+    {
+        const auto a = BuildConfigNumber("min_free_ram", " 1500 ");
+        const auto b = BuildConfigNumber("min_free_ram", "\t2048\t");
+        const auto p = BuildConfigNumber("poll_interval", " 1,5 ");
+        const auto inner = BuildConfigNumber("min_free_ram", "15 00");
+        const auto blank = BuildConfigNumber("min_free_ram", "   ");
+        const auto* na = a.request ? std::get_if<ipc::ConfigNumberArgs>(&a.request->payload) : nullptr;
+        const auto* np = p.request ? std::get_if<ipc::ConfigNumberArgs>(&p.request->payload) : nullptr;
+        RecordResult(na && na->value == 1500 && b.request && np && np->value == 1500 && !inner.request && !blank.request,
+                     "Test 185k: ParseScaled trims spaces and tabs around the number (as the local screen), not inside it, and refuses blank");
+        RecordResult(FormatSeconds(1050) == "1,05" && FormatSeconds(1500) == "1,5" && FormatSeconds(1000) == "1" && FormatSeconds(50) == "0,05" &&
+                         FormatSeconds(1001) == "1,001",
+                     "Test 185l: seconds are shown with their zeros (1,05 s, not 1,50 s), trailing zeros dropped like the local screen");
+    }
 }
 
 } // namespace vftest

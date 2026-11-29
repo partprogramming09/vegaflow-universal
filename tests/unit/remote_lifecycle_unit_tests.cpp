@@ -2,11 +2,14 @@
 // fake clock and a fake launcher, the close decision and its orders, the bounded drain, and the once-per-session start-up notices.
 // Called by tests/test_main.cpp; see tests/test_support.hpp.
 
+#include <chrono>
 #include <string>
+#include <thread>
 #include <variant>
 #include <vector>
 
 #include "session/remote_lifecycle.hpp"
+#include "fake_file_system.hpp"
 #include "../test_support.hpp"
 
 namespace vftest {
@@ -154,9 +157,9 @@ void Test187() {
     {
         const auto none = CloseOrders(CloseMode::Keep);
         const auto all = CloseOrders(CloseMode::GiveBackAndShutdown);
-        const bool ok = none.empty() && all.size() == 2 && OrderIs(all[0].request, ipc::Op::GiveBackAll, ipc::Empty{}) &&
-                        OrderIs(all[1].request, ipc::Op::ShutdownDaemon, ipc::FlagArgs{true});
-        RecordResult(ok, "F6.4c close: 'give back' is GiveBackAll then ShutdownDaemon(revert_all=true)");
+        // ShutdownDaemon(revert_all=true) already reverts: a GiveBackAll before it could take >1 s and the shutdown would never leave.
+        const bool ok = none.empty() && all.size() == 1 && OrderIs(all[0].request, ipc::Op::ShutdownDaemon, ipc::FlagArgs{true});
+        RecordResult(ok, "F6.4c close: 'give back' is ONLY ShutdownDaemon(revert_all=true), no GiveBackAll before it");
         RecordResult(BuildShutdown(false).request && OrderIs(BuildShutdown(false).request, ipc::Op::ShutdownDaemon, ipc::FlagArgs{false}),
                      "F6.4c close: BuildShutdown(false) carries revert_all=false");
     }
@@ -238,6 +241,53 @@ void Test187() {
         auto extra = t2.Next(with_journal);
         RecordResult(a && a->kind == NoticeKind::SafeMode && j && j->kind == NoticeKind::PendingJournal && !extra,
                      "F6.4c notices: safe mode is one notice, folded into the journal one when both apply");
+    }
+    // 5. F6.4b review 2 #2: Wake() wakes the idle wait at once (a flag in the predicate, not only a notify); a wake that came before the
+    //    wait is not lost; Stop ends every wait.
+    {
+        IdleWait gate;
+        const auto t0 = std::chrono::steady_clock::now();
+        std::thread waker([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            gate.Wake();
+        });
+        gate.Wait(std::chrono::milliseconds(3000));
+        const auto woke_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        waker.join();
+        gate.Wake(); // before the wait: must not be lost
+        const auto t1 = std::chrono::steady_clock::now();
+        gate.Wait(std::chrono::milliseconds(3000));
+        const auto early_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
+        const auto t2 = std::chrono::steady_clock::now();
+        gate.Wait(std::chrono::milliseconds(60)); // nothing woke it: the whole tick passes
+        const auto idle_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t2).count();
+        gate.Stop();
+        const auto t3 = std::chrono::steady_clock::now();
+        gate.Wait(std::chrono::milliseconds(3000));
+        const auto stop_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t3).count();
+        RecordResult(woke_ms < 1000 && early_ms < 500 && idle_ms >= 50 && gate.Stopped() && stop_ms < 500,
+                     "Test 187: Wake() ends the idle wait now (also when it came first); an idle tick still waits; Stop ends every wait");
+    }
+    // 6. F6.4b review 2 #3: experimental.on is read strictly (exact content), anything else is OFF; the path never gets a doubled backslash.
+    {
+        FakeFileSystem fs;
+        const std::wstring p = L"C:\\Users\\a\\AppData\\Local\\VegaFlow\\experimental.on";
+        const bool missing = !LoadExperimentalMark(fs, p);
+        fs.files[p] = "on\n";
+        const bool exact = LoadExperimentalMark(fs, p);
+        bool others_off = true;
+        for (const char* junk : {"", "off\n", "on", "on\nmore", "ON\n", "\xff\xfe", "on\r\n"}) {
+            fs.files[p] = junk;
+            others_off = others_off && !LoadExperimentalMark(fs, p);
+        }
+        fs.files[p] = "on\n";
+        fs.unreadable.insert(p); // a directory, a locked file: exists but cannot be read
+        const bool unreadable_off = !LoadExperimentalMark(fs, p);
+        const bool empty_path = !LoadExperimentalMark(fs, L"");
+        const bool paths = JoinLocalPref(L"C:\\L", L"x") == L"C:\\L\\VegaFlow\\x" && JoinLocalPref(L"C:\\L\\", L"x") == L"C:\\L\\VegaFlow\\x" &&
+                           JoinLocalPref(L"C:\\L\\\\", L"x") == L"C:\\L\\VegaFlow\\x" && JoinLocalPref(L"", L"x").empty() && JoinLocalPref(L"\\", L"x").empty();
+        RecordResult(missing && exact && others_off && unreadable_off && empty_path && paths,
+                     "Test 187: experimental.on is ON only with the exact content 'on\\n' (garbage, empty, directory, unreadable = off); LOCALAPPDATA trailing backslashes are trimmed");
     }
 }
 

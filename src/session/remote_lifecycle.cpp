@@ -90,7 +90,19 @@ OrderBuild BuildShutdown(bool revert_all) { return MakeOrder(ipc::Op::ShutdownDa
 
 std::vector<OrderBuild> CloseOrders(CloseMode mode) {
     if (mode == CloseMode::Keep) return {};
-    return {MakeOrder(ipc::Op::GiveBackAll, ipc::Empty{}), BuildShutdown(true)};
+    return {BuildShutdown(true)}; // revert_all reverts inside the daemon; no GiveBackAll before it
+}
+
+bool LoadExperimentalMark(FileSystem& fs, const std::wstring& path) {
+    if (path.empty()) return false;
+    std::string text;
+    return fs.Read(path, text) && text == kExperimentalMarkContent;
+}
+
+std::wstring JoinLocalPref(const std::wstring& local_app_data, const std::wstring& name) {
+    const size_t end = local_app_data.find_last_not_of(L"\\/");
+    if (end == std::wstring::npos) return {};
+    return local_app_data.substr(0, end + 1) + L"\\VegaFlow\\" + name;
 }
 
 // ---- Start-up notices -------------------------------------------------------------------------------------------------

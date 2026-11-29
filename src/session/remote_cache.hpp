@@ -103,12 +103,25 @@ inline constexpr uint64_t kStatusHiddenMs = 30000;
 inline constexpr uint64_t kHistoryPeriodMs = 5000;
 inline constexpr uint64_t kStatusFreshMs = 5000;    // a toggle is computed only from a status newer than this
 inline constexpr uint64_t kNoticeMs = 30000;         // how long the answer to an order keeps the status bar
+// A read that failed is not asked again at once (a daemon that refuses would be hammered in a tight loop).
+inline constexpr uint64_t kReadRetryBaseMs = 250;    // first pause after "no answer"; doubles each time
+inline constexpr uint64_t kReadRetryMaxMs = 5000;    // the longest pause
+inline constexpr uint64_t kRefusedWaitMs = 5000;     // the daemon said no (Refused, LimitReached...): wait this long
+inline constexpr unsigned kBadBodyRetries = 3;       // a body that does not decode is asked again at most this many times
+
+// Why a read did not give a snapshot (BadBody is decided inside StoreRead).
+enum class ReadFailure { NoAnswer, Refused };
+
+// Seconds with up to 3 decimals for a millisecond value ("1,05", "1,5", "1"), as the local Configuración screen shows them.
+std::string FormatSeconds(uint32_t ms);
 
 class RemoteCache {
 public:
     // --- window thread
     StatusSnapshot Status() const;
     bool HasStatus() const;
+    // The status in ONE lock: nothing before the first one arrived. Prefer it to HasStatus() + Status() (two takes can disagree).
+    std::optional<StatusSnapshot> StatusIfKnown() const;
     SettingsScreenModel Settings() const;
     HistoryScreenModel History() const;
     ConfigScreenModel Config() const;
@@ -143,11 +156,16 @@ public:
     std::optional<ipc::Request> NextRead(uint64_t now_ms);          // the one read that is due, if any
     // A read answered ok: `body` is the snapshot. False when it could not be decoded (the previous snapshot stays).
     bool StoreRead(Snap snap, const std::vector<uint8_t>& body, uint64_t now_ms);
-    void OnReadFailed(Snap snap);                                   // no answer or refused: it stays due
+    // No answer or refused: it stays due, but only after a pause (NoAnswer backs off 250 ms, 500 ms ... up to the cap; Refused waits
+    // kRefusedWaitMs). A Status read just goes on its own period.
+    void OnReadFailed(Snap snap, ReadFailure why, uint64_t now_ms);
     // The answer to an order: a response (ok or rejected) ...
     void OnOrderAnswered(const ipc::Request& request, const ipc::Response& response, uint64_t now_ms);
     // ... or none (the link failed first). Timeout and BadReply mean "may have been applied"; the others "was not sent".
     void OnOrderFailed(const ipc::Request& request, LinkFailure failure, uint64_t now_ms);
+    // An order that got no answer AND the link that failed with it, as one step under one lock (a window thread must never see the
+    // link up with the order already forgotten).
+    void OnOrderLost(const ipc::Request& request, LinkFailure failure, uint64_t now_ms);
     void OnLinkUp(uint64_t now_ms);
     // The link is down: the banner shows, queued orders are dropped with a sentence each (the last one stays in the bar).
     void OnLinkDown(LinkFailure failure, uint64_t now_ms);
@@ -160,12 +178,18 @@ private:
         bool fetched = false;
         uint64_t last_fetch_ms = 0;
         bool dirty = true;
+        uint64_t retry_at_ms = 0;  // not asked again before this (a failed read's pause)
+        unsigned failures = 0;     // consecutive failed reads: the exponent of the pause
+        unsigned bad_bodies = 0;   // consecutive bodies that did not decode
     };
 
     SubmitResult SubmitLocked(const OrderBuild& order, uint64_t now_ms);
     void ReleaseLocked(const ipc::Request& request);
     void SetNoticeLocked(const std::string& text, uint64_t now_ms);
     void MarkDirtyLocked(uint8_t mask);
+    void ReadFailedLocked(Snap snap, ReadFailure why, uint64_t now_ms);
+    void OrderFailedLocked(const ipc::Request& request, LinkFailure failure, uint64_t now_ms);
+    void LinkDownLocked(LinkFailure failure);
     bool DueLocked(Snap snap, uint64_t now_ms) const;
     std::string BannerLocked() const;
 
