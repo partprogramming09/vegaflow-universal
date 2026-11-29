@@ -3,7 +3,7 @@
 // validating decoder. No Windows, no pipe: the server (F6.3) and the client (F6.4) only move these bytes.
 //
 // Wire format, little-endian, every frame = 16-byte header + payload:
-//   magic u32 | version u16 (=1) | op u16 | request_id u32 | payload_len u32 (<= kMaxPayloadBytes)
+//   magic u32 | version u16 (=1) | op u16 | request_id u32 | payload_len u32 (requests <= kMaxPayloadBytes, responses <= kMaxResponsePayloadBytes)
 // Request payloads are fixed by the order (see Op). A response keeps the header (its own magic, the request's op and
 // id) and its payload is: status u8 (0 ok, 1 rejected) then, if rejected, the reason u8; if ok, an opaque body that
 // only the six reads may carry (the content of the snapshots belongs to F6.3/F6.4).
@@ -26,7 +26,8 @@ inline constexpr uint32_t kRequestMagic = 0x51524656;  // "VFRQ"
 inline constexpr uint32_t kResponseMagic = 0x53524656; // "VFRS"
 inline constexpr uint16_t kProtocolVersion = 1;
 inline constexpr size_t kHeaderBytes = 16;
-inline constexpr size_t kMaxPayloadBytes = 4096;
+inline constexpr size_t kMaxPayloadBytes = 4096;           // a REQUEST payload
+inline constexpr size_t kMaxResponsePayloadBytes = 65536;  // a RESPONSE payload (status byte + body): lists of games, history
 inline constexpr size_t kMaxNameBytes = 64;
 inline constexpr uint32_t kMinPollIntervalMs = 250;
 inline constexpr uint32_t kMaxPollIntervalMs = 60000;
@@ -163,7 +164,7 @@ struct Response {
     Op op = Op::GetStatus;
     bool ok = true;
     Reject reason = Reject::None; // only when !ok
-    std::vector<uint8_t> body;    // only when ok and op is a read (at most kMaxPayloadBytes - 1 bytes)
+    std::vector<uint8_t> body;    // only when ok and op is a read (at most kMaxResponsePayloadBytes - 1 bytes)
     bool operator==(const Response&) const = default;
 };
 

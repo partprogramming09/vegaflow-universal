@@ -134,7 +134,7 @@ void Test172() {
         Put64(want, 0x0102030405060708ULL);
         const auto got = EncodeRequest(Request{42, Op::GetHistory, HistoryArgs{0x0102030405060708ULL}});
         check(got.has_value() && *got == want, "golden GetHistory bytes");
-        check(kHeaderBytes == 16 && kMaxPayloadBytes == 4096 && kProtocolVersion == 1, "constants");
+        check(kHeaderBytes == 16 && kMaxPayloadBytes == 4096 && kMaxResponsePayloadBytes == 65536 && kProtocolVersion == 1, "constants");
     }
 
     // 4. Every rejection reason, from raw frames.
@@ -248,8 +248,28 @@ void Test172() {
             }
         }
         check(!EncodeResponse(Response{1, Op::PurgeMemory, true, Reject::None, Bytes{1}}).has_value(), "body on a non-read");
-        check(!EncodeResponse(Response{1, Op::GetGames, true, Reject::None, Bytes(kMaxPayloadBytes, 0)}).has_value(), "body too big");
-        check(EncodeResponse(Response{1, Op::GetGames, true, Reject::None, Bytes(kMaxPayloadBytes - 1, 0)}).has_value(), "largest body");
+        // F6.3a: a response body may exceed the 4096 of a request, up to 65535 bytes (status byte + body = 65536).
+        for (size_t n : {size_t{4095}, size_t{4096}, size_t{4097}, size_t{65535}}) {
+            const Response big{1, Op::GetGames, true, Reject::None, Bytes(n, 0xAB)};
+            const auto bytes = EncodeResponse(big);
+            check(bytes.has_value() && bytes->size() == kHeaderBytes + 1 + n, "large body encodes");
+            if (!bytes) continue;
+            const auto back = DecodeResponse(bytes->data(), bytes->size());
+            check(back.reason == Reject::None && back.response == big, "large body round-trips");
+        }
+        check(!EncodeResponse(Response{1, Op::GetGames, true, Reject::None, Bytes(65536, 0)}).has_value(), "body of 65536 too big");
+        check(!EncodeResponse(Response{1, Op::GetGames, true, Reject::None, Bytes(65537, 0)}).has_value(), "body of 65537 too big");
+        {   // payload_len 65536 (status + 65535) decodes; 65537 is refused from the header alone
+            Bytes edge{0};
+            edge.insert(edge.end(), 65535, 7);
+            check(DecodeResponse(Frame(kResponseMagic, 1, 6, 3, edge).data(), kHeaderBytes + 65536).reason == Reject::None, "payload_len 65536");
+            edge.push_back(7);
+            const Bytes over = Frame(kResponseMagic, 1, 6, 3, edge);
+            check(DecodeResponse(over.data(), over.size()).reason == Reject::PayloadTooLarge, "payload_len 65537");
+        }
+        // The request limit did not move: 4096 decodes, 4097 is refused.
+        check(Why(Req(static_cast<uint16_t>(Op::GetStatus), Bytes(4096, 0))) == Reject::TrailingBytes, "request payload 4096 passes the header");
+        check(Why(Req(static_cast<uint16_t>(Op::GetStatus), Bytes(4097, 0))) == Reject::PayloadTooLarge, "request payload 4097");
         check(!EncodeResponse(Response{1, Op::GetGames, false, Reject::None, {}}).has_value(), "rejected without a reason");
         const Bytes st_ok{0};
         auto rsp = [&](uint32_t magic, uint16_t version, uint16_t op, const Bytes& p) { return Frame(magic, version, op, 3, p); };
@@ -266,8 +286,10 @@ void Test172() {
         check(why(rsp(kResponseMagic, 1, g, Bytes{1, 99})) == Reject::BadEnum, "rejected with unknown reason");
         check(why(rsp(kResponseMagic, 1, g, Bytes{1, 1, 0})) == Reject::TrailingBytes, "rejected with a body");
         check(why(rsp(kResponseMagic, 1, pm, Bytes{0, 7})) == Reject::TrailingBytes, "ok body on a non-read");
-        check(DecodeResponse(Frame(kResponseMagic, 1, g, 3, {}, 4097).data(), kHeaderBytes).reason == Reject::PayloadTooLarge,
+        check(DecodeResponse(Frame(kResponseMagic, 1, g, 3, {}, 65537).data(), kHeaderBytes).reason == Reject::PayloadTooLarge,
               "response payload_len over the maximum");
+        check(DecodeResponse(Frame(kResponseMagic, 1, g, 3, {}, 4097).data(), kHeaderBytes).reason == Reject::Truncated,
+              "response payload_len 4097 is no longer too large");
     }
 
     // 6. 1000 buffers from a fixed seed: pure noise, noise behind a valid magic, and valid frames with 1-3 bytes changed.

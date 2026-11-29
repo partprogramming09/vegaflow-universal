@@ -206,7 +206,7 @@ struct Header {
 };
 
 // Checks the fixed header and that the buffer holds exactly header + payload_len bytes.
-Reject ParseHeader(const uint8_t* data, size_t size, uint32_t magic, Header* h) {
+Reject ParseHeader(const uint8_t* data, size_t size, uint32_t magic, size_t max_payload, Header* h) {
     if (data == nullptr || size < kHeaderBytes) return Reject::Truncated;
     Reader r(data, size);
     if (r.U32() != magic) return Reject::BadMagic;
@@ -215,7 +215,7 @@ Reject ParseHeader(const uint8_t* data, size_t size, uint32_t magic, Header* h) 
     if (!IsKnownOp(h->op)) return Reject::UnknownOp;
     h->request_id = r.U32();
     h->payload_len = r.U32();
-    if (h->payload_len > kMaxPayloadBytes) return Reject::PayloadTooLarge;
+    if (h->payload_len > max_payload) return Reject::PayloadTooLarge;
     if (size - kHeaderBytes < h->payload_len) return Reject::Truncated;
     if (size - kHeaderBytes > h->payload_len) return Reject::TrailingBytes;
     return Reject::None;
@@ -282,7 +282,7 @@ bool IsRead(Op op) { return op >= Op::GetStatus && op <= Op::GetGames; }
 DecodeRequestResult DecodeRequest(const uint8_t* data, size_t size) {
     DecodeRequestResult result;
     Header h;
-    result.reason = ParseHeader(data, size, kRequestMagic, &h);
+    result.reason = ParseHeader(data, size, kRequestMagic, kMaxPayloadBytes, &h);
     if (result.reason != Reject::None) return result;
     const Op op = static_cast<Op>(h.op);
     result.reason = ParsePayload(op, data + kHeaderBytes, h.payload_len, &result.request.payload);
@@ -298,7 +298,7 @@ DecodeRequestResult DecodeRequest(const uint8_t* data, size_t size) {
 DecodeResponseResult DecodeResponse(const uint8_t* data, size_t size) {
     DecodeResponseResult result;
     Header h;
-    result.reason = ParseHeader(data, size, kResponseMagic, &h);
+    result.reason = ParseHeader(data, size, kResponseMagic, kMaxResponsePayloadBytes, &h);
     if (result.reason != Reject::None) return result;
     const Op op = static_cast<Op>(h.op);
     Reader r(data + kHeaderBytes, h.payload_len);
@@ -353,7 +353,7 @@ std::optional<std::vector<uint8_t>> EncodeResponse(const Response& response) {
     if (response.ok) {
         if (response.reason != Reject::None) return std::nullopt;
         if (!response.body.empty() && !IsRead(response.op)) return std::nullopt;
-        if (response.body.size() > kMaxPayloadBytes - 1) return std::nullopt;
+        if (response.body.size() > kMaxResponsePayloadBytes - 1) return std::nullopt;
         payload.push_back(0);
         payload.insert(payload.end(), response.body.begin(), response.body.end());
     } else {
