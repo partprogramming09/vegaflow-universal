@@ -40,10 +40,10 @@ using namespace vegaflow::app;
 
 namespace {
 
-// Single-instance names per role. Plain --gui still applies changes in its own process, so it takes the SAME mutex as the
-// daemon and the two cannot run together (until F6.5). `--gui --ipc` is a pipe client with its own mutex, taken in app/gui_remote_mode.
+// Single-instance names per role (F6.5). The daemon and the in-process `--gui-local` window apply changes, so they share the
+// daemon's name and cannot run together. The pipe-client `--gui` has its own (kRemoteGuiInstanceMutex, taken in
+// app/gui_remote_mode), so it runs next to the daemon.
 constexpr const wchar_t* kDaemonInstanceMutex = L"Local\\VegaFlowUniversal_SingleInstance";
-constexpr const wchar_t* kGuiInstanceMutex = kDaemonInstanceMutex;
 
 LONG WINAPI VegaFlowCrashHandler(EXCEPTION_POINTERS* /*ep*/) {
     vegaflow::SetActiveChangeJournal(nullptr);
@@ -89,7 +89,7 @@ int main(int argc, char* argv[]) {
     if (const auto exit_code = ParseCommandLine(argc, argv, opts)) return *exit_code;
     if (const auto exit_code = RunOneShotCommand(opts, argc, argv)) return *exit_code;
 
-    // F6.4b: the GUI as a client of the daemon's pipe: no config, hardware, journal or privileges of its own.
+    // F6.5: plain --gui is the GUI as a client of the daemon's pipe: no config, hardware, journal or privileges of its own.
     if (IsRemoteGui(opts)) return RunGuiRemoteMode();
 
     // One path, next to the executable; it is only read when no account without administrator rights could write it.
@@ -109,10 +109,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (!opts.once_flag) {
-        g_single_instance_mutex = CreateMutexW(nullptr, FALSE, opts.gui_flag ? kGuiInstanceMutex : kDaemonInstanceMutex);
+        g_single_instance_mutex = CreateMutexW(nullptr, FALSE, kDaemonInstanceMutex);
         if (g_single_instance_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-            HWND hExisting = FindWindowW(vegaflow::ui::kWindowClass, nullptr);
-            if (hExisting) {
+            // Only the in-process window can be focused; a second daemon says so and leaves (the remote GUI window is not its owner).
+            HWND hExisting = opts.gui_local_flag ? FindWindowW(vegaflow::ui::kWindowClass, nullptr) : nullptr;
+            if (!opts.gui_local_flag && !opts.monitor_flag) {
+                std::cout << "[INFO] VegaFlow daemon is already running. Exiting this second copy.\n";
+            } else if (hExisting) {
                 PostMessageW(hExisting, RegisterWindowMessageW(vegaflow::ui::kRestoreWindowMessage), 0, 0);
                 SetForegroundWindow(hExisting);
                 std::cout << "[INFO] VegaFlow Universal is already running. Focusing existing instance.\n";
@@ -240,5 +243,5 @@ int main(int argc, char* argv[]) {
         return RunGuiMode(config, config_store, hw, cpu_orchestrator, mem_mgr, safe_mode, journal_warning);
     }
 
-    return RunDaemon(config, config_store, hw, cpu_orchestrator, mem_mgr, priv, opts.once_flag, opts.ipc_flag, safe_mode, safe_reason, opts.observe_flag);
+    return RunDaemon(config, config_store, hw, cpu_orchestrator, mem_mgr, priv, opts.once_flag, DaemonServesPipe(opts), safe_mode, safe_reason, opts.observe_flag);
 }

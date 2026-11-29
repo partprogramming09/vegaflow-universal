@@ -5,7 +5,9 @@
 $ErrorActionPreference = 'Continue'
 $root = 'C:\ProgramData\VegaFlow'
 
-$d = Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Select-Object -First 1
+# The one with --daemon: an open GUI is also vegaflow_daemon.exe and has no stop event.
+$dc = Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.CommandLine -match '(^|\s|")--daemon(\s|"|$)' } | Select-Object -First 1
+$d = if ($dc) { Get-Process -Id $dc.ProcessId -ErrorAction SilentlyContinue }
 if ($d) {
     try {
         $ev = [Threading.EventWaitHandle]::OpenExisting('Global\VegaFlowStop')

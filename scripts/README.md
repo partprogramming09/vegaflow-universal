@@ -29,7 +29,7 @@ Los tres suben dos niveles hasta la raíz del repo (`cd "$(dirname "$0")/../.."`
 | `ab_loop_task.ps1` | El mismo A/B con el daemon en la sesión del escritorio (tareas `VegaFlow-Start` y `-Stop`) |
 | (log de sesión) | Desde E2.6 el daemon escribe `logs\session_reports.log` junto a su `.exe` (no en la carpeta de trabajo) y lo rota a `.log.1` al pasar de 2 MB; `ab_loop.ps1` y `ab_loop_task.ps1` lo buscan en la carpeta del `.exe` (`-WorkDir` / `-Dir`) y detectan la sesión por la hora de escritura, no por el tamaño |
 | `ab_capture.ps1` | Una sola captura de una condición A/B (ningún archivo la cita; candidata a borrar) |
-| `ab_profile.ps1` | Arranca o detiene el daemon como condición "aplicado" |
+| `ab_profile.ps1` | Arranca (con `--daemon` explícito) o detiene el daemon como condición "aplicado" |
 
 ## Estado y ajustes de Windows
 
@@ -54,3 +54,5 @@ Herramienta de desarrollo con `vfdev`, los trabajos en `jobs/`, las referencias 
 `vfdev octo Conditions=full,factory,... Prefix=x [Captures=1 Seconds=120 Warmup=1 Leave=0]` mide Octopath Traveler II sin nadie en el laptop: por cada condición cierra el juego, escribe la variante de `Engine.ini` (`factory`, `streaming`, `visual`, `async`, `full` o `keep`), lo abre por Steam, carga el autoguardado, comprueba la escena (captura `dda` no negra, juego en primer plano y 15-55 FPS) y mide con `bench.ps1`. Al final cierra el juego y devuelve el `Engine.ini` original (con `Leave=1` lo deja abierto para otro trabajo, y `vfdev run octo-close` lo cierra y lo devuelve). Trae las capturas de verificación a `build/octo/`. Detalle en [`remote/README.md`](remote/README.md).
 
 `vfdev run gui-mem [Wait=N]` lee, sin tocar nada, el working set y el working set privado (MB) de la GUI de prueba que abrió `vfdev run gui` (espera N segundos antes de leer; falla con un mensaje si no hay GUI abierta). `vfdev screen NAME [DEST]` trae al Mac el PNG que dejó `vfdev run screenshot Name=NAME` (por `scp`, con la clave de `.env`; `NAME` solo letras, dígitos, punto, guion y guion bajo) para abrirlo con la herramienta de lectura de imágenes.
+
+**Daemon y GUI (F6.5).** Desde F6.5 `--gui` es el cliente sin elevar del pipe del daemon y ambos son `vegaflow_daemon.exe`: los scripts que cuentan o cierran procesos los distinguen por la línea de comandos (CIM `Win32_Process`: `--daemon` el daemon, `--gui` la GUI), no por el nombre. Los que arrancan el daemon pasan `--daemon` explícito. `remote/jobs/gui.ps1` abre solo la GUI y ya no exige sesión de administrador, pero el daemon debe estar arrancado aparte (`vfdev run daemon-start`, o un `--daemon --observe` elevado). La ventana vieja en proceso es `--gui-local` (pide administrador).

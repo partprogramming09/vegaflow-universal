@@ -32,6 +32,8 @@ $runsLog = Join-Path $Dir 'ab_runs.log'
 # The daemon writes its log in <folder of its .exe>\logs (E2.6); setup_tasks.ps1 installs the .exe in $Dir, so it is here.
 # It rotates at 2 MB, so a session is detected by the last-write time, not by the size.
 $sessionLog = Join-Path $Dir 'logs\session_reports.log'
+# The daemon and an open GUI are both vegaflow_daemon.exe: the daemon is the one started with --daemon (its task does).
+function Get-VfDaemon { Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.CommandLine -match '(^|\s|")--daemon(\s|"|$)' } | Select-Object -First 1 }
 function Get-LogStamp { if (Test-Path $sessionLog) { (Get-Item $sessionLog).LastWriteTimeUtc.Ticks } else { 0 } }
 $procName = [IO.Path]::GetFileNameWithoutExtension($Process)
 $sensRows = [System.Collections.Generic.List[string]]::new()
@@ -75,7 +77,7 @@ function Stop-Load {
 function Invoke-Capture($cond, $i) {
     if (-not (Get-Process $procName -ErrorAction SilentlyContinue)) { throw "$Process ya no esta corriendo." }
     $label = "$LabelPrefix-$cond-$Api-$i"
-    $d = Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Select-Object -First 1
+    $d = Get-VfDaemon
     Write-Run ("captura label=$label load=$Load daemon=$(if ($d) { "sesion$($d.SessionId)" } else { 'apagado' }) desviado=[$(Get-Drift)]")
     Start-Load
     $sampler = $null
@@ -113,8 +115,8 @@ function Invoke-Capture($cond, $i) {
 function Start-Daemon {
     Start-ScheduledTask -TaskName 'VegaFlow-Start'
     $deadline = (Get-Date).AddSeconds(40)
-    while (-not (Get-Process vegaflow_daemon -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-    $d = Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Select-Object -First 1
+    while (-not (Get-VfDaemon) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    $d = Get-VfDaemon
     if (-not $d) { throw 'El daemon no arranco con VegaFlow-Start.' }
     if ($d.SessionId -eq 0) { throw 'El daemon corre en la sesion 0: no vera el juego.' }
     Start-Sleep -Seconds 10
@@ -137,7 +139,7 @@ function Stop-Daemon {
     Start-ScheduledTask -TaskName 'VegaFlow-Stop'
     Start-Sleep -Seconds 2
     if (-not (Wait-TasksIdle 90)) { throw 'Las tareas de arranque y parada siguen corriendo tras 90 s.' }
-    if (Get-Process vegaflow_daemon -ErrorAction SilentlyContinue) { throw 'El daemon sigue corriendo tras VegaFlow-Stop.' }
+    if (Get-VfDaemon) { throw 'El daemon sigue corriendo tras VegaFlow-Stop.' }
     $after = Get-LogStamp
     Write-Run ("stop-daemon sesion_registrada=$($after -gt $before)")
     Start-Sleep -Seconds 5
@@ -166,7 +168,7 @@ try {
     }
 } finally {
     Stop-Load
-    if (Get-Process vegaflow_daemon -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName 'VegaFlow-Stop'; Start-Sleep -Seconds 15 }
+    if (Get-VfDaemon) { Start-ScheduledTask -TaskName 'VegaFlow-Stop'; Start-Sleep -Seconds 15 }
     if ($procName -eq 'drawstress') { Get-Process $procName -ErrorAction SilentlyContinue | Stop-Process -Force }
     Write-Run 'fin'
 }

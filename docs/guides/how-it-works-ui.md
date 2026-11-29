@@ -119,7 +119,7 @@ Known differences, checked in the code and not fixed by this page:
 On Windows, from the program folder:
 
 ```
-vegaflow_daemon.exe --gui --observe
+vegaflow_daemon.exe --gui-local --observe
 ```
 
 Compare the Home card "Memoria del equipo" with the formula above: the percent must be (used × 100 + total / 2) / total, using the numbers the card prints.

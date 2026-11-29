@@ -48,7 +48,7 @@ function Get-AbDaemon {
 if ($Start) {
     if (Get-AbDaemon) { throw 'El daemon ya esta corriendo (ab.pid).' }
     if (-not (Test-Path $exe)) { throw "No existe $exe; ejecuta setup_tasks.ps1." }
-    $p = Start-Process -FilePath $exe -WorkingDirectory $dir -WindowStyle Hidden -PassThru
+    $p = Start-Process -FilePath $exe -ArgumentList '--daemon' -WorkingDirectory $dir -WindowStyle Hidden -PassThru
     Set-Content -Path $pidFile -Value $p.Id
     Start-Sleep -Seconds 3
     if ($p.HasExited) { throw "El daemon salio al arrancar (codigo $($p.ExitCode))." }

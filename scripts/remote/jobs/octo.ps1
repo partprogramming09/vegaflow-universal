@@ -130,7 +130,7 @@ function Measure-Bench($label, $secs) {
     Get-Content $f.FullName -Raw | ConvertFrom-Json
 }
 
-if (Get-Process vegaflow_daemon -ErrorAction SilentlyContinue) { throw 'El daemon esta corriendo: este job mide con el daemon apagado.' }
+if (Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.CommandLine -match '(^|\s|")--daemon(\s|"|$)' }) { throw 'El daemon esta corriendo: este job mide con el daemon apagado.' }
 if (Test-Locked) { throw 'Pantalla bloqueada (LogonUI): inicia sesion en el laptop.' }
 "inicio condiciones=$Conditions prefijo=$Prefix capturas=$Captures segundos=$Seconds warmup=$Warmup scskiller=$([bool](Get-Process SCSKiller -ErrorAction SilentlyContinue)) d3d11_dll=$(Test-Path -LiteralPath $dll)"
 

@@ -15,7 +15,9 @@ VegaFlow can run as a background service, as a console tool, or as a native desk
 | Command | What it does |
 |---|---|
 | `--status, -s` | Shows a detailed report of hardware, RAM and tweaks |
-| `--gui, -g` | Opens the native Win32/GDI window, with a system tray icon |
+| `--gui, -g` | Opens the native Win32/GDI window as a client of the daemon: it never asks for Administrator, and the daemon (`--daemon`) must be running (the window offers to start it). Not valid with `--observe`, `--elevate`, `--dry-run`, `--once` or `--monitor` |
+| `--gui-local` | The previous window: it runs in its own process, asks for Administrator and applies the changes itself (for debugging; it cannot run next to the daemon). Accepts `--observe`, `--elevate` and `--dry-run` |
+| `--daemon` | The background daemon, said out loud (the autostart task uses it). It serves the pipe the window talks to; `--no-ipc` turns that off. `--ipc` is still accepted and does nothing new |
 | `--system-info` | Exports hardware, UMA and OS telemetry as JSON |
 | `--doctor [--json]` | Read-only diagnosis you can paste in an issue: free disk space, shader caches and manufacturer tools that fight VegaFlow |
 | `--monitor, -m` | Real-time console monitor (RAM, Standby List, VRAM, and the active game and API) |
@@ -144,7 +146,7 @@ Findings:
 ```powershell
 .\build\vegaflow_daemon.exe --gui
 ```
-*Lets you turn optimizations on or off for each game in your Steam library, visually, and check RAM graphs.*
+*The window talks to the running daemon (start it first with `--daemon`, or let the window start it with one UAC click). Lets you turn optimizations on or off for each game in your Steam library, visually, and check RAM graphs.*
 
 ##### 4. Real-time console monitor:
 ```powershell

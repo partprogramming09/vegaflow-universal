@@ -51,7 +51,10 @@ Set-Location $env:SystemRoot
 # --- 1. Stop VegaFlow ----------------------------------------------------------------------------------------
 $running = @(Get-Process -Name 'vegaflow_daemon' -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe })
 if ($running.Count -gt 0) {
-    Step "Paro $($running.Count) proceso(s) de VegaFlow."
+    # The daemon and the GUI are both vegaflow_daemon.exe; both stop here. Say which, by command line.
+    $roles = @(Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -ieq $exe } |
+            ForEach-Object { if ($_.CommandLine -match '(^|\s|")--gui(\s|"|$)') { 'GUI' } else { 'daemon' } })
+    Step "Paro $($running.Count) proceso(s) de VegaFlow ($((@($roles | Group-Object | ForEach-Object { '{0} {1}' -f $_.Count, $_.Name })) -join ', '))."
     if (-not $DryRun) { $running | Stop-Process -Force; $running | ForEach-Object { $null = $_.WaitForExit(10000) } }
 }
 

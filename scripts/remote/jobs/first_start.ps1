@@ -91,7 +91,7 @@ if ($Journal -eq 'unclean') {
 } elseif ($Journal -eq 'corrupt') {
     Set-Content -LiteralPath $journalPath -Value "CORRUPT_HEADER_GARBAGE`nENTRY`tbroken`n" -NoNewline -Encoding ASCII
 }
-$argList = switch ($Arg) { 'once' { @('--once') } 'dry-run' { @('--dry-run') } default { @() } }
+$argList = switch ($Arg) { 'once' { @('--once') } 'dry-run' { @('--dry-run') } default { @('--daemon') } }
 "argumentos=$($argList -join ' ') stdin=$Stdin diario_inicial=$Journal"
 $p = $null
 $code = 1
