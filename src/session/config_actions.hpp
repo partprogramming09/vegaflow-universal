@@ -25,6 +25,8 @@ public:
 
     std::string SetCategoryAction(const std::string& id, int action);
     std::string AddException(const std::string& exe);
+    // A new exception that starts with `action`, in ONE save: either both changes are on disk or neither is.
+    std::string AddExceptionWithAction(const std::string& exe, int action);
     std::string SetExceptionAction(const std::string& exe, int action);
     std::string RemoveException(const std::string& exe);
     std::string AddManualGame(const std::string& exe);

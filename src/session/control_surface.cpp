@@ -25,8 +25,6 @@ namespace {
 //    sentence goes to the audit log.
 bool Saved(const std::string& said) { return said.rfind("Guardado", 0) == 0 || said.rfind("Configuración restablecida", 0) == 0; }
 
-Reject FromSaved(const std::string& said) { return Saved(said) ? Reject::None : Reject::Refused; }
-
 // The text ids of the screens (Ajustes, Configuración, Programas). Closed enums on the wire, plain text inside; each id is
 // one the real action recognises (tests/unit/control_surface_unit_tests.cpp checks every member against it).
 const char* SettingText(ipc::SettingId id) {
@@ -103,23 +101,93 @@ std::string MsAsSeconds(uint32_t ms) {
 
 bool SameExe(const std::wstring& a, const std::string& utf8) { return app::EqualsIgnoreCase(a, app::Utf8ToWide(utf8)); }
 
+ProcessAction ToProcessAction(ipc::Action a) { return static_cast<ProcessAction>(ActionNumber(a)); }
+
+const ProcessExceptionEntry* FindException(const app::AppConfig& c, const std::string& exe) {
+    for (const auto& e : c.process_policy.exceptions) {
+        if (SameExe(e.exe_name, exe)) return &e;
+    }
+    return nullptr;
+}
+
+bool HasManualGame(const app::AppConfig& c, const std::string& exe) {
+    return std::any_of(c.user_custom_game_exes.begin(), c.user_custom_game_exes.end(), [&](const std::wstring& g) { return SameExe(g, exe); });
+}
+
+ProcessAction CategoryValue(const app::AppConfig& c, ipc::Category cat) {
+    const auto& a = c.process_policy.category_actions;
+    switch (cat) {
+        case ipc::Category::RecordingStreaming: return a.recording_streaming;
+        case ipc::Category::CallsVoice: return a.calls_voice;
+        case ipc::Category::Messaging: return a.messaging;
+        case ipc::Category::Browsers: return a.browsers;
+        case ipc::Category::StoresLaunchers: return a.stores_launchers;
+        case ipc::Category::Music: return a.music;
+        case ipc::Category::CloudSync: return a.cloud_sync;
+    }
+    return ProcessAction::DoNotTouch;
+}
+
+// Does config hold the number the order asked for? (units as on the Configuración screen)
+bool NumberHolds(const app::AppConfig& c, ipc::ConfigNumberId id, uint32_t v) {
+    constexpr uint64_t kMb = 1024ULL * 1024ULL;
+    switch (id) {
+        case ipc::ConfigNumberId::PollInterval: return c.poll_interval_ms == v;
+        case ipc::ConfigNumberId::MinFreeRam: return c.memory.min_free_ram_mb == v;
+        case ipc::ConfigNumberId::MinStandby: return c.memory.min_standby_mb == v;
+        case ipc::ConfigNumberId::Cooldown: return c.memory.cooldown_seconds == v;
+        case ipc::ConfigNumberId::MaxDiskRead: return c.memory.max_game_disk_read_bytes_per_sec == v * kMb;
+    }
+    return false;
+}
+
+bool ToggleHolds(const app::AppConfig& c, ipc::ConfigToggleId id, bool v) {
+    switch (id) {
+        case ipc::ConfigToggleId::RestrictCpuSets: return c.restrict_game_cpu_sets == v;
+        case ipc::ConfigToggleId::HeavyWorkAsGame: return c.process_policy.heavy_work_as_game == v;
+    }
+    return false;
+}
+
+// The orders that cost something or cannot be taken back: how long to wait between two equal ones (0 = no cooldown).
+std::chrono::milliseconds CooldownOf(Op op) {
+    switch (op) {
+        case Op::GiveBackAll:
+        case Op::ShutdownDaemon: return kCooldownDangerous;
+        case Op::PurgeMemory:
+        case Op::IsolateBackground:
+        case Op::RestoreAffinity:
+        case Op::RescanGames:
+        case Op::FactoryResetConfig: return kCooldown;
+        default: return std::chrono::milliseconds(0);
+    }
+}
+
 } // namespace
+
+bool ControlSurface::Bucket::Take(std::chrono::steady_clock::time_point now) {
+    if (now > last) {
+        tokens = std::min(burst, tokens + std::chrono::duration<double>(now - last).count() * rate);
+        last = now;
+    }
+    if (tokens < 1.0) return false;
+    tokens -= 1.0;
+    return true;
+}
 
 ControlSurface::ControlSurface(SettingsActions& settings, ConfigActions& config_actions, GameActions& games, const app::AppConfig& config,
                                const Clock& clock, ControlHooks hooks)
     : settings_(settings), config_actions_(config_actions), games_(games), config_(config), clock_(clock), hooks_(std::move(hooks)),
-      last_refill_(clock.Now()) {}
+      writes_{kRateBurst, kRateTokensPerSecond, kRateBurst, clock.Now()}, reads_{kReadBurst, kReadRatePerSecond, kReadBurst, clock.Now()} {}
 
-// Token bucket: kRateBurst tokens, refilled kRateTokensPerSecond per second of the injected clock. A clock that goes back
-// adds nothing. One token per write order, taken before anything else so a flood changes nothing.
-bool ControlSurface::TakeToken() {
+// True if this costly order may run now; records the moment. Checked after the bucket, before anything is executed.
+bool ControlSurface::Cooldown(Op op) {
+    const auto wait = CooldownOf(op);
+    if (wait.count() == 0) return true;
     const auto now = clock_.Now();
-    if (now > last_refill_) {
-        tokens_ = std::min(kRateBurst, tokens_ + std::chrono::duration<double>(now - last_refill_).count() * kRateTokensPerSecond);
-        last_refill_ = now;
-    }
-    if (tokens_ < 1.0) return false;
-    tokens_ -= 1.0;
+    const auto it = last_run_.find(op);
+    if (it != last_run_.end() && now < it->second + wait) return false;
+    last_run_[op] = now;
     return true;
 }
 
@@ -127,8 +195,14 @@ ipc::Response ControlSurface::Handle(const ipc::Request& request) {
     ipc::Response rsp;
     rsp.request_id = request.request_id;
     rsp.op = request.op;
-    if (ipc::IsRead(request.op)) return rsp; // F6.3a-2 fills the body; reads are not rate limited
-    const Reject why = TakeToken() ? Dispatch(request) : Reject::LimitReached;
+    Reject why = Reject::None;
+    if (ipc::IsRead(request.op)) {
+        if (!reads_.Take(clock_.Now())) why = Reject::LimitReached; // F6.3a-2 fills the body
+    } else if (!writes_.Take(clock_.Now()) || !Cooldown(request.op)) {
+        why = Reject::LimitReached;
+    } else {
+        why = Dispatch(request);
+    }
     if (why != Reject::None) {
         rsp.ok = false;
         rsp.reason = why;
@@ -136,54 +210,71 @@ ipc::Response ControlSurface::Handle(const ipc::Request& request) {
     return rsp;
 }
 
+// An order is ok only if the state it wanted is there afterwards: every check below reads config_ again.
 Reject ControlSurface::EditException(const ipc::ExceptionArgs& a) {
-    const auto& list = config_.process_policy.exceptions;
-    const bool exists = std::any_of(list.begin(), list.end(), [&](const ProcessExceptionEntry& e) { return SameExe(e.exe_name, a.exe_name); });
-    if (a.remove) return FromSaved(config_actions_.RemoveException(a.exe_name));
+    if (a.remove) return Saved(config_actions_.RemoveException(a.exe_name)) && !FindException(config_, a.exe_name) ? Reject::None : Reject::Refused;
     const int action = ActionNumber(a.action);
-    if (exists) return FromSaved(config_actions_.SetExceptionAction(a.exe_name, action));
-    if (list.size() >= kMaxExceptions) return Reject::LimitReached;
-    if (!Saved(config_actions_.AddException(a.exe_name))) return Reject::Refused;
-    if (a.action == ipc::Action::DoNotTouch) return Reject::None; // a new exception starts as "do not touch"
-    if (Saved(config_actions_.SetExceptionAction(a.exe_name, action))) return Reject::None;
-    config_actions_.RemoveException(a.exe_name); // the order is refused as a whole: take the half-made entry back
-    return Reject::Refused;
+    const auto holds = [&] {
+        const auto* e = FindException(config_, a.exe_name);
+        return e && e->action == ToProcessAction(a.action);
+    };
+    if (FindException(config_, a.exe_name)) return Saved(config_actions_.SetExceptionAction(a.exe_name, action)) && holds() ? Reject::None : Reject::Refused;
+    if (config_.process_policy.exceptions.size() >= kMaxExceptions) return Reject::LimitReached;
+    return Saved(config_actions_.AddExceptionWithAction(a.exe_name, action)) && holds() ? Reject::None : Reject::Refused; // one save
 }
 
 Reject ControlSurface::EditManualGame(const ipc::ManualGameArgs& a) {
-    if (a.remove) return FromSaved(config_actions_.RemoveManualGame(a.exe_name));
-    const auto& list = config_.user_custom_game_exes;
-    const bool exists = std::any_of(list.begin(), list.end(), [&](const std::wstring& e) { return SameExe(e, a.exe_name); });
-    if (!exists && list.size() >= kMaxManualGames) return Reject::LimitReached;
-    return FromSaved(config_actions_.AddManualGame(a.exe_name)); // a duplicate is refused by the action
+    if (a.remove) return Saved(config_actions_.RemoveManualGame(a.exe_name)) && !HasManualGame(config_, a.exe_name) ? Reject::None : Reject::Refused;
+    if (!HasManualGame(config_, a.exe_name) && config_.user_custom_game_exes.size() >= kMaxManualGames) return Reject::LimitReached;
+    return Saved(config_actions_.AddManualGame(a.exe_name)) && HasManualGame(config_, a.exe_name) ? Reject::None : Reject::Refused; // a duplicate is refused by the action
 }
 
+// Games: the action says only a sentence, so the answer is the Juegos screen model (Poll) read again after the call.
 Reject ControlSurface::GameOrder(Op op, uint32_t app_id) {
-    if (op == Op::RescanGames) {
+    if (op == Op::RescanGames) { // the action reports no failure: ok once it ran
         games_.Rescan();
         return Reject::None;
     }
-    const GamesScreenModel screen = games_.Poll();
-    const auto it = std::find_if(screen.rows.begin(), screen.rows.end(), [&](const GameRow& r) { return r.app_id == app_id; });
-    if (it == screen.rows.end()) return Reject::Refused; // not in the library
+    auto row_of = [&](const GamesScreenModel& screen) -> const GameRow* {
+        const auto it = std::find_if(screen.rows.begin(), screen.rows.end(), [&](const GameRow& r) { return r.app_id == app_id; });
+        return it == screen.rows.end() ? nullptr : &*it;
+    };
+    const GamesScreenModel before_screen = games_.Poll();
+    const GameRow* before = row_of(before_screen);
+    if (!before) return Reject::Refused; // not in the library
     switch (op) {
         case Op::ApplyEnginePreset:
-            if (it->excluded) return Reject::Refused; // VegaFlow writes nothing for an excluded game
+            if (before->excluded) return Reject::Refused; // VegaFlow writes nothing for an excluded game
             games_.Apply(app_id);
             break;
         case Op::RestoreGame: games_.Restore(app_id); break;
-        case Op::ExcludeGame: games_.Exclude(app_id); break;
+        case Op::ExcludeGame:
+            if (before->excluded) return Reject::Refused; // nothing to do
+            games_.Exclude(app_id);
+            break;
         case Op::IncludeGame:
-            if (!it->excluded) return Reject::Refused;
+            if (!before->excluded) return Reject::Refused;
             games_.Include(app_id);
             break;
         case Op::RemoveDxvk:
-            if (!it->can_dxvk) return Reject::Refused; // anti-cheat, no program, or no DXVK left to remove
+            if (!before->can_dxvk) return Reject::Refused; // anti-cheat, no program, or no DXVK left to remove
             games_.ToggleDxvk(app_id); // since F2.6 this only takes DXVK out
             break;
         default: return Reject::Refused;
     }
-    return Reject::None;
+    const GamesScreenModel after_screen = games_.Poll();
+    const GameRow* after = row_of(after_screen);
+    if (!after) return Reject::Refused;
+    bool holds = false;
+    switch (op) {
+        case Op::ApplyEnginePreset: holds = after->status == GameStatus::Applied; break;
+        case Op::RestoreGame: holds = !after->can_restore; break;
+        case Op::ExcludeGame: holds = after->excluded; break;
+        case Op::IncludeGame: holds = !after->excluded; break;
+        case Op::RemoveDxvk: holds = !after->dxvk_installed; break;
+        default: break;
+    }
+    return holds ? Reject::None : Reject::Refused;
 }
 
 Reject ControlSurface::Dispatch(const ipc::Request& request) {
@@ -222,25 +313,10 @@ Reject ControlSurface::Dispatch(const ipc::Request& request) {
             audit("GiveBackAll (devolver todo)");
             hooks_.give_back_all();
             return Reject::None;
-        case Op::SetConfigNumber: {
-            const auto* a = std::get_if<ipc::ConfigNumberArgs>(&p);
-            const char* id = a ? NumberText(a->id) : nullptr;
-            if (!id) return Reject::Refused;
-            const std::string text = a->id == ipc::ConfigNumberId::PollInterval ? MsAsSeconds(a->value) : std::to_string(a->value);
-            return FromSaved(config_actions_.SetNumber(id, text));
-        }
-        case Op::SetConfigToggle: {
-            const auto* a = std::get_if<ipc::ConfigToggleArgs>(&p);
-            const char* id = a ? ToggleText(a->id) : nullptr;
-            if (!id) return Reject::Refused;
-            return FromSaved(config_actions_.SetToggle(id, a->value));
-        }
-        case Op::SetCategoryAction: {
-            const auto* a = std::get_if<ipc::CategoryActionArgs>(&p);
-            const char* id = a ? CategoryText(a->category) : nullptr;
-            if (!id) return Reject::Refused;
-            return FromSaved(config_actions_.SetCategoryAction(id, ActionNumber(a->action)));
-        }
+        case Op::SetConfigNumber:
+        case Op::SetConfigToggle:
+        case Op::SetCategoryAction:
+        case Op::FactoryResetConfig: return Config(request);
         case Op::EditException: {
             const auto* a = std::get_if<ipc::ExceptionArgs>(&p);
             return a ? EditException(*a) : Reject::Refused;
@@ -268,7 +344,6 @@ Reject ControlSurface::Dispatch(const ipc::Request& request) {
             if (!a || !hooks_.answer_restore_point_offer) return Reject::Refused;
             return hooks_.answer_restore_point_offer(a->value) ? Reject::None : Reject::Refused;
         }
-        case Op::FactoryResetConfig: return empty ? FromSaved(config_actions_.Reset()) : Reject::Refused;
         case Op::ShutdownDaemon: { // dangerous: the daemon stops (value = revert_all). Needs its hook and an audit line.
             const auto* a = std::get_if<ipc::FlagArgs>(&p);
             if (!a || !hooks_.shutdown_daemon) return Reject::Refused;
@@ -277,6 +352,44 @@ Reject ControlSurface::Dispatch(const ipc::Request& request) {
             return Reject::None;
         }
         default: return Reject::Refused; // the reads never get here
+    }
+}
+
+// Numbers, toggles, categories and the factory reset: saved by ConfigActions, then config_ is read to see the value is there.
+Reject ControlSurface::Config(const ipc::Request& request) {
+    const ipc::Payload& p = request.payload;
+    switch (request.op) {
+        case Op::SetConfigNumber: {
+            const auto* a = std::get_if<ipc::ConfigNumberArgs>(&p);
+            const char* id = a ? NumberText(a->id) : nullptr;
+            if (!id) return Reject::Refused;
+            const std::string text = a->id == ipc::ConfigNumberId::PollInterval ? MsAsSeconds(a->value) : std::to_string(a->value);
+            return Saved(config_actions_.SetNumber(id, text)) && NumberHolds(config_, a->id, a->value) ? Reject::None : Reject::Refused;
+        }
+        case Op::SetConfigToggle: {
+            const auto* a = std::get_if<ipc::ConfigToggleArgs>(&p);
+            const char* id = a ? ToggleText(a->id) : nullptr;
+            if (!id) return Reject::Refused;
+            return Saved(config_actions_.SetToggle(id, a->value)) && ToggleHolds(config_, a->id, a->value) ? Reject::None : Reject::Refused;
+        }
+        case Op::SetCategoryAction: {
+            const auto* a = std::get_if<ipc::CategoryActionArgs>(&p);
+            const char* id = a ? CategoryText(a->category) : nullptr;
+            if (!id) return Reject::Refused;
+            return Saved(config_actions_.SetCategoryAction(id, ActionNumber(a->action))) && CategoryValue(config_, a->category) == ToProcessAction(a->action)
+                       ? Reject::None : Reject::Refused;
+        }
+        case Op::FactoryResetConfig: {
+            if (!std::holds_alternative<ipc::Empty>(p)) return Reject::Refused;
+            const app::AppConfig factory;
+            const bool saved = Saved(config_actions_.Reset());
+            const bool holds = config_.poll_interval_ms == factory.poll_interval_ms && config_.restrict_game_cpu_sets == factory.restrict_game_cpu_sets &&
+                               config_.memory.min_free_ram_mb == factory.memory.min_free_ram_mb && config_.memory.min_standby_mb == factory.memory.min_standby_mb &&
+                               config_.memory.cooldown_seconds == factory.memory.cooldown_seconds &&
+                               config_.process_policy.heavy_work_as_game == factory.process_policy.heavy_work_as_game;
+            return saved && holds ? Reject::None : Reject::Refused;
+        }
+        default: return Reject::Refused;
     }
 }
 

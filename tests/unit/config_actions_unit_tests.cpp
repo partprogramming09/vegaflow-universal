@@ -85,6 +85,26 @@ void Test74() {
     RecordResult(added && game_rem.find("Guardado") == 0 && config.user_custom_game_exes.empty() && !has(L"GenshinImpact.exe") && has(L"Octopath.exe") &&
                      game_none == "Ese cambio no existe." && exc_add.find("Guardado") == 0 && exc_set.find("Guardado") == 0 && missing == "Ese cambio no existe.",
                  "Test 74.5: manual games and exception actions are saved, the game list follows the Steam library, and a missing entry is refused");
+
+    // 7. A new exception with an action is one save: both changes land together, and a failed write leaves nothing.
+    {
+        const size_t before = fs.writes.size() + fs.replaces.size();
+        const size_t n = config.process_policy.exceptions.size();
+        const std::string both = act.AddExceptionWithAction("Zoom.exe", static_cast<int>(ProcessAction::EcoOnly));
+        const size_t one_save = fs.writes.size() + fs.replaces.size() - before;
+        const bool added = both.find("Guardado") == 0 && config.process_policy.exceptions.size() == n + 1 &&
+                           config.process_policy.exceptions.back().action == ProcessAction::EcoOnly;
+        fs.fail_write = true;
+        fs.fail_replace = true;
+        const std::string failed = act.AddExceptionWithAction("Teams.exe", static_cast<int>(ProcessAction::Throttle));
+        fs.fail_write = false;
+        fs.fail_replace = false;
+        const std::string bad_action = act.AddExceptionWithAction("Teams.exe", 7);
+        const std::string dup = act.AddExceptionWithAction("zoom.exe", 1);
+        RecordResult(added && one_save > 0 && failed.find("No se guardó") != std::string::npos && config.process_policy.exceptions.size() == n + 1 &&
+                         bad_action == "Ese cambio no existe." && dup.find("Guardado") != 0 && config.process_policy.exceptions.size() == n + 1,
+                     "Test 74.6: AddExceptionWithAction saves name and action in one write; a failed write, a bad action or a duplicate change nothing");
+    }
 }
 
 } // namespace vftest

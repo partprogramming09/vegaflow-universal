@@ -4,13 +4,20 @@
 // code; what lives outside session/ (purge, isolate, journal, shutdown...) arrives as hooks, and an order whose hook is
 // missing is refused. The six reads answer ok with an empty body for now (the snapshot is F6.3a-2).
 //
-// The server's own rules live here: at most kMaxExceptions program exceptions and kMaxManualGames manual games, and a
-// token bucket that lets 30 write orders per second through, with a burst of 60. A refused order changes nothing.
+// The server's own rules live here: at most kMaxExceptions program exceptions and kMaxManualGames manual games, a token
+// bucket that lets 30 write orders per second through (burst 60), another for the reads (20 per second, burst 40) and a
+// cooldown of its own for the costly or dangerous orders. A refused order changes nothing, and an order is answered ok
+// only after its RESULT is read back (config_, the Juegos screen model): the actions only return a sentence.
+//
+// THREADS: not thread-safe, on purpose. Handle is called from ONE thread, serialized by the server, and the AppConfig&
+// it reads is that thread's (the one the actions edit). No mutex: whoever shares the config with another thread (the
+// daemon loop, F6.3c) must hand the work over to the thread that owns it, not lock inside here.
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 
 #include "model/ipc_protocol.hpp"
@@ -28,6 +35,11 @@ inline constexpr size_t kMaxExceptions = 64;   // program exceptions; the code h
 inline constexpr size_t kMaxManualGames = 64;  // games added by hand
 inline constexpr double kRateTokensPerSecond = 30.0; // sustained write orders per second
 inline constexpr double kRateBurst = 60.0;           // bucket size: orders allowed at once after a quiet moment
+inline constexpr double kReadRatePerSecond = 20.0;   // reads carry up to 64 KiB each, so they have a smaller bucket of their own
+inline constexpr double kReadBurst = 40.0;
+// Minimum time between two equal costly orders, on the injected clock. A refused one does nothing and is not audited.
+inline constexpr std::chrono::milliseconds kCooldown{2000};         // PurgeMemory, IsolateBackground, RestoreAffinity, RescanGames, FactoryResetConfig
+inline constexpr std::chrono::milliseconds kCooldownDangerous{5000}; // GiveBackAll, ShutdownDaemon
 
 // What lives outside session/. An empty hook means "not available here": its order answers Reject::Refused.
 struct ControlHooks {
@@ -55,7 +67,17 @@ private:
     ipc::Reject EditException(const ipc::ExceptionArgs& a);
     ipc::Reject EditManualGame(const ipc::ManualGameArgs& a);
     ipc::Reject GameOrder(ipc::Op op, uint32_t app_id);
-    bool TakeToken();
+    ipc::Reject Config(const ipc::Request& request);
+    bool Cooldown(ipc::Op op);
+
+    // Token bucket on the injected clock; a clock that goes back adds nothing.
+    struct Bucket {
+        double tokens;
+        double rate;
+        double burst;
+        std::chrono::steady_clock::time_point last;
+        bool Take(std::chrono::steady_clock::time_point now);
+    };
 
     SettingsActions& settings_;
     ConfigActions& config_actions_;
@@ -63,8 +85,9 @@ private:
     const app::AppConfig& config_;
     const Clock& clock_;
     ControlHooks hooks_;
-    double tokens_ = kRateBurst;
-    std::chrono::steady_clock::time_point last_refill_;
+    Bucket writes_;
+    Bucket reads_;
+    std::map<ipc::Op, std::chrono::steady_clock::time_point> last_run_; // costly orders: when each one last passed
 };
 
 } // namespace vegaflow::session

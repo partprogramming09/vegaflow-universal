@@ -60,6 +60,12 @@ std::string ConfigActions::SetCategoryAction(const std::string& id, int action) 
 std::string ConfigActions::AddException(const std::string& exe) {
     return EditPrograms([&](AppConfig& c, std::string* e) { return session::AddException(c, exe, e); });
 }
+std::string ConfigActions::AddExceptionWithAction(const std::string& exe, int action) {
+    if (!InRange(action)) return "Ese cambio no existe.";
+    return EditPrograms([&](AppConfig& c, std::string* e) {
+        return session::AddException(c, exe, e) && session::SetExceptionAction(c, exe, static_cast<ProcessAction>(action));
+    });
+}
 std::string ConfigActions::SetExceptionAction(const std::string& exe, int action) {
     if (!InRange(action)) return "Ese cambio no existe.";
     return EditPrograms([&](AppConfig& c, std::string*) { return session::SetExceptionAction(c, exe, static_cast<ProcessAction>(action)); });

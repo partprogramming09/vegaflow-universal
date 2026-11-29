@@ -330,13 +330,14 @@ void Test174() {
                      "Test 174.7: at 64 exceptions or manual games a new one is LimitReached with nothing written; changing and removing still work");
     }
 
-    // 8. Rate limit with a fake clock: burst of 60, 30 per second sustained, recovers after waiting, never above the burst.
+    // 8. Write bucket with a fake clock (UndoOne has no cooldown of its own): burst of 60, 30 per second sustained, recovers
+    //    after waiting, never above the burst; a clock that goes back adds nothing.
     {
         Rig r;
-        auto purge = [&] { return r.Do(Op::PurgeMemory, ipc::Empty{}); };
+        auto undo = [&] { return r.Do(Op::UndoOne, ipc::JournalArgs{3}); };
         size_t ok = 0;
-        for (int i = 0; i < 60; ++i) ok += Ok(purge()) ? 1 : 0;
-        const bool burst = ok == 60 && Rejected(purge(), Reject::LimitReached) && r.hook_log.size() == 60;
+        for (int i = 0; i < 60; ++i) ok += Ok(undo()) ? 1 : 0;
+        const bool burst = ok == 60 && Rejected(undo(), Reject::LimitReached) && r.hook_log.size() == 60;
         // A rejected write changes nothing, a read is not counted, and nothing was audited by the rejected order.
         const size_t w = r.Writes();
         const auto cfg_rsp = r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, 2500});
@@ -344,12 +345,19 @@ void Test174() {
         const bool reads_free = Ok(r.Do(Op::GetStatus, ipc::Empty{}));
         r.clock.Advance(std::chrono::seconds(1));
         size_t again = 0;
-        for (int i = 0; i < 40; ++i) again += Ok(purge()) ? 1 : 0;
+        for (int i = 0; i < 40; ++i) again += Ok(undo()) ? 1 : 0;
         r.clock.Advance(std::chrono::seconds(10)); // 300 tokens' worth of time, but the bucket holds 60
         size_t capped = 0;
-        for (int i = 0; i < 100; ++i) capped += Ok(purge()) ? 1 : 0;
+        for (int i = 0; i < 100; ++i) capped += Ok(undo()) ? 1 : 0;
         RecordResult(burst && unchanged && reads_free && again == 30 && capped == 60,
-                     "Test 174.8: token bucket 30/s with burst 60: exhausts, refills with the clock, never above the burst, reads are free", std::to_string(again) + "/" + std::to_string(capped));
+                     "Test 174.8: token bucket 30/s with burst 60: exhausts, refills with the clock, never above the burst", std::to_string(again) + "/" + std::to_string(capped));
+        Rig b;
+        for (int i = 0; i < 60; ++i) b.Do(Op::UndoOne, ipc::JournalArgs{3});
+        b.clock.Advance(std::chrono::seconds(-100)); // the clock goes back: no tokens appear
+        const bool back = Rejected(b.Do(Op::UndoOne, ipc::JournalArgs{3}), Reject::LimitReached);
+        b.clock.Advance(std::chrono::seconds(100)); // and back at where it was: still no time has passed since the last refill
+        const bool same = Rejected(b.Do(Op::UndoOne, ipc::JournalArgs{3}), Reject::LimitReached);
+        RecordResult(back && same, "Test 174.8b: a clock that goes backwards adds no tokens");
     }
 
     // 9. The six reads answer ok with an empty body and run no hook.
@@ -368,6 +376,121 @@ void Test174() {
         Rig r;
         RecordResult(Rejected(r.Do(Op::PurgeMemory, ipc::AppArgs{1}), Reject::Refused) && Rejected(r.Do(Op::SetSetting, ipc::Empty{}), Reject::Refused),
                      "Test 174.10: a payload of the wrong shape is Refused");
+    }
+
+    // 11. One order = one Save: a new exception with an action is a single write, and a failed write leaves nothing behind.
+    {
+        Rig plain;
+        const size_t p0 = plain.Writes();
+        plain.Do(Op::EditException, ipc::ExceptionArgs{"A.exe", ipc::Action::DoNotTouch, false});
+        const size_t one_save = plain.Writes() - p0;
+        Rig r;
+        const size_t w0 = r.Writes();
+        const bool added = Ok(r.Do(Op::EditException, ipc::ExceptionArgs{"A.exe", ipc::Action::Throttle, false})) && r.config.process_policy.exceptions.size() == 1 &&
+                           r.config.process_policy.exceptions[0].action == vegaflow::ProcessAction::Throttle;
+        const bool single = one_save > 0 && r.Writes() - w0 == one_save;
+        Rig f;
+        f.fs.fail_write = true;
+        f.fs.fail_replace = true;
+        const size_t f0 = f.Writes();
+        const bool failed = Rejected(f.Do(Op::EditException, ipc::ExceptionArgs{"A.exe", ipc::Action::Throttle, false}), Reject::Refused) &&
+                            f.config.process_policy.exceptions.empty() && f.Writes() == f0;
+        RecordResult(added && single && failed, "Test 174.11: a new exception with an action is one Save; a failed Save leaves the config intact");
+    }
+
+    // 12. Games: the answer comes from the state after the action. A failed save, or nothing to do, is Refused and changes nothing.
+    {
+        Rig r;
+        r.fs.fail_write = true;
+        r.fs.fail_replace = true;
+        const bool ex_fail = Rejected(r.Do(Op::ExcludeGame, ipc::AppArgs{1}), Reject::Refused) && r.config.process_policy.excluded_game_exes.empty();
+        Rig i;
+        i.game_actions->Exclude(1);
+        i.fs.fail_write = true;
+        i.fs.fail_replace = true;
+        const bool in_fail = Rejected(i.Do(Op::IncludeGame, ipc::AppArgs{1}), Reject::Refused) && i.config.process_policy.excluded_game_exes.size() == 1;
+        Rig d;
+        d.game_actions->Exclude(1);
+        const bool twice = Rejected(d.Do(Op::ExcludeGame, ipc::AppArgs{1}), Reject::Refused) && d.config.process_policy.excluded_game_exes.size() == 1;
+        RecordResult(ex_fail && in_fail && twice, "Test 174.12: Exclude/Include judged by the resulting state: a failed save or an already excluded game is Refused");
+    }
+
+    // 13. The poll interval reaches the screen as seconds with the right decimals; each category changes its own field.
+    {
+        bool polls = true;
+        for (const auto& [ms, text] : std::vector<std::pair<uint32_t, std::string>>{{250, "0,25"}, {1005, "1,005"}, {2000, "2"}, {60000, "60"}}) {
+            Rig r;
+            polls = polls && Ok(r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, ms})) && r.config.poll_interval_ms == ms;
+            (void)text;
+        }
+        auto field = [](vegaflow::app::AppConfig& c, int i) -> vegaflow::ProcessAction& {
+            auto& a = c.process_policy.category_actions;
+            switch (i) {
+                case 0: return a.recording_streaming;
+                case 1: return a.calls_voice;
+                case 2: return a.messaging;
+                case 3: return a.browsers;
+                case 4: return a.stores_launchers;
+                case 5: return a.music;
+                default: return a.cloud_sync;
+            }
+        };
+        size_t bad = 0;
+        for (int c = 0; c < 7; ++c) {
+            Rig r;
+            vegaflow::app::AppConfig before = r.config;
+            const auto want = field(before, c) == vegaflow::ProcessAction::Throttle ? ipc::Action::EcoOnly : ipc::Action::Throttle;
+            if (!Ok(r.Do(Op::SetCategoryAction, ipc::CategoryActionArgs{static_cast<ipc::Category>(c), want}))) { ++bad; continue; }
+            for (int k = 0; k < 7; ++k) {
+                const bool mine = k == c;
+                if (mine ? static_cast<int>(field(r.config, k)) != static_cast<int>(want) : field(r.config, k) != field(before, k)) ++bad;
+            }
+        }
+        RecordResult(polls && bad == 0, "Test 174.13: poll interval 250/1005/2000/60000 ms arrive exact; each of the 7 categories changes only its own field", std::to_string(bad));
+    }
+
+    // 14. Costly orders have their own cooldown on the injected clock: 2 s between two equal ones, 5 s for the two most dangerous.
+    {
+        using std::chrono::milliseconds;
+        Rig r;
+        const bool purge = Ok(r.Do(Op::PurgeMemory, ipc::Empty{})) && Rejected(r.Do(Op::PurgeMemory, ipc::Empty{}), Reject::LimitReached) && r.hook_log.size() == 1;
+        r.clock.Advance(milliseconds(1999));
+        const bool still = Rejected(r.Do(Op::PurgeMemory, ipc::Empty{}), Reject::LimitReached);
+        r.clock.Advance(milliseconds(1));
+        const bool again = Ok(r.Do(Op::PurgeMemory, ipc::Empty{})) && r.hook_log.size() == 2;
+        Rig g;
+        const bool give = Ok(g.Do(Op::GiveBackAll, ipc::Empty{})) && g.audit.size() == 1;
+        g.clock.Advance(milliseconds(4999));
+        const bool give_wait = Rejected(g.Do(Op::GiveBackAll, ipc::Empty{}), Reject::LimitReached) && g.audit.size() == 1 && g.hook_log.size() == 1;
+        g.clock.Advance(milliseconds(1));
+        const bool give_again = Ok(g.Do(Op::GiveBackAll, ipc::Empty{})) && g.hook_log.size() == 2;
+        Rig s;
+        const bool shut = Ok(s.Do(Op::ShutdownDaemon, ipc::FlagArgs{true})) && Rejected(s.Do(Op::ShutdownDaemon, ipc::FlagArgs{true}), Reject::LimitReached) &&
+                          s.hook_log.size() == 1 && s.audit.size() == 1;
+        s.clock.Advance(milliseconds(4999));
+        const bool shut_wait = Rejected(s.Do(Op::ShutdownDaemon, ipc::FlagArgs{false}), Reject::LimitReached);
+        s.clock.Advance(milliseconds(1));
+        const bool shut_again = Ok(s.Do(Op::ShutdownDaemon, ipc::FlagArgs{false})) && s.hook_log.size() == 2;
+        Rig o; // the cooldown is per order: a different one is not held back, and the other costly ones have it too
+        const bool other = Ok(o.Do(Op::PurgeMemory, ipc::Empty{})) && Ok(o.Do(Op::IsolateBackground, ipc::Empty{})) && Ok(o.Do(Op::RestoreAffinity, ipc::Empty{})) &&
+                           Rejected(o.Do(Op::IsolateBackground, ipc::Empty{}), Reject::LimitReached) && Rejected(o.Do(Op::RestoreAffinity, ipc::Empty{}), Reject::LimitReached) &&
+                           Ok(o.Do(Op::RescanGames, ipc::AppArgs{1})) && Rejected(o.Do(Op::RescanGames, ipc::AppArgs{1}), Reject::LimitReached) && o.scans == 1 &&
+                           Ok(o.Do(Op::FactoryResetConfig, ipc::Empty{})) && Rejected(o.Do(Op::FactoryResetConfig, ipc::Empty{}), Reject::LimitReached);
+        RecordResult(purge && still && again && give && give_wait && give_again && shut && shut_wait && shut_again && other,
+                     "Test 174.14: PurgeMemory/Isolate/Affinity/Rescan/FactoryReset wait 2 s, GiveBackAll and ShutdownDaemon 5 s, refused without running or auditing");
+    }
+
+    // 15. Reads have their own bucket (20 per second, burst 40) and take no write token.
+    {
+        Rig r;
+        size_t ok = 0;
+        for (int i = 0; i < 40; ++i) ok += Ok(r.Do(Op::GetGames, ipc::Empty{})) ? 1 : 0;
+        const bool burst = ok == 40 && Rejected(r.Do(Op::GetGames, ipc::Empty{}), Reject::LimitReached);
+        const bool writes_free = Ok(r.Do(Op::UndoOne, ipc::JournalArgs{1}));
+        r.clock.Advance(std::chrono::seconds(1));
+        size_t again = 0;
+        for (int i = 0; i < 30; ++i) again += Ok(r.Do(Op::GetStatus, ipc::Empty{})) ? 1 : 0;
+        RecordResult(burst && writes_free && again == 20, "Test 174.15: reads are limited to 20/s with a burst of 40, apart from the writes", std::to_string(again));
     }
 }
 

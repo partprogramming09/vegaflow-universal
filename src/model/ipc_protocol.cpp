@@ -350,23 +350,30 @@ std::optional<std::vector<uint8_t>> EncodeRequest(const Request& request) {
 
 std::optional<std::vector<uint8_t>> EncodeResponse(const Response& response) {
     if (!IsKnownOp(static_cast<uint16_t>(response.op))) return std::nullopt;
-    std::vector<uint8_t> payload;
+    // Every rule the decoder applies is checked here, so the frame is written once, straight into its final buffer
+    // (a response can be 64 KiB: no second copy and no decoding pass over it).
+    size_t payload_len = 0;
     if (response.ok) {
         if (response.reason != Reject::None) return std::nullopt;
         if (!response.body.empty() && !IsRead(response.op)) return std::nullopt;
         if (response.body.size() > kMaxResponsePayloadBytes - 1) return std::nullopt;
-        payload.push_back(0);
-        payload.insert(payload.end(), response.body.begin(), response.body.end());
+        payload_len = 1 + response.body.size();
     } else {
         if (!response.body.empty()) return std::nullopt;
-        payload.push_back(1);
-        payload.push_back(static_cast<uint8_t>(response.reason));
+        const uint8_t why = static_cast<uint8_t>(response.reason);
+        if (why == 0 || why > static_cast<uint8_t>(Reject::LimitReached)) return std::nullopt;
+        payload_len = 2;
     }
     std::vector<uint8_t> out;
-    PutHeader(out, kResponseMagic, response.op, response.request_id, payload.size());
-    out.insert(out.end(), payload.begin(), payload.end());
-    const DecodeResponseResult check = DecodeResponse(out.data(), out.size());
-    if (check.reason != Reject::None || !(check.response == response)) return std::nullopt;
+    out.reserve(kHeaderBytes + payload_len);
+    PutHeader(out, kResponseMagic, response.op, response.request_id, payload_len);
+    if (response.ok) {
+        out.push_back(0);
+        out.insert(out.end(), response.body.begin(), response.body.end());
+    } else {
+        out.push_back(1);
+        out.push_back(static_cast<uint8_t>(response.reason));
+    }
     return out;
 }
 
