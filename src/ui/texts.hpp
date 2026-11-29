@@ -112,6 +112,14 @@ inline constexpr const wchar_t* kExitTitle = L"Cerrar VegaFlow";
 inline constexpr const wchar_t* kExitRestore = L"Devolver todo a como estaba";
 inline constexpr const wchar_t* kExitKeep = L"Dejarlos";
 inline constexpr const wchar_t* kExitCancel = L"Cancelar";
+// F6.4c: closing the pipe GUI while the daemon runs
+inline constexpr const wchar_t* kRemoteExitBody =
+    L"El daemon de VegaFlow sigue activo y mantiene los cambios en el sistema.\r\n\r\n"
+    L"«Dejar activo» cierra solo la ventana: el daemon sigue optimizando. «Devolver todo y apagar» devuelve cada cambio a como estaba y detiene el daemon.";
+inline constexpr const wchar_t* kRemoteExitKeep = L"Dejar activo";
+inline constexpr const wchar_t* kRemoteExitGiveBack = L"Devolver todo y apagar";
+inline constexpr const wchar_t* kRemoteExitRememberOff = L"[ ] No volver a preguntar";
+inline constexpr const wchar_t* kRemoteExitRememberOn = L"[x] No volver a preguntar";
 inline constexpr const wchar_t* kWelcomeTitle = L"Bienvenido a VegaFlow";
 inline constexpr const wchar_t* kWelcomeBody =
     L"VegaFlow detecta tus juegos y le da prioridad al juego mientras está abierto. Cada cambio que hace queda en Historial y puedes deshacerlo.\r\n\r\n"

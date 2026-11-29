@@ -46,6 +46,10 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!st || HIWORD(wp) != BN_CLICKED || idx < 0 || idx >= static_cast<int>(st->buttons->size())) break;
             const DialogButton& b = (*st->buttons)[static_cast<size_t>(idx)];
             if (b.on_click) b.on_click();
+            if (!b.closes && b.label_now) {
+                SetWindowTextW(reinterpret_cast<HWND>(lp), b.label_now().c_str());
+                InvalidateRect(reinterpret_cast<HWND>(lp), nullptr, FALSE);
+            }
             if (b.closes) {
                 st->result = b.result;
                 st->done = true;

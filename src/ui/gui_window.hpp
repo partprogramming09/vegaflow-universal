@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,7 @@
 #include "session/history_screen.hpp"
 #include "session/games_screen.hpp"
 #include "session/programs_screen.hpp"
+#include "session/remote_lifecycle.hpp"
 #include "session/settings_screen.hpp"
 #include "session/system_info.hpp"
 
@@ -106,10 +108,20 @@ struct GuiDashboardData {
     bool uma_guard_triggered_live = false;
     bool automatic = true;           // false in safe mode: nothing is detected or changed by VegaFlow itself
     bool uma_guard_enabled = true;   // the guardian runs: policy on and not safe mode
+
+    // F6.4c (pipe GUI only): the daemon-start sentence and, when a click may start it, the button's label ("" = no button)
+    std::string daemon_message;
+    std::string daemon_action_label;
 };
 
 struct GuiCallbacks {
     std::function<GuiDashboardData()> on_PollTelemetry;
+    // F6.4c, pipe GUI only (all null in the plain --gui, which keeps its own close dialog):
+    std::function<std::string()> on_ActivateDaemon;                      // the "Activar" button: one UAC launch attempt; answers a sentence
+    std::function<session::remote::CloseDecision()> on_RemoteCloseQuery; // WM_CLOSE: close, ask, or follow the remembered choice
+    std::function<void(session::CloseMode mode, bool remember)> on_RemoteCloseRun; // runs the choice (and saves it when `remember`)
+    std::function<std::optional<session::remote::StartupNotice>()> on_TakeStartupNotice;      // next start-up notice not shown yet
+    std::function<std::string(const session::remote::NoticeChoice&)> on_AnswerStartupNotice;  // sends the order behind the button
     std::function<std::string()> on_PurgeNow;
     std::function<std::string()> on_ToggleMpo;
     std::function<std::string()> on_ToggleMemCompression;

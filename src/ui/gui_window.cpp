@@ -220,7 +220,14 @@ void PaintDashboard(HDC hdcMem, const RECT& rcClient, GuiWindowState* state) {
                                 ? L"VegaFlow activo - vigilando juegos y memoria"
                                 : Utf8ToWide(state->data.last_action_status);
     // One line that ends in an ellipsis before the APU button instead of running over it.
-    RECT rcStatus = { 32, rcClient.bottom - 24, rcClient.right - 470, rcClient.bottom - 4 };
+    // F6.4c: with no daemon the bar offers to start it, between the text and the APU button.
+    const bool daemon_button = !state->data.daemon_action_label.empty();
+    RECT rcStatus = { 32, rcClient.bottom - 24, rcClient.right - (daemon_button ? 640 : 470), rcClient.bottom - 4 };
+    if (daemon_button) {
+        RECT rcDaemonBtn = { rcClient.right - 630, rcClient.bottom - 26, rcClient.right - 475, rcClient.bottom - 6 };
+        DrawActionButton(hdcMem, rcDaemonBtn, Utf8ToWide(state->data.daemon_action_label), state->hovered_id == ID_ACT_ACTIVATE_DAEMON, CLR_ACCENT_AMBER,
+                         state->hFontSmallBold, ID_ACT_ACTIVATE_DAEMON, state);
+    }
     DrawTextRect(hdcMem, rcStatus, statusText, CLR_TEXT_TITLE, state->hFontSmall, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
     RECT rcApuBtn = { rcClient.right - 460, rcClient.bottom - 26, rcClient.right - 295, rcClient.bottom - 6 };
@@ -261,6 +268,29 @@ void ApplyCadence(HWND hwnd, GuiWindowState* state) {
     }
 }
 
+// F6.4c: what the connected daemon says is pending, one dialog each, once per session; only while the window is visible and
+// no other dialog is open (the next tick tries again).
+void ShowStartupNotices(HWND hwnd, GuiWindowState* state) {
+    if (!state->callbacks.on_TakeStartupNotice || !state->shown) return;
+    while (!ui::ChoiceDialogOpen()) {
+        const auto notice = state->callbacks.on_TakeStartupNotice();
+        if (!notice) return;
+        std::wstring body; // an EDIT control breaks lines on CR LF
+        for (wchar_t c : Utf8ToWide(notice->body)) {
+            if (c == L'\n') body += L'\r';
+            body += c;
+        }
+        std::vector<ui::DialogButton> buttons;
+        for (size_t i = 0; i < notice->choices.size(); ++i) buttons.push_back({Utf8ToWide(notice->choices[i].label), static_cast<int>(i), true, nullptr, nullptr});
+        const int last = static_cast<int>(notice->choices.size()) - 1;
+        const int answer = ui::ShowChoiceDialog(hwnd, Utf8ToWide(notice->title), body, buttons, last); // the X is the way out
+        if (answer >= 0 && answer < static_cast<int>(notice->choices.size()) && state->callbacks.on_AnswerStartupNotice) {
+            const std::string res = state->callbacks.on_AnswerStartupNotice(notice->choices[static_cast<size_t>(answer)]);
+            if (!res.empty()) state->data.last_action_status = res;
+        }
+    }
+}
+
 // One telemetry poll: the daemon part of this process runs its iteration inside it. A hidden window only keeps the data.
 void PollTelemetryNow(HWND hwnd, GuiWindowState* state) {
     if (state->callbacks.on_PollTelemetry) {
@@ -273,6 +303,7 @@ void PollTelemetryNow(HWND hwnd, GuiWindowState* state) {
         InvalidateRect(hwnd, nullptr, FALSE);
     }
     ApplyCadence(hwnd, state); // a game that opened or closed changes the cadence
+    ShowStartupNotices(hwnd, state);
 }
 
 // WM_SHOWWINDOW and WM_SIZE: showing the window refreshes it at once, before the next tick would.
@@ -311,6 +342,14 @@ void HandleActionClick(HWND hwnd, GuiWindowState* state, int id) {
             if (state->callbacks.on_ToggleApuPowerMode) {
                 res = state->callbacks.on_ToggleApuPowerMode();
                 state->data.apu_gpu_priority_active = !state->data.apu_gpu_priority_active;
+                state->data.last_action_status = res;
+            }
+            break;
+        }
+
+        case ID_ACT_ACTIVATE_DAEMON: {
+            if (state->callbacks.on_ActivateDaemon) {
+                res = state->callbacks.on_ActivateDaemon();
                 state->data.last_action_status = res;
             }
             break;
@@ -788,6 +827,37 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case WM_CLOSE: {
             // E2.7: closing does not undo anything, so with changes in force the window asks first (session/gui_flow.hpp).
             if (!state) break;
+            if (state->callbacks.on_RemoteCloseQuery) { // F6.4c: the pipe GUI asks about the daemon, not about its own changes
+                if (ui::ChoiceDialogOpen()) return 0;
+                bool close_now = true;
+                session::CloseMode mode = session::CloseMode::Keep;
+                bool remember = false;
+                switch (state->callbacks.on_RemoteCloseQuery()) {
+                    case session::remote::CloseDecision::CloseNow: break;
+                    case session::remote::CloseDecision::KeepAndClose: break;
+                    case session::remote::CloseDecision::GiveBackAndClose: mode = session::CloseMode::GiveBackAndShutdown; break;
+                    case session::remote::CloseDecision::Ask: {
+                        bool check = false;
+                        std::vector<ui::DialogButton> buttons = {
+                            {ui::text::kRemoteExitKeep, 1, true, nullptr, nullptr},
+                            {ui::text::kRemoteExitGiveBack, 2, true, nullptr, nullptr},
+                            {ui::text::kExitCancel, 0, true, nullptr, nullptr},
+                            {ui::text::kRemoteExitRememberOff, 3, false, [&check] { check = !check; },
+                             [&check]() -> std::wstring { return check ? ui::text::kRemoteExitRememberOn : ui::text::kRemoteExitRememberOff; }},
+                        };
+                        const int answer = ui::ShowChoiceDialog(hwnd, ui::text::kExitTitle, ui::text::kRemoteExitBody, buttons, 0);
+                        if (answer == 1) { mode = session::CloseMode::Keep; remember = check; }
+                        else if (answer == 2) { mode = session::CloseMode::GiveBackAndShutdown; remember = check; }
+                        else close_now = false; // Cancelar, the X or Esc: nothing is sent and nothing is remembered
+                        break;
+                    }
+                }
+                if (close_now) {
+                    if (state->callbacks.on_RemoteCloseRun) state->callbacks.on_RemoteCloseRun(mode, remember);
+                    DestroyWindow(hwnd);
+                }
+                return 0;
+            }
             std::string question;
             const session::HistoryScreenModel history = state->callbacks.on_PollHistory ? state->callbacks.on_PollHistory() : session::HistoryScreenModel{};
             const session::CloseStep step = state->close_flow.OnClose(history, &question);

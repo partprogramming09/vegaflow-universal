@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <iostream>
@@ -21,11 +22,14 @@
 #include "ports/text_convert.hpp"
 #include "session/doctor.hpp"
 #include "app/system_reads.hpp"
+#include "session/gui_prefs.hpp"
 #include "session/remote_cache.hpp"
+#include "session/remote_lifecycle.hpp"
 #include "session/system_info.hpp"
 #include "session/welcome.hpp"
 #include "ui/app_identity.hpp"
 #include "ui/gui_window.hpp"
+#include "windows/daemon_launcher.hpp"
 #include "windows/event_sources.hpp"
 #include "windows/ipc_pipe_client.hpp"
 #include "windows/safe_file_system.hpp"
@@ -75,6 +79,7 @@ struct TransportShared {
     std::condition_variable cv;
     bool stop = false;
     bool done = false;
+    std::atomic<bool> busy{false}; // the transport thread holds an order it has taken and not answered yet
 };
 
 void TransportRun(const std::shared_ptr<TransportShared>& sh) {
@@ -108,10 +113,13 @@ void TransportRun(const std::shared_ptr<TransportShared>& sh) {
         else sh->cache.OnReadFailed(*snap);
     };
     while (!stopping()) {
+        sh->busy = true; // set BEFORE taking the order: a closing window that sees "queue empty, not busy" has nothing in flight
         if (auto order = sh->cache.NextOrder()) {
             send_order(*order);
+            sh->busy = false;
             continue;
         }
+        sh->busy = false;
         if (auto read = sh->cache.NextRead(NowMs())) {
             send_read(*read);
             continue;
@@ -140,7 +148,7 @@ public:
         std::unique_lock<std::mutex> l(sh_->m);
         const auto start = std::chrono::steady_clock::now();
         for (;;) {
-            const uint64_t waited = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+            const uint64_t waited = already_waited_ms_ + static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
             const auto step = session::remote::ShutdownAction(sh_->done, waited);
             if (step == session::remote::ShutdownStep::Join) { l.unlock(); thread_.join(); return; }
             if (step == session::remote::ShutdownStep::Detach) { l.unlock(); thread_.detach(); return; }
@@ -148,10 +156,22 @@ public:
         }
     }
     void Wake() { sh_->cv.notify_all(); }
+    // Orders still waiting to leave or unanswered: what a closing window drains for a moment.
+    size_t OrdersLeft() const { return sh_->cache.QueuedOrders() + (sh_->busy ? 1u : 0u); }
+    // The time a close already spent draining counts against the same bound the destructor keeps.
+    void SetAlreadyWaited(uint64_t ms) { already_waited_ms_ = ms; }
 
 private:
     std::shared_ptr<TransportShared> sh_;
     std::thread thread_;
+    uint64_t already_waited_ms_ = 0;
+};
+
+// The daemon-start state is shared by the window thread (reads it every tick, clicks) and the one short-lived launcher thread
+// (reports the UAC answer); the launcher thread owns this through a shared_ptr and touches nothing of the window.
+struct LaunchShared {
+    std::mutex m;
+    session::remote::DaemonLifecycle lifecycle;
 };
 
 // The machine's own facts (Equipo, Requisitos): static, readable without administrator rights (the same read as --system-info,
@@ -263,6 +283,7 @@ int RunGuiRemoteMode() {
 
     auto shared = std::make_shared<TransportShared>();
     RemoteCache& cache = shared->cache;
+    auto launch = std::make_shared<LaunchShared>();
     auto local_info = std::make_shared<LocalInfo>();
     std::thread([local_info] { ReadLocalInfo(local_info); }).detach(); // never waited for: it owns only its shared state
     int exit_code = 0;
@@ -290,6 +311,9 @@ int RunGuiRemoteMode() {
             return submit(session::remote::BuildException(exe, a, remove));
         };
         namespace R = session::remote;
+        SafeFileSystem file_system;
+        const std::wstring prefs_path = LocalPrefPath(L"gui_prefs");
+        R::StartupNoticeTracker notices;
 
         GuiCallbacks cb;
         cb.on_PollTelemetry = [&]() -> GuiDashboardData {
@@ -299,9 +323,58 @@ int RunGuiRemoteMode() {
             GuiDashboardData d = cache.HasStatus() ? ToDashboard(cache.Status(), *local_info) : GuiDashboardData{};
             if (!cache.HasStatus()) d.cpu_summary = d.gpu_summary = "Sin datos: el daemon no está activo";
             d.last_action_status = cache.StatusLine(now);
+            {
+                std::lock_guard<std::mutex> l(launch->m);
+                launch->lifecycle.Observe(cache.LinkUp(), cache.LinkDownReason(), now);
+                d.daemon_action_label = launch->lifecycle.ButtonLabel();
+                const std::string message = launch->lifecycle.Message();
+                // The banner already says "no está activo"; the states after a click say more (activating, cancelled, no answer).
+                if (!cache.LinkUp() && !message.empty() && message != R::kDaemonInactive) d.last_action_status = message;
+            }
             return d;
         };
         cb.on_NoteStatus = [&](const std::string& s) { cache.Note(s, NowMs()); };
+
+        // F6.4c: one click = one UAC launch on a short-lived thread (the prompt blocks); the answer goes back to the lifecycle.
+        cb.on_ActivateDaemon = [&]() -> std::string {
+            {
+                std::lock_guard<std::mutex> l(launch->m);
+                if (!launch->lifecycle.BeginActivate()) return R::kDaemonLaunching;
+            }
+            std::thread([launch] {
+                WindowsDaemonLauncher launcher;
+                const ports::LaunchOutcome outcome = launcher.LaunchElevated();
+                std::lock_guard<std::mutex> l(launch->m);
+                launch->lifecycle.OnLaunchResult(outcome, NowMs());
+            }).detach();
+            return R::kDaemonLaunching;
+        };
+        cb.on_RemoteCloseQuery = [&] { return R::DecideClose(cache.LinkUp(), session::LoadGuiPrefs(file_system, prefs_path)); };
+        cb.on_RemoteCloseRun = [&](session::CloseMode mode, bool remember) {
+            if (remember) {
+                session::GuiPrefs prefs;
+                prefs.close = mode;
+                if (!session::SaveGuiPrefs(file_system, prefs_path, prefs)) cache.Note("No se pudo guardar la preferencia", NowMs());
+            }
+            for (const OrderBuild& order : R::CloseOrders(mode)) cache.Submit(order, NowMs());
+            transport.Wake();
+            // The orders get at most kCloseDrainMs to leave; a daemon that does not answer never holds the window longer.
+            const auto start = std::chrono::steady_clock::now();
+            uint64_t waited = 0;
+            while (R::DrainAction(transport.OrdersLeft(), waited) == R::DrainStep::Wait) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                waited = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+            }
+            transport.SetAlreadyWaited(waited);
+        };
+        cb.on_TakeStartupNotice = [&]() -> std::optional<R::StartupNotice> {
+            if (!cache.LinkUp() || !cache.HasStatus()) return std::nullopt;
+            return notices.Next(cache.Status().startup);
+        };
+        cb.on_AnswerStartupNotice = [&](const R::NoticeChoice& choice) -> std::string {
+            if (!choice.order) return {};
+            return submit(OrderBuild{choice.order, {}});
+        };
 
         // System orders (each answers at once; the real result arrives through the status bar).
         cb.on_PurgeNow = [&] { return submit(R::BuildNoArgs(ipc::Op::PurgeMemory)); };
@@ -360,7 +433,6 @@ int RunGuiRemoteMode() {
         cb.on_ToggleGameDxvk = [&](uint32_t id) { return submit(R::BuildGameOrder(ipc::Op::RemoveDxvk, id)); };
 
         // Local only: nothing here needs the daemon or administrator rights.
-        SafeFileSystem file_system;
         const std::wstring welcome_mark = LocalPrefPath(L"welcome.seen");
         const std::wstring experimental_mark = LocalPrefPath(L"experimental.on");
         cb.on_ShouldShowWelcome = [&] { return !welcome_mark.empty() && session::ShouldShowWelcome(file_system, welcome_mark); };

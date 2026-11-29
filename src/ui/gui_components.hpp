@@ -63,6 +63,7 @@ constexpr int ID_ACT_ISOLATE_BG         = 207;
 constexpr int ID_ACT_RESTORE_CPU        = 208;
 constexpr int ID_ACT_MINIMIZE_TRAY      = 216;
 constexpr int ID_ACT_TOGGLE_APU_POWER   = 217;
+constexpr int ID_ACT_ACTIVATE_DAEMON    = 218; // F6.4c: start the daemon (pipe GUI)
 
 
 // Tray context menu

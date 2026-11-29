@@ -15,6 +15,7 @@ struct DialogButton {
     int result = 0;
     bool closes = true;           // false: the button acts (`on_click`) and the dialog stays open
     std::function<void()> on_click; // runs before the dialog closes (or instead of closing)
+    std::function<std::wstring()> label_now = nullptr; // optional: after a non-closing click the label is read again (a check box drawn as a button)
 };
 
 // Blocks until a closing button is pressed or the dialog is closed with its X / Esc (answer `cancel_result`).
