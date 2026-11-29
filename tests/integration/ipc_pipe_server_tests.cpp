@@ -215,9 +215,9 @@ void Test178() {
                                   "Everyone, Authenticated Users and Users absent: " + s);
                             check(s.find("(ML;;NWNR;;;ME)") != std::string::npos, "Medium mandatory label with no write-up and no read-up: " + s);
                             // The mask is checked by behaviour: asking for FILE_CREATE_PIPE_INSTANCE (0x4) is denied.
-                            UniqueHandle extra(CreateFileW(opt.pipe_name.c_str(), vegaflow::kPipeClientAccess | 0x4, 0, nullptr, OPEN_EXISTING,
-                                                           SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
-                            check(!extra && GetLastError() == ERROR_ACCESS_DENIED, "FILE_CREATE_PIPE_INSTANCE is not granted");
+                            // The pipe has one instance, so a second open answers ERROR_PIPE_BUSY before any access check: read the mask from the DACL text instead.
+                            check(daemon && s.find(";0x12019b;;;" + daemon->user_sid + ")") != std::string::npos,
+                                  "daemon user gets exactly 0x12019b, without FILE_CREATE_PIPE_INSTANCE (0x4): " + s);
                         } else {
                             check(false, "ConvertSecurityDescriptorToStringSecurityDescriptor");
                         }
@@ -429,7 +429,8 @@ void Test178() {
         opt.pipe_name = UniqueName(L"shared");
         opt.stop_wait_ms = 200;
         auto handler = std::make_shared<SlowShared>(entered, destroyed);
-        IpcPipeServer server(std::static_pointer_cast<IpcHandler>(handler), opt);
+        auto server_owner = std::make_unique<IpcPipeServer>(std::static_pointer_cast<IpcHandler>(handler), opt);
+        IpcPipeServer& server = *server_owner;
         if (started(server, "shared")) {
             Client c;
             check(c.Open(opt.pipe_name), "client for the shared handler");
@@ -437,8 +438,9 @@ void Test178() {
             for (int i = 0; i < 100 && !entered; ++i) Sleep(10);
             server.Stop();                 // gives up: the thread is inside Handle()
             handler.reset();               // the owner (daemon loop) lets go
+            server_owner.reset();          // so does the server object; only the detached thread still holds the handler
             check(!destroyed.load(), "handler is not destroyed while its call is still running");
-            Sleep(3500);
+            for (int i = 0; i < 150 && !destroyed; ++i) Sleep(100);
             check(destroyed.load(), "handler is destroyed once the thread is gone");
         }
     }
