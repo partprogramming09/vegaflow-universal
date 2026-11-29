@@ -190,6 +190,7 @@ void Test171();  // F5.2 windowless target cache, reused PID, two targets, OpenG
 void Test172();  // F6.1 IPC protocol v1: 27 orders, encoder, validator, closed rejection reasons
 void Test173();  // F6.2 --daemon flag conflicts with --gui and --monitor
 void Test174();  // F6.3a ControlSurface: the 21 write orders reach the GUI's actions, with limits
+void Test175();  // F6.3b pipe name, SDDL and client admission rule (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 
 } // namespace vftest
