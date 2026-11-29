@@ -216,6 +216,7 @@ int main() {
         {148, vftest::Test148},  // F4.3 SettingsActions drives the switches through TweakControls
         {170, vftest::Test170},  // F5.1 process tree inheritance
         {171, vftest::Test171},  // F5.2 windowless target, OpenGL
+        {172, vftest::Test172},  // F6.1 IPC protocol v1 encoder/decoder
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors
