@@ -195,6 +195,7 @@ void Test175();  // F6.3a-2 snapshot codec: bounded strings and lists, never rea
 void Test177();  // F6.3b pipe name, SDDL and client admission rule (pure)
 void Test178();  // F6.3b IPC pipe server on a real Windows named pipe
 void Test182();  // F6.4a pipe client trust rule and reconnect back-off (pure)
+void Test183();  // F6.4a IPC pipe client against a real IpcPipeServer
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 
 } // namespace vftest
