@@ -130,7 +130,7 @@ enum class CloseDecision {
 CloseDecision DecideClose(bool daemon_connected, const GuiPrefs& prefs);
 
 OrderBuild BuildShutdown(bool revert_all);
-// The orders a close sends, in order: nothing to keep; GiveBackAll then ShutdownDaemon(revert_all=true) to give back.
+// The orders a close sends, in order: nothing to keep; ShutdownDaemon(revert_all=true) alone to give back (the daemon reverts everything itself).
 std::vector<OrderBuild> CloseOrders(CloseMode mode);
 
 // How long a close waits for its orders to leave: done when nothing is left, give up after kCloseDrainMs.
