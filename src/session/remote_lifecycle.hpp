@@ -1,0 +1,110 @@
+#pragma once
+// F6.4c: the pure half of the pipe GUI's life around the daemon: starting it, asking what to do on close, start-up notices.
+// No Windows, no threads, no I/O: the window and app/gui_remote_mode call it, and tests drive it with a fake clock.
+//
+//   Starting the daemon   DaemonLifecycle (states NoDaemon / Launching / Connected / Cancelled / TimedOut). One click on "Activar"
+//                         = one launch attempt (BeginActivate returns true once); no retry loop. After a successful launch the
+//                         transport's own status reads are the probe: the lifecycle waits kLaunchWaitMs for the link and then gives up.
+//   Closing               DecideClose + CloseOrders: with no daemon the window just closes; with one it asks (or follows the remembered
+//                         choice); "give everything back" = GiveBackAll then ShutdownDaemon(revert_all=true). DrainAction bounds how
+//                         long the close waits for those orders to leave (the UI thread never waits for the pipe longer than 1 s).
+//   Start-up notices      StartupNoticeTracker: what GetStatus says is pending (journal, restore point, config warning), each shown
+//                         once per session with the order its buttons send.
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "model/ipc_protocol.hpp"
+#include "model/status_snapshot.hpp"
+#include "ports/daemon_launcher.hpp"
+#include "session/gui_prefs.hpp"
+#include "session/remote_cache.hpp"
+
+namespace vegaflow::session::remote {
+
+// ---- Starting the daemon ----------------------------------------------------------------------------------------------
+inline constexpr uint64_t kLaunchWaitMs = 15000; // after a launch, how long the pipe may stay silent before "no respondió"
+inline constexpr const char* kDaemonInactive = "El daemon no está activo";
+inline constexpr const char* kDaemonLaunching = "Activando el daemon…";
+inline constexpr const char* kActivationCancelled = "Activación cancelada";
+inline constexpr const char* kActivationTimedOut = "El daemon no respondió a tiempo";
+inline constexpr const char* kActivationFailed = "No se pudo lanzar el daemon";
+inline constexpr const char* kActivateLabel = "Activar";
+
+enum class DaemonState { NoDaemon, Launching, Connected, Cancelled, TimedOut };
+
+class DaemonLifecycle {
+public:
+    // Called on every window tick with what the cache knows: the link and, when it is down, why (nullopt = nothing tried yet).
+    void Observe(bool link_up, std::optional<LinkFailure> failure, uint64_t now_ms);
+    // The button was clicked: true means "launch now" and is returned once per click (never while one is in progress).
+    bool BeginActivate();
+    // The launcher's answer. Ignored unless a launch is in progress (the link may have come up on its own meanwhile).
+    void OnLaunchResult(ports::LaunchOutcome outcome, uint64_t now_ms);
+
+    DaemonState State() const { return state_; }
+    // The sentence to show next to the button ("" while connected or before the first try).
+    std::string Message() const;
+    // "Activar" when a click may launch the daemon, else "".
+    std::string ButtonLabel() const;
+
+private:
+    DaemonState state_ = DaemonState::NoDaemon;
+    bool observed_ = false;     // a link failure has been seen
+    bool not_running_ = false;  // the last failure was "no pipe": only then is launching the daemon the answer
+    bool launch_failed_ = false;
+    std::optional<uint64_t> deadline_ms_; // set when the launcher reports Started
+};
+
+// ---- Closing ----------------------------------------------------------------------------------------------------------
+enum class CloseDecision {
+    CloseNow,         // no daemon connected: nothing to ask or send
+    Ask,              // show the three-button dialog
+    KeepAndClose,     // remembered: leave the daemon running
+    GiveBackAndClose, // remembered: give everything back and shut the daemon down
+};
+CloseDecision DecideClose(bool daemon_connected, const GuiPrefs& prefs);
+
+OrderBuild BuildShutdown(bool revert_all);
+// The orders a close sends, in order: nothing to keep; GiveBackAll then ShutdownDaemon(revert_all=true) to give back.
+std::vector<OrderBuild> CloseOrders(CloseMode mode);
+
+// How long a close waits for its orders to leave: done when nothing is left, give up after kCloseDrainMs.
+inline constexpr uint64_t kCloseDrainMs = 1000;
+enum class DrainStep { Done, Wait, GiveUp };
+inline constexpr DrainStep DrainAction(size_t orders_left, uint64_t waited_ms) {
+    return orders_left == 0 ? DrainStep::Done : (waited_ms < kCloseDrainMs ? DrainStep::Wait : DrainStep::GiveUp);
+}
+
+// ---- Start-up notices -------------------------------------------------------------------------------------------------
+enum class NoticeKind { PendingJournal, RestorePointOffer, ConfigWarning, SafeMode };
+
+struct NoticeChoice {
+    std::string label;
+    std::optional<ipc::Request> order; // nullopt: the button only dismisses the notice
+};
+
+struct StartupNotice {
+    NoticeKind kind = NoticeKind::ConfigWarning;
+    std::string title;
+    std::string body;
+    std::vector<NoticeChoice> choices; // never empty; the last one is the "later" / "understood" way out
+};
+
+OrderBuild BuildPendingJournalChoice(ipc::JournalChoice choice);
+OrderBuild BuildRestorePointAnswer(bool accepted);
+
+class StartupNoticeTracker {
+public:
+    // The next notice that is pending in `startup` and was not shown yet in this session; nullopt when there is none.
+    // Returning a notice marks it shown, so the caller shows it once even when the daemon reconnects.
+    std::optional<StartupNotice> Next(const StartupPending& startup);
+
+private:
+    uint8_t shown_ = 0; // a bit per NoticeKind
+};
+
+} // namespace vegaflow::session::remote

@@ -1,0 +1,244 @@
+// F6.4c unit tests: the pure half of the pipe GUI's life around the daemon (session/remote_lifecycle): the activation states with a
+// fake clock and a fake launcher, the close decision and its orders, the bounded drain, and the once-per-session start-up notices.
+// Called by tests/test_main.cpp; see tests/test_support.hpp.
+
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "session/remote_lifecycle.hpp"
+#include "../test_support.hpp"
+
+namespace vftest {
+
+namespace {
+
+using namespace vegaflow;
+using namespace vegaflow::session;
+using namespace vegaflow::session::remote;
+using ports::LaunchOutcome;
+
+// What the window does on a click, with the port faked: returns how many times the launcher was called.
+struct FakeLauncher final : ports::DaemonLauncher {
+    int calls = 0;
+    LaunchOutcome outcome = LaunchOutcome::Started;
+    LaunchOutcome LaunchElevated() override {
+        ++calls;
+        return outcome;
+    }
+};
+
+// One click, as the window runs it: BeginActivate says whether to call the launcher, then the result goes back.
+void Click(DaemonLifecycle& l, FakeLauncher& port, uint64_t now) {
+    if (l.BeginActivate()) l.OnLaunchResult(port.LaunchElevated(), now);
+}
+
+const std::optional<LinkFailure> kNoPipe = LinkFailure::NotRunning;
+
+bool OrderIs(const std::optional<ipc::Request>& r, ipc::Op op, const ipc::Payload& payload) { return r && r->op == op && r->payload == payload; }
+
+} // namespace
+
+void Test186() {
+    // 1. Before the first failure nothing is claimed; the first "no pipe" shows the sentence and the button.
+    {
+        DaemonLifecycle l;
+        l.Observe(false, std::nullopt, 0);
+        const bool quiet = l.Message().empty() && l.ButtonLabel().empty();
+        l.Observe(false, kNoPipe, 100);
+        RecordResult(quiet && l.State() == DaemonState::NoDaemon && l.Message() == "El daemon no está activo" && l.ButtonLabel() == "Activar",
+                     "F6.4c lifecycle: no daemon shows the sentence and the Activar button only after a 'no pipe' failure");
+    }
+    // 2. A failure that is not "no pipe" (untrusted server, busy) must not offer to start another daemon.
+    {
+        DaemonLifecycle l;
+        l.Observe(false, LinkFailure::ServerNotTrusted, 0);
+        RecordResult(l.ButtonLabel().empty(), "F6.4c lifecycle: an untrusted server does not offer Activar");
+    }
+    // 3. One click = one launch; clicking again while launching does nothing (no retry loop).
+    {
+        DaemonLifecycle l;
+        FakeLauncher port;
+        l.Observe(false, kNoPipe, 0);
+        Click(l, port, 10);
+        const bool first = port.calls == 1 && l.State() == DaemonState::Launching && l.Message() == "Activando el daemon…" && l.ButtonLabel().empty();
+        Click(l, port, 20);
+        Click(l, port, 30);
+        for (uint64_t t = 1000; t < 10000; t += 1000) l.Observe(false, kNoPipe, t); // the probe keeps failing: still ONE launch
+        RecordResult(first && port.calls == 1 && l.State() == DaemonState::Launching,
+                     "F6.4c lifecycle: one click launches once; no second launch while waiting");
+    }
+    // 4. The link comes up inside the wait: Connected, no message, no button; a late launch result changes nothing.
+    {
+        DaemonLifecycle l;
+        FakeLauncher port;
+        l.Observe(false, kNoPipe, 0);
+        Click(l, port, 10);
+        l.Observe(false, kNoPipe, 5000);
+        l.Observe(true, std::nullopt, 6000);
+        l.OnLaunchResult(LaunchOutcome::Cancelled, 6001);
+        RecordResult(l.State() == DaemonState::Connected && l.Message().empty() && l.ButtonLabel().empty(),
+                     "F6.4c lifecycle: the pipe answering inside the wait connects by itself");
+    }
+    // 5. The UAC is cancelled: "Activación cancelada" and the button is back (a new click is a new attempt).
+    {
+        DaemonLifecycle l;
+        FakeLauncher port;
+        port.outcome = LaunchOutcome::Cancelled;
+        l.Observe(false, kNoPipe, 0);
+        Click(l, port, 10);
+        l.Observe(false, kNoPipe, 1000);
+        const bool cancelled = l.State() == DaemonState::Cancelled && l.Message() == "Activación cancelada" && l.ButtonLabel() == "Activar";
+        port.outcome = LaunchOutcome::Started;
+        Click(l, port, 2000);
+        RecordResult(cancelled && port.calls == 2 && l.State() == DaemonState::Launching,
+                     "F6.4c lifecycle: a cancelled UAC says so and a new click is a new attempt");
+    }
+    // 6. Launched but the pipe never opens: TimedOut exactly at kLaunchWaitMs after Started, not before.
+    {
+        DaemonLifecycle l;
+        FakeLauncher port;
+        l.Observe(false, kNoPipe, 0);
+        Click(l, port, 1000); // the UAC took a while to answer: the wait counts from Started
+        l.Observe(false, kNoPipe, 1000 + kLaunchWaitMs - 1);
+        const bool still = l.State() == DaemonState::Launching;
+        l.Observe(false, kNoPipe, 1000 + kLaunchWaitMs);
+        RecordResult(still && l.State() == DaemonState::TimedOut && l.Message() == "El daemon no respondió a tiempo" && l.ButtonLabel() == "Activar",
+                     "F6.4c lifecycle: gives up after the wait, with the button back");
+    }
+    // 7. While the UAC prompt is still open (launcher has not answered) the wait has not started: no timeout.
+    {
+        DaemonLifecycle l;
+        l.Observe(false, kNoPipe, 0);
+        const bool begun = l.BeginActivate();
+        l.Observe(false, kNoPipe, 600000);
+        RecordResult(begun && l.State() == DaemonState::Launching, "F6.4c lifecycle: an open UAC prompt never times out");
+    }
+    // 8. The launcher fails outright: back to NoDaemon with its own sentence; and a daemon that dies after connecting is NoDaemon again.
+    {
+        DaemonLifecycle l;
+        FakeLauncher port;
+        port.outcome = LaunchOutcome::Failed;
+        l.Observe(false, kNoPipe, 0);
+        Click(l, port, 10);
+        const bool failed = l.State() == DaemonState::NoDaemon && l.Message() == "No se pudo lanzar el daemon" && l.ButtonLabel() == "Activar";
+        l.Observe(true, std::nullopt, 20);
+        l.Observe(false, LinkFailure::Busy, 30); // a hiccup keeps the connection state
+        const bool hiccup = l.State() == DaemonState::Connected;
+        l.Observe(false, kNoPipe, 40);
+        RecordResult(failed && hiccup && l.State() == DaemonState::NoDaemon && l.Message() == "El daemon no está activo",
+                     "F6.4c lifecycle: launcher failure, then a lost daemon, each with its sentence");
+    }
+    // 9. BeginActivate is refused while connected.
+    {
+        DaemonLifecycle l;
+        l.Observe(true, std::nullopt, 0);
+        RecordResult(!l.BeginActivate(), "F6.4c lifecycle: no activation while connected");
+    }
+}
+
+void Test187() {
+    GuiPrefs ask;
+    GuiPrefs keep;
+    keep.close = CloseMode::Keep;
+    GuiPrefs give;
+    give.close = CloseMode::GiveBackAndShutdown;
+    // 1. The close decision, as a table.
+    {
+        const bool ok = DecideClose(false, ask) == CloseDecision::CloseNow && DecideClose(false, give) == CloseDecision::CloseNow &&
+                        DecideClose(true, ask) == CloseDecision::Ask && DecideClose(true, keep) == CloseDecision::KeepAndClose &&
+                        DecideClose(true, give) == CloseDecision::GiveBackAndClose;
+        RecordResult(ok, "F6.4c close: no daemon closes at once; with one it asks unless a choice was remembered");
+    }
+    // 2. The orders: Keep sends nothing; give back = GiveBackAll then ShutdownDaemon(revert_all = true), in that order.
+    {
+        const auto none = CloseOrders(CloseMode::Keep);
+        const auto all = CloseOrders(CloseMode::GiveBackAndShutdown);
+        const bool ok = none.empty() && all.size() == 2 && OrderIs(all[0].request, ipc::Op::GiveBackAll, ipc::Empty{}) &&
+                        OrderIs(all[1].request, ipc::Op::ShutdownDaemon, ipc::FlagArgs{true});
+        RecordResult(ok, "F6.4c close: 'give back' is GiveBackAll then ShutdownDaemon(revert_all=true)");
+        RecordResult(BuildShutdown(false).request && OrderIs(BuildShutdown(false).request, ipc::Op::ShutdownDaemon, ipc::FlagArgs{false}),
+                     "F6.4c close: BuildShutdown(false) carries revert_all=false");
+    }
+    // 3. The drain is bounded by 1 s.
+    {
+        const bool ok = DrainAction(0, 0) == DrainStep::Done && DrainAction(2, 0) == DrainStep::Wait && DrainAction(1, kCloseDrainMs - 1) == DrainStep::Wait &&
+                        DrainAction(1, kCloseDrainMs) == DrainStep::GiveUp && DrainAction(0, 999999) == DrainStep::Done && kCloseDrainMs <= 1000;
+        RecordResult(ok, "F6.4c close: waits for the orders at most 1 s, then lets go");
+    }
+    // 4. Notices: each once per session, with the right order behind each button.
+    {
+        StartupNoticeTracker t;
+        StartupPending none;
+        const bool empty = !t.Next(none);
+
+        StartupPending p;
+        p.unclean_journal_count = 3;
+        p.offer_restore_point = true;
+        p.config_warning = "config.json tiene un valor fuera de rango";
+        auto j = t.Next(p);
+        auto r = t.Next(p);
+        auto c = t.Next(p);
+        auto again = t.Next(p);
+        const bool kinds = j && j->kind == NoticeKind::PendingJournal && r && r->kind == NoticeKind::RestorePointOffer && c &&
+                           c->kind == NoticeKind::ConfigWarning && !again;
+        RecordResult(empty && kinds, "F6.4c notices: journal, restore point and config warning each appear once, in that order");
+
+        bool journal_orders = false, restore_orders = false, config_text = false;
+        if (j) {
+            bool revert = false, discard = false, later = false;
+            for (const auto& ch : j->choices) {
+                if (OrderIs(ch.order, ipc::Op::ResolvePendingJournal, ipc::JournalChoiceArgs{ipc::JournalChoice::RevertAll})) revert = true;
+                else if (OrderIs(ch.order, ipc::Op::ResolvePendingJournal, ipc::JournalChoiceArgs{ipc::JournalChoice::Discard})) discard = true;
+                else if (!ch.order) later = true;
+            }
+            journal_orders = revert && discard && later && j->body.find("3") != std::string::npos;
+        }
+        if (r) {
+            bool yes = false, no = false, later = false;
+            for (const auto& ch : r->choices) {
+                if (OrderIs(ch.order, ipc::Op::AnswerRestorePointOffer, ipc::FlagArgs{true})) yes = true;
+                else if (OrderIs(ch.order, ipc::Op::AnswerRestorePointOffer, ipc::FlagArgs{false})) no = true;
+                else if (!ch.order) later = true;
+            }
+            restore_orders = yes && no && later;
+        }
+        if (c) config_text = c->body.find("fuera de rango") != std::string::npos && c->choices.size() == 1 && !c->choices[0].order;
+        RecordResult(journal_orders && restore_orders && config_text, "F6.4c notices: every button maps to its order (or only dismisses)");
+    }
+    // 5. A reconnect (the same pending data again) does not repeat a notice; a notice that is no longer pending is not made up.
+    {
+        StartupNoticeTracker t;
+        StartupPending p;
+        p.config_warning = "aviso";
+        const bool first = t.Next(p).has_value();
+        const bool second = t.Next(p).has_value();
+        StartupPending clean;
+        RecordResult(first && !second && !t.Next(clean), "F6.4c notices: once per session, nothing for a clean start");
+    }
+    // 6. A config warning is capped by the protocol; an over-long one still becomes one readable notice (no throw, no empty body).
+    {
+        StartupNoticeTracker t;
+        StartupPending p;
+        p.config_warning = std::string(512, 'x');
+        auto n = t.Next(p);
+        RecordResult(n && !n->body.empty() && !n->title.empty(), "F6.4c notices: a 512-byte warning is shown whole");
+    }
+    // 7. Safe mode alone is told once; with a pending journal it rides in that notice and is not a second dialog.
+    {
+        StartupNoticeTracker t;
+        StartupPending alone;
+        alone.safe_mode = true;
+        auto a = t.Next(alone);
+        StartupNoticeTracker t2;
+        StartupPending with_journal;
+        with_journal.safe_mode = true;
+        with_journal.unclean_journal_count = 1;
+        auto j = t2.Next(with_journal);
+        auto extra = t2.Next(with_journal);
+        RecordResult(a && a->kind == NoticeKind::SafeMode && j && j->kind == NoticeKind::PendingJournal && !extra,
+                     "F6.4c notices: safe mode is one notice, folded into the journal one when both apply");
+    }
+}
+
+} // namespace vftest

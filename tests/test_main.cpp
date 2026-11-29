@@ -230,6 +230,9 @@ int main() {
         {183, vftest::Test183},  // F6.4a pipe client on Windows
         {184, vftest::Test184},  // F6.4b remote cache (pure)
         {185, vftest::Test185},  // F6.4b review fixes (pure)
+        {186, vftest::Test186},  // F6.4c daemon activation states (pure)
+        {187, vftest::Test187},  // F6.4c close decision and start-up notices (pure)
+        {188, vftest::Test188},  // F6.4c GUI preferences file (pure)
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors

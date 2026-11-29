@@ -1,0 +1,151 @@
+#include "session/remote_lifecycle.hpp"
+
+namespace vegaflow::session::remote {
+
+namespace {
+
+OrderBuild MakeOrder(ipc::Op op, ipc::Payload payload) {
+    ipc::Request r;
+    r.op = op;
+    r.payload = std::move(payload);
+    OrderBuild b;
+    if (!ipc::EncodeRequest(r)) {
+        b.error = "Esa orden no es válida y no se envió";
+        return b;
+    }
+    b.request = std::move(r);
+    return b;
+}
+
+uint8_t BitOf(NoticeKind k) { return static_cast<uint8_t>(1u << static_cast<unsigned>(k)); }
+
+} // namespace
+
+// ---- DaemonLifecycle --------------------------------------------------------------------------------------------------
+
+void DaemonLifecycle::Observe(bool link_up, std::optional<LinkFailure> failure, uint64_t now_ms) {
+    if (link_up) {
+        state_ = DaemonState::Connected;
+        deadline_ms_.reset();
+        launch_failed_ = false;
+        return;
+    }
+    if (failure) {
+        observed_ = true;
+        not_running_ = *failure == LinkFailure::NotRunning;
+    }
+    // A hiccup (busy, timeout) of a connected daemon keeps "connected"; only a pipe that is gone means it stopped.
+    if (state_ == DaemonState::Connected && failure == LinkFailure::NotRunning) state_ = DaemonState::NoDaemon;
+    if (state_ == DaemonState::Launching && deadline_ms_ && now_ms >= *deadline_ms_) {
+        state_ = DaemonState::TimedOut;
+        deadline_ms_.reset();
+    }
+}
+
+bool DaemonLifecycle::BeginActivate() {
+    if (ButtonLabel().empty()) return false;
+    state_ = DaemonState::Launching;
+    deadline_ms_.reset(); // the wait starts when the launcher reports Started, not while the UAC prompt is open
+    launch_failed_ = false;
+    return true;
+}
+
+void DaemonLifecycle::OnLaunchResult(ports::LaunchOutcome outcome, uint64_t now_ms) {
+    if (state_ != DaemonState::Launching) return;
+    switch (outcome) {
+        case ports::LaunchOutcome::Started: deadline_ms_ = now_ms + kLaunchWaitMs; break;
+        case ports::LaunchOutcome::Cancelled: state_ = DaemonState::Cancelled; break;
+        case ports::LaunchOutcome::Failed:
+            state_ = DaemonState::NoDaemon;
+            launch_failed_ = true;
+            break;
+    }
+}
+
+std::string DaemonLifecycle::Message() const {
+    switch (state_) {
+        case DaemonState::Connected: return {};
+        case DaemonState::Launching: return kDaemonLaunching;
+        case DaemonState::Cancelled: return kActivationCancelled;
+        case DaemonState::TimedOut: return kActivationTimedOut;
+        case DaemonState::NoDaemon: return launch_failed_ ? kActivationFailed : (observed_ ? kDaemonInactive : "");
+    }
+    return {};
+}
+
+std::string DaemonLifecycle::ButtonLabel() const {
+    const bool idle = state_ == DaemonState::NoDaemon || state_ == DaemonState::Cancelled || state_ == DaemonState::TimedOut;
+    return idle && observed_ && not_running_ ? kActivateLabel : "";
+}
+
+// ---- Closing ----------------------------------------------------------------------------------------------------------
+
+CloseDecision DecideClose(bool daemon_connected, const GuiPrefs& prefs) {
+    if (!daemon_connected) return CloseDecision::CloseNow;
+    if (!prefs.close) return CloseDecision::Ask;
+    return *prefs.close == CloseMode::Keep ? CloseDecision::KeepAndClose : CloseDecision::GiveBackAndClose;
+}
+
+OrderBuild BuildShutdown(bool revert_all) { return MakeOrder(ipc::Op::ShutdownDaemon, ipc::FlagArgs{revert_all}); }
+
+std::vector<OrderBuild> CloseOrders(CloseMode mode) {
+    if (mode == CloseMode::Keep) return {};
+    return {MakeOrder(ipc::Op::GiveBackAll, ipc::Empty{}), BuildShutdown(true)};
+}
+
+// ---- Start-up notices -------------------------------------------------------------------------------------------------
+
+OrderBuild BuildPendingJournalChoice(ipc::JournalChoice choice) { return MakeOrder(ipc::Op::ResolvePendingJournal, ipc::JournalChoiceArgs{choice}); }
+OrderBuild BuildRestorePointAnswer(bool accepted) { return MakeOrder(ipc::Op::AnswerRestorePointOffer, ipc::FlagArgs{accepted}); }
+
+std::optional<StartupNotice> StartupNoticeTracker::Next(const StartupPending& s) {
+    auto take = [&](NoticeKind k) {
+        if (shown_ & BitOf(k)) return false;
+        shown_ |= BitOf(k);
+        return true;
+    };
+    if (s.unclean_journal_count > 0 && take(NoticeKind::PendingJournal)) {
+        StartupNotice n;
+        n.kind = NoticeKind::PendingJournal;
+        n.title = "Cierre anterior no limpio";
+        n.body = "Se detectó un cierre anterior no limpio (" + std::to_string(s.unclean_journal_count) + " cambios sin cerrar en el diario).";
+        if (s.safe_mode) {
+            n.body += "\n\nModo Seguro activado tras 2+ cierres anormales.";
+            shown_ |= BitOf(NoticeKind::SafeMode); // told here: not a second dialog
+        }
+        n.body += "\n\n¿Deseas devolver todos esos cambios a como estaban antes ahora?";
+        n.choices.push_back({"Devolver esos cambios", BuildPendingJournalChoice(ipc::JournalChoice::RevertAll).request});
+        n.choices.push_back({"Descartar el aviso", BuildPendingJournalChoice(ipc::JournalChoice::Discard).request});
+        n.choices.push_back({"Decidir después", std::nullopt});
+        return n;
+    }
+    if (s.offer_restore_point && take(NoticeKind::RestorePointOffer)) {
+        StartupNotice n;
+        n.kind = NoticeKind::RestorePointOffer;
+        n.title = "Punto de restauración opcional";
+        n.body = "¿Quieres crear un punto de restauración de Windows antes de que VegaFlow realice el primer cambio en el registro?";
+        n.choices.push_back({"Crear el punto", BuildRestorePointAnswer(true).request});
+        n.choices.push_back({"No crearlo", BuildRestorePointAnswer(false).request});
+        n.choices.push_back({"Decidir después", std::nullopt});
+        return n;
+    }
+    if (!s.config_warning.empty() && take(NoticeKind::ConfigWarning)) {
+        StartupNotice n;
+        n.kind = NoticeKind::ConfigWarning;
+        n.title = "config.json necesita tu atención";
+        n.body = s.config_warning;
+        n.choices.push_back({"Entendido", std::nullopt});
+        return n;
+    }
+    if (s.safe_mode && take(NoticeKind::SafeMode)) {
+        StartupNotice n;
+        n.kind = NoticeKind::SafeMode;
+        n.title = "Modo Seguro";
+        n.body = "Modo Seguro activo: VegaFlow no detecta ni cambia nada por su cuenta.";
+        n.choices.push_back({"Entendido", std::nullopt});
+        return n;
+    }
+    return std::nullopt;
+}
+
+} // namespace vegaflow::session::remote

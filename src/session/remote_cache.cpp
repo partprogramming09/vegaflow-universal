@@ -282,6 +282,11 @@ ConfigScreenModel RemoteCache::Config() const { std::lock_guard<std::mutex> l(m_
 ProgramsScreenModel RemoteCache::Programs() const { std::lock_guard<std::mutex> l(m_); return programs_; }
 GamesScreenModel RemoteCache::Games() const { std::lock_guard<std::mutex> l(m_); return games_; }
 bool RemoteCache::LinkUp() const { std::lock_guard<std::mutex> l(m_); return link_up_; }
+std::optional<LinkFailure> RemoteCache::LinkDownReason() const {
+    std::lock_guard<std::mutex> l(m_);
+    if (link_up_ || !ever_failed_) return std::nullopt;
+    return failure_;
+}
 size_t RemoteCache::QueuedOrders() const { std::lock_guard<std::mutex> l(m_); return queue_.size(); }
 
 std::string RemoteCache::BannerLocked() const {

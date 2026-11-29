@@ -133,6 +133,8 @@ public:
     // is queued or unanswered is ignored (kAlreadyInFlight).
     SubmitResult SubmitToggle(ipc::SettingId id, uint64_t now_ms);
     bool LinkUp() const;
+    // Why the link is down (nullopt while it is up or before the first failure): what the activation logic needs.
+    std::optional<LinkFailure> LinkDownReason() const;
     // The banner text when the link is not up, "" when it is.
     std::string Banner() const;
 

@@ -63,6 +63,8 @@ src src/session/startup_prompts.cpp
 src src/session/system_info.cpp
 src src/session/gui_cadence.cpp
 src src/session/remote_cache.cpp
+src src/session/remote_lifecycle.cpp
+src src/session/gui_prefs.cpp
 src src/session/window_fit.cpp
 src src/session/memory_screen.cpp
 src src/session/sidebar_nav.cpp
@@ -107,6 +109,8 @@ test tests/unit/ui_identity_unit_tests.cpp
 test tests/unit/wake_loop_unit_tests.cpp
 test tests/unit/command_mailbox_unit_tests.cpp
 test tests/unit/remote_cache_unit_tests.cpp
+test tests/unit/remote_lifecycle_unit_tests.cpp
+test tests/unit/gui_prefs_unit_tests.cpp
 
 exclude tests/unit/cli_forward_unit_tests.cpp compile
 exclude tests/unit/device_profile_unit_tests.cpp compile
