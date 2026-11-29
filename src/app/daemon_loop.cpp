@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <string>
 
 #include "windows/privileges.hpp"
@@ -22,16 +23,21 @@
 #include "ports/text_convert.hpp"
 #include "windows/event_sources.hpp"
 #include "session/wake_loop.hpp"
+#include "app/daemon_control.hpp"
+#include "session/command_mailbox.hpp"
+#include "windows/ipc_pipe_server.hpp"
 
 namespace vegaflow::app {
 
 int RunDaemon(
     AppConfig& config,
+    ConfigStore& config_store,
     vegaflow::SystemHardwareProfile& hw,
     vegaflow::CpuOrchestrator& cpu_orchestrator,
     vegaflow::MemoryManager& mem_mgr,
     const vegaflow::PrivilegeStatus& priv,
     bool once_mode,
+    bool ipc,
     bool safe_mode,
     const std::string& safe_reason) {
     using namespace vegaflow;
@@ -93,8 +99,19 @@ int RunDaemon(
         std::cerr << "[WARN] Failed to set console control handler.\n";
     }
 
+    // F6.3c: with --ipc the pipe thread leaves requests in a mailbox and rings this auto-reset event; the loop thread runs them.
+    // Without --ipc (or without elevation) nothing of the IPC is created.
+    const bool ipc_enabled = ipc && priv.is_elevated;
+    if (ipc && !priv.is_elevated) {
+        std::cerr << "[WARN] --ipc needs Administrator privileges: the daemon continues without the pipe.\n";
+    }
+    HANDLE command_event = ipc_enabled ? CreateEventW(nullptr, FALSE, FALSE, nullptr) : nullptr;
+    if (ipc_enabled && !command_event) {
+        std::cerr << "[WARN] Could not create the command event (error " << GetLastError() << "): the daemon continues without the pipe.\n";
+    }
+
     // E2.4: created on this thread, which is the one that waits (the hook and the message window need its queue).
-    WindowsEventSource event_source(g_stop_event);
+    WindowsEventSource event_source(g_stop_event, command_event);
 
     std::cout << "================================================================================\n";
     std::cout << "            VEGAFLOW DAEMON INITIALIZED                                    \n";
@@ -116,6 +133,17 @@ int RunDaemon(
     std::cout << "  Press Ctrl+C to terminate cleanly.\n";
     std::cout << "================================================================================\n";
 
+    // Declared after everything ControlSurface references (config, hw, mem_mgr, cpu_orchestrator, gfx, file_system, reg, the
+    // game state above), so they are destroyed first, in reverse order: server, mailbox, control.
+    std::unique_ptr<DaemonControl> control;
+    std::unique_ptr<session::CommandMailbox> mailbox;
+    std::unique_ptr<IpcPipeServer> pipe_server;
+    // Stops every way in: no new request is taken and the pipe thread is gone before the loop reverts anything.
+    // Close first so a pipe thread waiting for its answer returns at once and Stop() can join it.
+    auto stop_ipc = [&] {
+        if (mailbox) mailbox->Close();
+        if (pipe_server) pipe_server->Stop();
+    };
     session::WakeLoopHooks hooks;
     hooks.should_stop = [] { return !g_running.load(); };
     hooks.game_active = [&] { return game_active; };
@@ -134,9 +162,33 @@ int RunDaemon(
             policy = HardwareProfiler::BuildOptimizationPolicy(hw);
             gfx.Rebind(hw, policy);
             mem_mgr.SetTargetLuid(hw.primary_gpu.luid);
+            if (control) control->SetPolicy(policy);
         }
     };
+    if (command_event) {
+        DaemonControlDeps deps{config, config_store, hw, cpu_orchestrator, mem_mgr, gfx, file_system, reg, policy,
+                               steam_games, game_active, active_game_pid, active_game_exe, active_game_api, safe_mode, priv,
+                               SteadyClock::Instance(),
+                               [] { g_running.store(false); if (g_stop_event) SetEvent(g_stop_event); }};
+        control = std::make_unique<DaemonControl>(deps);
+        mailbox = std::make_unique<session::CommandMailbox>([command_event] { SetEvent(command_event); });
+        IpcPipeServerOptions options;
+        options.log = [](const std::string& m) { std::cerr << "[IPC] " << m << "\n"; };
+        pipe_server = std::make_unique<IpcPipeServer>(*mailbox, options);
+        std::string error;
+        if (pipe_server->Start(&error)) {
+            hooks.drain_commands = [&] { mailbox->Drain(*control); };
+            std::cout << "  IPC pipe      : serving the 27 orders (--ipc)\n";
+        } else {
+            // Name taken or the pipe could not be created: the daemon is useful without it.
+            std::cerr << "[WARN] IPC pipe could not start (" << error << "): the daemon continues without --ipc.\n";
+            pipe_server.reset();
+            mailbox.reset();
+            control.reset();
+        }
+    }
     hooks.cleanup = [&] {
+    stop_ipc();
     std::cout << "\n[INFO] Shutdown signal received. Cleaning up resources...\n";
     if (!safe_mode) {
         if (game_active) {
@@ -158,6 +210,15 @@ int RunDaemon(
         std::cerr << "[WARN] The wait loop ended without a stop request (the wait itself failed, error " << GetLastError() << ").\n";
     }
 
+    // The cleanup hook already stopped the pipe; now the objects go, then the event they rang.
+    stop_ipc();
+    pipe_server.reset();
+    mailbox.reset();
+    control.reset();
+    if (command_event) {
+        CloseHandle(command_event);
+        command_event = nullptr;
+    }
     if (g_stop_event) {
         CloseHandle(g_stop_event);
         g_stop_event = nullptr;

@@ -13,11 +13,13 @@ namespace vegaflow::app {
 
 int RunDaemon(
     AppConfig& config,
+    ConfigStore& config_store,
     vegaflow::SystemHardwareProfile& hw,
     vegaflow::CpuOrchestrator& cpu_orchestrator,
     vegaflow::MemoryManager& mem_mgr,
     const vegaflow::PrivilegeStatus& priv,
     bool once_mode,
+    bool ipc = false,  // --ipc (F6.3c): also serve the GUI<->daemon pipe; needs elevation, ignored with --once
     bool safe_mode = false,
     const std::string& safe_reason = {});
 

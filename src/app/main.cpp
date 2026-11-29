@@ -236,5 +236,5 @@ int main(int argc, char* argv[]) {
         return RunGuiMode(config, config_store, hw, cpu_orchestrator, mem_mgr, safe_mode, journal_warning);
     }
 
-    return RunDaemon(config, hw, cpu_orchestrator, mem_mgr, priv, opts.once_flag, safe_mode, safe_reason);
+    return RunDaemon(config, config_store, hw, cpu_orchestrator, mem_mgr, priv, opts.once_flag, opts.ipc_flag, safe_mode, safe_reason);
 }
