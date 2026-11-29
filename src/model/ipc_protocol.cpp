@@ -147,7 +147,8 @@ Reject ParsePayload(Op op, const uint8_t* data, size_t size, Payload* out) {
             if (!ReadEnum(r, kConfigNumberIdCount, &a.id, &why)) return why;
             a.value = r.U32();
             if (r.Failed()) return Reject::Truncated;
-            if (a.value < kMinPollIntervalMs || a.value > kMaxPollIntervalMs) return Reject::OutOfRange;
+            const NumberLimits range = NumberRange(a.id);
+            if (a.value < range.min || a.value > range.max) return Reject::OutOfRange;
             *out = a;
             break;
         }

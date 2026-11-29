@@ -65,8 +65,8 @@ std::vector<Request> AllRequests() {
         r(Op::RestoreAffinity, Empty{}),
         r(Op::UndoOne, JournalArgs{0xFFFFFFFFFFFFFFFFULL}),
         r(Op::GiveBackAll, Empty{}),
-        r(Op::SetConfigNumber, ConfigNumberArgs{ConfigNumberId::PollIntervalMs, 1500}),
-        r(Op::SetConfigToggle, ConfigToggleArgs{ConfigToggleId::AutoGameDvrOff, false}),
+        r(Op::SetConfigNumber, ConfigNumberArgs{ConfigNumberId::PollInterval, 1500}),
+        r(Op::SetConfigToggle, ConfigToggleArgs{ConfigToggleId::HeavyWorkAsGame, false}),
         r(Op::SetCategoryAction, CategoryActionArgs{Category::CloudSync, Action::Throttle}),
         r(Op::EditException, ExceptionArgs{"My Game-2.exe", Action::EcoOnly, false}),
         r(Op::EditManualGame, ManualGameArgs{"juego.EXE", true}),
@@ -223,6 +223,21 @@ void Test172() {
     check(Why(Req(kMan, Cat(Bytes{0}, Name("9 a-b_c.exe")))) == Reject::None, "stem starting with a digit");
     check(Why(Req(kNum, Cat(Bytes{0}, Bytes{250, 0, 0, 0}))) == Reject::None, "poll interval 250");
     check(Why(Req(kNum, Cat(Bytes{0}, Bytes{0x60, 0xEA, 0, 0}))) == Reject::None, "poll interval 60000");
+    // F6.3a: every config number has its own range (the ones config_rules.rs enforces); the id after the last is a BadEnum.
+    {
+        struct Edge { uint8_t id; uint32_t min, max; };
+        const Edge edges[] = {{0, 250, 60000}, {1, 128, 1048576}, {2, 128, 1048576}, {3, 10, 3600}, {4, 1, 100000}};
+        check(kConfigNumberIdCount == 5, "five config numbers");
+        for (const Edge& e : edges) {
+            auto num = [&](uint32_t v) { Bytes p{e.id}; Put32(p, v); return Why(Req(kNum, p)); };
+            check(num(e.min) == Reject::None && num(e.max) == Reject::None, "number id " + std::to_string(e.id) + " edges accepted");
+            check(num(e.min - 1) == Reject::OutOfRange && num(e.max + 1) == Reject::OutOfRange, "number id " + std::to_string(e.id) + " outside refused");
+            const ConfigNumberId id = static_cast<ConfigNumberId>(e.id);
+            check(NumberRange(id).min == e.min && NumberRange(id).max == e.max, "NumberRange matches");
+        }
+        check(Why(Req(kNum, Cat(Bytes{5}, Bytes{250, 0, 0, 0}))) == Reject::BadEnum, "config number id 5");
+        check(kSettingIdCount == 11 && kConfigToggleIdCount == 2 && kCategoryCount == 7, "enum sizes are the real id lists");
+    }
     check(!EncodeRequest(Request{1, Op::EditManualGame, ManualGameArgs{"a..b.exe", false}}).has_value(), "encode stem with ..");
     check(!EncodeRequest(Request{1, Op::SetConfigToggle, ConfigToggleArgs{static_cast<ConfigToggleId>(kConfigToggleIdCount), true}}).has_value(),
           "encode toggle id out of range");

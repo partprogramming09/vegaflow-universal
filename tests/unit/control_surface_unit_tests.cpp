@@ -140,9 +140,9 @@ std::vector<Row> Rows() {
         {"UndoOne 7", Op::UndoOne, ipc::JournalArgs{7}, nullptr, [](Rig& r) { return r.hook_log == std::vector<std::string>{"undo:7"}; }},
         {"GiveBackAll (audited)", Op::GiveBackAll, ipc::Empty{}, nullptr,
          [=](Rig& r) { return r.hook_log == std::vector<std::string>{"giveback"} && audit_has(r, "GiveBackAll"); }},
-        {"SetConfigNumber poll 2500 ms", Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollIntervalMs, 2500}, nullptr,
+        {"SetConfigNumber poll 2500 ms", Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, 2500}, nullptr,
          [](Rig& r) { return r.config.poll_interval_ms == 2500; }},
-        {"SetConfigToggle restrict cpu sets", Op::SetConfigToggle, ipc::ConfigToggleArgs{ipc::ConfigToggleId::RestrictGameCpuSets, true}, nullptr,
+        {"SetConfigToggle restrict cpu sets", Op::SetConfigToggle, ipc::ConfigToggleArgs{ipc::ConfigToggleId::RestrictCpuSets, true}, nullptr,
          [](Rig& r) { return r.config.restrict_game_cpu_sets; }},
         {"SetCategoryAction music throttle", Op::SetCategoryAction, ipc::CategoryActionArgs{ipc::Category::Music, ipc::Action::Throttle}, nullptr,
          [](Rig& r) { return r.config.process_policy.category_actions.music == vegaflow::ProcessAction::Throttle; }},
@@ -202,44 +202,63 @@ void Test174() {
         RecordResult(rows.size() == 21 && bad == 0, "Test 174.1: the 21 write orders reach their action with the expected arguments (21 rows)", first_bad);
     }
 
-    // 2. The six SettingIds reach the id the Ajustes screen uses (read back from the audit line Set writes).
+    // 2. Every SettingId reaches the text id the Ajustes screen uses, and the real SettingsActions knows it (it does not
+    //    answer "no tiene interruptor"). A drifting id breaks this table.
     {
-        const char* want[] = {"vram_reporting", "priority_separation", "game_dvr", "power_profile", "engine_presets", "memory_compression_off"};
+        const char* want[] = {"vram_reporting", "amd_driver_profile", "mpo_disabled", "memory_compression_off", "power_profile", "mmcss_gaming",
+                              "priority_separation", "paging_shield", "game_dvr", "engine_presets", "fse_compat"};
         size_t bad = 0;
         for (uint8_t i = 0; i < ipc::kSettingIdCount; ++i) {
             Rig r;
-            r.Do(Op::SetSetting, ipc::SettingArgs{static_cast<ipc::SettingId>(i), true});
+            const auto rsp = r.Do(Op::SetSetting, ipc::SettingArgs{static_cast<ipc::SettingId>(i), true});
             bool found = false;
-            for (const auto& l : r.audit) if (l.find(std::string("Ajustes: ") + want[i] + " activar") == 0) found = true;
-            if (!found) ++bad;
+            for (const auto& l : r.audit) {
+                if (l.find(std::string("Ajustes: ") + want[i] + " activar: ") == 0) found = l.find("no tiene interruptor") == std::string::npos;
+            }
+            // engine_presets goes to its own callback (no audit line from Set when it answers through the port)
+            if (!Ok(rsp) || !(found || (i == static_cast<uint8_t>(ipc::SettingId::EnginePresets) && r.engine_log.size() == 1))) ++bad;
         }
-        RecordResult(bad == 0, "Test 174.2: each SettingId maps to the text id of its Ajustes row");
+        RecordResult(ipc::kSettingIdCount == 11 && bad == 0, "Test 174.2: each of the 11 SettingIds maps to the id SettingsActions::Set recognises");
     }
 
-    // 3. Config numbers, toggles and categories: every id is mapped; the auto_* flags the actions do not know are refused.
+    // 3. Every ConfigToggleId, ConfigNumberId and Category reaches the id the real ConfigActions recognises: ok, and the
+    //    config really changed (a refused or unknown id would leave it as it was).
     {
-        Rig r;
-        const bool cats = [&] {
-            const char* names[] = {"recording_streaming", "calls_voice", "messaging", "browsers", "stores_launchers", "music", "cloud_sync"};
-            (void)names;
-            for (uint8_t i = 0; i < ipc::kCategoryCount; ++i) {
-                if (!Ok(r.Do(Op::SetCategoryAction, ipc::CategoryActionArgs{static_cast<ipc::Category>(i), ipc::Action::EcoOnly}))) return false;
-                r.clock.Advance(std::chrono::seconds(1));
-            }
-            const auto& c = r.config.process_policy.category_actions;
-            return c.recording_streaming == vegaflow::ProcessAction::EcoOnly && c.cloud_sync == vegaflow::ProcessAction::EcoOnly &&
-                   c.browsers == vegaflow::ProcessAction::EcoOnly && c.music == vegaflow::ProcessAction::EcoOnly;
-        }();
-        const size_t w = r.Writes();
-        bool auto_refused = true;
-        for (uint8_t i = 1; i < ipc::kConfigToggleIdCount; ++i) {
-            const auto id = static_cast<ipc::ConfigToggleId>(i);
-            const Reject want = id == ipc::ConfigToggleId::AutoEnginePresets ? Reject::None : Reject::Refused;
-            const auto rsp = r.Do(Op::SetConfigToggle, ipc::ConfigToggleArgs{id, true});
-            if (want == Reject::None ? !Ok(rsp) : !Rejected(rsp, want)) auto_refused = false;
+        size_t bad = 0;
+        {
+            Rig r;
+            const bool a = Ok(r.Do(Op::SetConfigToggle, ipc::ConfigToggleArgs{ipc::ConfigToggleId::RestrictCpuSets, true})) && r.config.restrict_game_cpu_sets;
+            r.clock.Advance(std::chrono::seconds(1));
+            const bool b = Ok(r.Do(Op::SetConfigToggle, ipc::ConfigToggleArgs{ipc::ConfigToggleId::HeavyWorkAsGame, true})) && r.config.process_policy.heavy_work_as_game;
+            bad += (a ? 0 : 1) + (b ? 0 : 1);
         }
-        RecordResult(cats && auto_refused && r.engine_log.size() == 1 && r.Writes() == w,
-                     "Test 174.3: all categories map; auto_engine_presets goes to its Ajustes row; the other auto_* flags are refused without writing");
+        struct Num { ipc::ConfigNumberId id; uint32_t value; std::function<bool(const vegaflow::app::AppConfig&)> seen; };
+        const Num nums[] = {
+            {ipc::ConfigNumberId::PollInterval, 2500, [](const auto& c) { return c.poll_interval_ms == 2500; }},
+            {ipc::ConfigNumberId::MinFreeRam, 2048, [](const auto& c) { return c.memory.min_free_ram_mb == 2048; }},
+            {ipc::ConfigNumberId::MinStandby, 3000, [](const auto& c) { return c.memory.min_standby_mb == 3000; }},
+            {ipc::ConfigNumberId::Cooldown, 120, [](const auto& c) { return c.memory.cooldown_seconds == 120; }},
+            {ipc::ConfigNumberId::MaxDiskRead, 40, [](const auto& c) { return c.memory.max_game_disk_read_bytes_per_sec == 40ULL * 1024 * 1024; }},
+        };
+        for (const Num& n : nums) {
+            Rig r;
+            if (!Ok(r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{n.id, n.value})) || !n.seen(r.config)) ++bad;
+        }
+        // 1500 ms is "1,5" seconds for the screen, not 1500 seconds.
+        {
+            Rig r;
+            if (!Ok(r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, 1500}))) ++bad;
+            if (r.config.poll_interval_ms != 1500) ++bad;
+        }
+        const ipc::Category cats[] = {ipc::Category::RecordingStreaming, ipc::Category::CallsVoice, ipc::Category::Messaging, ipc::Category::Browsers,
+                                      ipc::Category::StoresLaunchers, ipc::Category::Music, ipc::Category::CloudSync};
+        for (ipc::Category c : cats) {
+            Rig r;
+            const auto before = r.Writes();
+            if (!Ok(r.Do(Op::SetCategoryAction, ipc::CategoryActionArgs{c, ipc::Action::Throttle})) || r.Writes() == before) ++bad;
+        }
+        RecordResult(ipc::kConfigToggleIdCount == 2 && ipc::kConfigNumberIdCount == 5 && ipc::kCategoryCount == 7 && bad == 0,
+                     "Test 174.3: every config toggle, number and category id reaches an id the real ConfigActions recognises", std::to_string(bad));
     }
 
     // 4. A write order whose hook is missing answers Refused and does nothing (and writes no audit line).
@@ -283,7 +302,7 @@ void Test174() {
         f.fs.fail_write = true;
         f.fs.fail_replace = true;
         const size_t before = f.config.poll_interval_ms;
-        const bool failed = Rejected(f.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollIntervalMs, 2500}), Reject::Refused);
+        const bool failed = Rejected(f.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, 2500}), Reject::Refused);
         RecordResult(failed && f.config.poll_interval_ms == before, "Test 174.6: an edit that could not be saved is Refused and the config stays as it was");
     }
 
@@ -320,7 +339,7 @@ void Test174() {
         const bool burst = ok == 60 && Rejected(purge(), Reject::LimitReached) && r.hook_log.size() == 60;
         // A rejected write changes nothing, a read is not counted, and nothing was audited by the rejected order.
         const size_t w = r.Writes();
-        const auto cfg_rsp = r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollIntervalMs, 2500});
+        const auto cfg_rsp = r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::PollInterval, 2500});
         const bool unchanged = Rejected(cfg_rsp, Reject::LimitReached) && r.config.poll_interval_ms == 1500 && r.Writes() == w;
         const bool reads_free = Ok(r.Do(Op::GetStatus, ipc::Empty{}));
         r.clock.Advance(std::chrono::seconds(1));

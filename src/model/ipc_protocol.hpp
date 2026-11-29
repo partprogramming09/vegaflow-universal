@@ -29,8 +29,6 @@ inline constexpr size_t kHeaderBytes = 16;
 inline constexpr size_t kMaxPayloadBytes = 4096;           // a REQUEST payload
 inline constexpr size_t kMaxResponsePayloadBytes = 65536;  // a RESPONSE payload (status byte + body): lists of games, history
 inline constexpr size_t kMaxNameBytes = 64;
-inline constexpr uint32_t kMinPollIntervalMs = 250;
-inline constexpr uint32_t kMaxPollIntervalMs = 60000;
 
 // Why a frame was refused. The first ten come from the decoder; the last two are the server's own refusals.
 enum class Reject : uint8_t {
@@ -98,16 +96,32 @@ inline constexpr std::array<Op, 27> kAllOps = {
 bool IsRead(Op op);
 bool IsKnownOp(uint16_t value);
 
-// Closed ids (one byte on the wire). Members are provisional names for what the server maps to its own switches.
-enum class SettingId : uint8_t { VramReporting = 0, PrioritySeparation, GameDvrOff, PowerProfile, EnginePresets, MemoryCompression };
-enum class ConfigNumberId : uint8_t { PollIntervalMs = 0 };
+// Closed ids (one byte on the wire). Each member IS one text id the daemon's actions accept (SettingsActions::Set,
+// ConfigActions, SetCategoryAction); the server maps member -> text id and a test checks every member against the real action.
+// Wire numbers are the declaration order. (F6.3a: the F6.1 names were provisional and are replaced by the real ids.)
+enum class SettingId : uint8_t {
+    VramReporting = 0,  // vram_reporting
+    AmdDriverProfile,   // amd_driver_profile
+    MpoDisabled,        // mpo_disabled
+    MemoryCompressionOff, // memory_compression_off (on = compression off)
+    PowerProfile,       // power_profile
+    MmcssGaming,        // mmcss_gaming
+    PrioritySeparation, // priority_separation
+    PagingShield,       // paging_shield
+    GameDvr,            // game_dvr
+    EnginePresets,      // engine_presets
+    FseCompat           // fse_compat
+};
+enum class ConfigNumberId : uint8_t {
+    PollInterval = 0, // poll_interval: milliseconds on the wire (the screen takes seconds)
+    MinFreeRam,       // min_free_ram: MB
+    MinStandby,       // min_standby: MB
+    Cooldown,         // cooldown: seconds
+    MaxDiskRead       // max_disk_read: MB/s
+};
 enum class ConfigToggleId : uint8_t {
-    RestrictGameCpuSets = 0,
-    AutoVramReporting,
-    AutoPrioritySeparation,
-    AutoGameDvrOff,
-    AutoPowerProfile,
-    AutoEnginePresets
+    RestrictCpuSets = 0, // restrict_cpu_sets
+    HeavyWorkAsGame      // heavy_work_as_game
 };
 enum class Category : uint8_t { RecordingStreaming = 0, CallsVoice, Messaging, Browsers, StoresLaunchers, Music, CloudSync };
 // The three choices of the Programs screen; "boost as game" is not an action a person can ask for.
@@ -115,12 +129,34 @@ enum class Action : uint8_t { DoNotTouch = 0, EcoOnly = 1, Throttle = 2 };
 enum class JournalChoice : uint8_t { RevertAll = 0, Discard = 1 };
 
 // How many members each enum has: the decoder's bounds. Keep each equal to its last member + 1.
-inline constexpr uint8_t kSettingIdCount = static_cast<uint8_t>(SettingId::MemoryCompression) + 1;
-inline constexpr uint8_t kConfigNumberIdCount = static_cast<uint8_t>(ConfigNumberId::PollIntervalMs) + 1;
-inline constexpr uint8_t kConfigToggleIdCount = static_cast<uint8_t>(ConfigToggleId::AutoEnginePresets) + 1;
+inline constexpr uint8_t kSettingIdCount = static_cast<uint8_t>(SettingId::FseCompat) + 1;
+inline constexpr uint8_t kConfigNumberIdCount = static_cast<uint8_t>(ConfigNumberId::MaxDiskRead) + 1;
+inline constexpr uint8_t kConfigToggleIdCount = static_cast<uint8_t>(ConfigToggleId::HeavyWorkAsGame) + 1;
 inline constexpr uint8_t kCategoryCount = static_cast<uint8_t>(Category::CloudSync) + 1;
 inline constexpr uint8_t kActionCount = static_cast<uint8_t>(Action::Throttle) + 1;
 inline constexpr uint8_t kJournalChoiceCount = static_cast<uint8_t>(JournalChoice::Discard) + 1;
+
+// Allowed values per config number (inclusive). Poll interval: what a person can sensibly choose, 0.25 s to 1 min. The
+// others are the bounds of the Rust rules that ConfigStore::Save enforces (policy/config_rules.rs), so the decoder never
+// lets through a value the save would refuse for its range.
+inline constexpr uint32_t kMinPollIntervalMs = 250;
+inline constexpr uint32_t kMaxPollIntervalMs = 60000;
+inline constexpr uint32_t kMinFreeRamMb = 128, kMaxFreeRamMb = 1048576;
+inline constexpr uint32_t kMinStandbyMb = 128, kMaxStandbyMb = 1048576;
+inline constexpr uint32_t kMinCooldownSeconds = 10, kMaxCooldownSeconds = 3600;
+inline constexpr uint32_t kMinDiskReadMbS = 1, kMaxDiskReadMbS = 100000;
+
+struct NumberLimits { uint32_t min; uint32_t max; };
+constexpr NumberLimits NumberRange(ConfigNumberId id) {
+    switch (id) {
+        case ConfigNumberId::PollInterval: return {kMinPollIntervalMs, kMaxPollIntervalMs};
+        case ConfigNumberId::MinFreeRam: return {kMinFreeRamMb, kMaxFreeRamMb};
+        case ConfigNumberId::MinStandby: return {kMinStandbyMb, kMaxStandbyMb};
+        case ConfigNumberId::Cooldown: return {kMinCooldownSeconds, kMaxCooldownSeconds};
+        case ConfigNumberId::MaxDiskRead: return {kMinDiskReadMbS, kMaxDiskReadMbS};
+    }
+    return {0, 0};
+}
 
 // Payloads. One struct per shape; several orders share one.
 struct Empty { bool operator==(const Empty&) const = default; };
@@ -128,11 +164,11 @@ struct HistoryArgs { uint64_t since_revision = 0; bool operator==(const HistoryA
 struct SettingArgs { SettingId id = SettingId::VramReporting; bool value = false; bool operator==(const SettingArgs&) const = default; };
 struct JournalArgs { uint64_t journal_id = 0; bool operator==(const JournalArgs&) const = default; }; // != 0
 struct ConfigNumberArgs {
-    ConfigNumberId id = ConfigNumberId::PollIntervalMs;
+    ConfigNumberId id = ConfigNumberId::PollInterval;
     uint32_t value = 0;
     bool operator==(const ConfigNumberArgs&) const = default;
 };
-struct ConfigToggleArgs { ConfigToggleId id = ConfigToggleId::RestrictGameCpuSets; bool value = false; bool operator==(const ConfigToggleArgs&) const = default; };
+struct ConfigToggleArgs { ConfigToggleId id = ConfigToggleId::RestrictCpuSets; bool value = false; bool operator==(const ConfigToggleArgs&) const = default; };
 struct CategoryActionArgs {
     Category category = Category::RecordingStreaming;
     Action action = Action::DoNotTouch;

@@ -27,16 +27,41 @@ bool Saved(const std::string& said) { return said.rfind("Guardado", 0) == 0 || s
 
 Reject FromSaved(const std::string& said) { return Saved(said) ? Reject::None : Reject::Refused; }
 
-// The text ids of the screens (Ajustes, Configuración, Programas). Closed enums on the wire, plain text inside.
+// The text ids of the screens (Ajustes, Configuración, Programas). Closed enums on the wire, plain text inside; each id is
+// one the real action recognises (tests/unit/control_surface_unit_tests.cpp checks every member against it).
 const char* SettingText(ipc::SettingId id) {
     switch (id) {
         case ipc::SettingId::VramReporting: return "vram_reporting";
-        case ipc::SettingId::PrioritySeparation: return "priority_separation";
-        case ipc::SettingId::GameDvrOff: return "game_dvr";
-        case ipc::SettingId::PowerProfile: return "power_profile";
-        case ipc::SettingId::EnginePresets: return "engine_presets";
+        case ipc::SettingId::AmdDriverProfile: return "amd_driver_profile";
+        case ipc::SettingId::MpoDisabled: return "mpo_disabled";
         // E2.2: the row is "off", so value=true turns compression OFF, as on the screen.
-        case ipc::SettingId::MemoryCompression: return "memory_compression_off";
+        case ipc::SettingId::MemoryCompressionOff: return "memory_compression_off";
+        case ipc::SettingId::PowerProfile: return "power_profile";
+        case ipc::SettingId::MmcssGaming: return "mmcss_gaming";
+        case ipc::SettingId::PrioritySeparation: return "priority_separation";
+        case ipc::SettingId::PagingShield: return "paging_shield";
+        case ipc::SettingId::GameDvr: return "game_dvr";
+        case ipc::SettingId::EnginePresets: return "engine_presets";
+        case ipc::SettingId::FseCompat: return "fse_compat";
+    }
+    return nullptr;
+}
+
+const char* NumberText(ipc::ConfigNumberId id) {
+    switch (id) {
+        case ipc::ConfigNumberId::PollInterval: return "poll_interval";
+        case ipc::ConfigNumberId::MinFreeRam: return "min_free_ram";
+        case ipc::ConfigNumberId::MinStandby: return "min_standby";
+        case ipc::ConfigNumberId::Cooldown: return "cooldown";
+        case ipc::ConfigNumberId::MaxDiskRead: return "max_disk_read";
+    }
+    return nullptr;
+}
+
+const char* ToggleText(ipc::ConfigToggleId id) {
+    switch (id) {
+        case ipc::ConfigToggleId::RestrictCpuSets: return "restrict_cpu_sets";
+        case ipc::ConfigToggleId::HeavyWorkAsGame: return "heavy_work_as_game";
     }
     return nullptr;
 }
@@ -64,11 +89,16 @@ int ActionNumber(ipc::Action a) {
     return -1;
 }
 
-// The screen takes seconds as text ("2.5"); the wire carries milliseconds.
+// The screen takes seconds as text ("1,5"); the wire carries milliseconds for the poll interval.
 std::string MsAsSeconds(uint32_t ms) {
-    std::string frac = std::to_string(ms % 1000);
-    frac.insert(0, 3 - frac.size(), '0');
-    return std::to_string(ms / 1000) + "." + frac;
+    std::string out = std::to_string(ms / 1000);
+    if (ms % 1000 != 0) {
+        std::string frac = std::to_string(ms % 1000);
+        frac.insert(0, 3 - frac.size(), '0');
+        while (frac.back() == '0') frac.pop_back();
+        out += "," + frac;
+    }
+    return out;
 }
 
 bool SameExe(const std::wstring& a, const std::string& utf8) { return app::EqualsIgnoreCase(a, app::Utf8ToWide(utf8)); }
@@ -194,23 +224,16 @@ Reject ControlSurface::Dispatch(const ipc::Request& request) {
             return Reject::None;
         case Op::SetConfigNumber: {
             const auto* a = std::get_if<ipc::ConfigNumberArgs>(&p);
-            if (!a || a->id != ipc::ConfigNumberId::PollIntervalMs) return Reject::Refused;
-            return FromSaved(config_actions_.SetNumber("poll_interval", MsAsSeconds(a->value)));
+            const char* id = a ? NumberText(a->id) : nullptr;
+            if (!id) return Reject::Refused;
+            const std::string text = a->id == ipc::ConfigNumberId::PollInterval ? MsAsSeconds(a->value) : std::to_string(a->value);
+            return FromSaved(config_actions_.SetNumber(id, text));
         }
         case Op::SetConfigToggle: {
             const auto* a = std::get_if<ipc::ConfigToggleArgs>(&p);
-            if (!a) return Reject::Refused;
-            switch (a->id) {
-                case ipc::ConfigToggleId::RestrictGameCpuSets: return FromSaved(config_actions_.SetToggle("restrict_cpu_sets", a->value));
-                // The one auto_* flag the GUI sets today: its Ajustes row saves auto_engine_presets in config.json.
-                case ipc::ConfigToggleId::AutoEnginePresets: settings_.Set("engine_presets", a->value); return Reject::None;
-                // ConfigActions has no id for these four (the GUI never edits them): refused until it does.
-                case ipc::ConfigToggleId::AutoVramReporting:
-                case ipc::ConfigToggleId::AutoPrioritySeparation:
-                case ipc::ConfigToggleId::AutoGameDvrOff:
-                case ipc::ConfigToggleId::AutoPowerProfile: return Reject::Refused;
-            }
-            return Reject::Refused;
+            const char* id = a ? ToggleText(a->id) : nullptr;
+            if (!id) return Reject::Refused;
+            return FromSaved(config_actions_.SetToggle(id, a->value));
         }
         case Op::SetCategoryAction: {
             const auto* a = std::get_if<ipc::CategoryActionArgs>(&p);
