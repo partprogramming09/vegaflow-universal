@@ -3,6 +3,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <stdexcept>
 #include <cstdint>
 #include <mutex>
 #include <set>
@@ -44,6 +46,17 @@ public:
     std::mutex m;
     std::vector<uint32_t> ran;
     std::set<std::thread::id> threads;
+};
+
+// One-shot event for deterministic hand-offs between the test threads.
+class Latch {
+public:
+    void Set() { { std::lock_guard<std::mutex> l(m_); set_ = true; } cv_.notify_all(); }
+    void Wait() { std::unique_lock<std::mutex> l(m_); cv_.wait(l, [&] { return set_; }); }
+private:
+    std::mutex m_;
+    std::condition_variable cv_;
+    bool set_ = false;
 };
 
 bool WaitUntil(const std::function<bool()>& cond, std::chrono::milliseconds limit = 3000ms) {
@@ -172,23 +185,67 @@ void Test179() {
                          !late.ok && late.reason == ipc::Reject::Refused && waited < 2000ms && real.ran.empty(),
                      "Test 179.6: Close wakes the waiters with Refused, refuses new requests and nothing runs afterwards");
     }
-    { // 7. a request that is already running when its timeout passes still gets its real answer
-        CommandMailbox box([] {}, {8, 100ms});
-        struct Slow final : IpcHandler {
+    { // 7. a request already running when its timeout passes still gets its real answer (no timing assumption: the handler
+      //    is held on a latch, so the pipe thread CANNOT return until the test releases it)
+        Latch queued, started, release;
+        CommandMailbox box([&] { queued.Set(); }, {8, 20ms});
+        struct Held final : IpcHandler {
+            Held(Latch& s, Latch& r) : started(s), release(r) {}
             ipc::Response Handle(const ipc::Request& q) override {
-                started = true;
-                std::this_thread::sleep_for(400ms);
+                started.Set();
+                release.Wait();
                 ipc::Response r; r.request_id = q.request_id; r.op = q.op; return r;
             }
-            std::atomic<bool> started{false};
-        } real;
+            Latch& started; Latch& release;
+        } real(started, release);
         ipc::Response got;
-        std::thread pipe([&] { got = box.Handle(Req(5)); });
-        WaitUntil([&] { return box.Pending() == 1; });
-        box.Drain(real);  // takes it at once, then runs 400 ms, longer than the 100 ms timeout
+        std::atomic<bool> returned{false};
+        std::thread pipe([&] { got = box.Handle(Req(5)); returned = true; });
+        queued.Wait();
+        std::thread loop([&] { box.Drain(real); });
+        started.Wait();                          // Running now; the 20 ms timeout starts to pass (or has)
+        std::this_thread::sleep_for(100ms);      // only makes the timeout pass; the assertion below holds at any speed
+        const bool still_waiting = !returned.load();
+        release.Set();
         pipe.join();
-        RecordResult(real.started && got.ok && got.request_id == 5,
+        loop.join();
+        RecordResult(still_waiting && got.ok && got.request_id == 5,
                      "Test 179.7: a request already running at its timeout is answered with its real result, not LimitReached");
+    }
+    { // 8. a handler that throws: the entry is answered Refused, never stays Running, and the next request still runs
+        CommandMailbox box([] {}, {8, 5000ms});
+        struct Throws final : IpcHandler {
+            ipc::Response Handle(const ipc::Request& q) override {
+                if (q.request_id == 1) throw std::runtime_error("boom");
+                ipc::Response r; r.request_id = q.request_id; r.op = q.op; return r;
+            }
+        } real;
+        ipc::Response a, b;
+        std::thread t1([&] { a = box.Handle(Req(1)); });
+        while (box.Pending() < 1) std::this_thread::yield();
+        std::thread t2([&] { b = box.Handle(Req(2)); });
+        while (box.Pending() < 2) std::this_thread::yield();
+        bool escaped = false;
+        try { box.Drain(real); } catch (...) { escaped = true; }
+        t1.join();
+        t2.join();
+        RecordResult(!escaped && !a.ok && a.reason == ipc::Reject::Refused && a.request_id == 1 && b.ok && b.request_id == 2,
+                     "Test 179.8: a handler that throws -> that request is Refused, Drain does not throw, the next request runs");
+    }
+    { // 9. Close() does not return while a thread is still inside Handle, and refuses the ones that arrive later
+        CommandMailbox box([] {}, {8, 20000ms});
+        std::vector<std::thread> pipes;
+        std::vector<ipc::Response> got(4);
+        for (uint32_t i = 0; i < 4; ++i) pipes.emplace_back([&, i] { got[i] = box.Handle(Req(i + 1)); });
+        while (box.Pending() < 4) std::this_thread::yield();
+        box.Close();
+        const size_t inside_after_close = box.Inside();  // would still be > 0 if Close() did not wait for them
+        for (auto& t : pipes) t.join();
+        const ipc::Response late = box.Handle(Req(9));
+        bool refused = true;
+        for (const auto& g : got) refused = refused && !g.ok && g.reason == ipc::Reject::Refused;
+        RecordResult(inside_after_close == 0 && refused && !late.ok && late.reason == ipc::Reject::Refused && box.Inside() == 0,
+                     "Test 179.9: Close waits until no thread is inside Handle; later calls are refused");
     }
 }
 

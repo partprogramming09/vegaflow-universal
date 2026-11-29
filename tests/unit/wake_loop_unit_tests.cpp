@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,7 @@ public:
         if (next_ < script_.size() && script_[next_].at_ms <= deadline) {
             const Ev e = script_[next_++];
             if (e.at_ms > clock_.Ms()) clock_.now = std::chrono::steady_clock::time_point(milliseconds(e.at_ms));
+            if (e.reason == WakeReason::Command && on_command) on_command();
             return e.reason;
         }
         if (next_ >= script_.size()) return WakeReason::Stop;
@@ -43,6 +45,7 @@ public:
     }
     bool EventsActive() const override { return active_; }
     std::vector<uint32_t> timeouts;
+    std::function<void()> on_command;  // a request is left in the mailbox at the moment Command is returned
 private:
     FakeClock& clock_;
     std::vector<Ev> script_;
@@ -173,35 +176,47 @@ void Test114() {
 // F6.3c: WakeReason::Command drains the mailbox on the loop thread and is not an optimization iteration.
 void Test180() {
     using W = WakeReason;
-    auto drive = [](ScriptedEvents& ev, FakeClock& c, uint32_t poll_ms, bool game, int& drains, int& iterations,
-                    bool with_hook, std::vector<int64_t>* iter_at = nullptr) {
-        bool game_flag = game;
+    // `queued` models the mailbox: the fake leaves a request when it returns Command, drain_commands takes it.
+    struct Probe {
+        int queued = 0, drains = 0, iterations = 0, served = 0;
+        int waits_when_queued = -1, waits_when_served = -1;  // WaitForWake calls at the moment of each
+        std::vector<int64_t> iter_at;
+    };
+    auto drive = [](ScriptedEvents& ev, FakeClock& c, Probe& p, uint32_t poll_ms, bool game, bool with_hook,
+                    std::function<bool()> stop = [] { return false; }, std::function<void()> in_drain = nullptr) {
+        ev.on_command = [&] { ++p.queued; p.waits_when_queued = static_cast<int>(ev.timeouts.size()); };
         WakeLoopHooks h;
-        h.should_stop = [] { return false; };
-        h.game_active = [&] { return game_flag; };
-        h.iterate = [&](const WakeSet&, bool) { ++iterations; if (iter_at) iter_at->push_back(c.Ms()); };
-        if (with_hook) h.drain_commands = [&] { ++drains; };
+        h.should_stop = stop;
+        h.game_active = [&] { return game; };
+        h.iterate = [&](const WakeSet&, bool) { ++p.iterations; p.iter_at.push_back(c.Ms()); };
+        if (with_hook) h.drain_commands = [&] {
+            ++p.drains;
+            if (p.queued > 0) { p.served += p.queued; p.queued = 0; p.waits_when_served = static_cast<int>(ev.timeouts.size()); }
+            if (in_drain) in_drain();
+        };
         RunWakeLoop(ev, c, poll_ms, h);
     };
-    { // 1. Command -> drain called, no iteration
+    { // 1. Command -> served BEFORE the next wait, no iteration, and the wait goes on to the SAME deadline (29 s left of 30 s)
         FakeClock c; ScriptedEvents ev(c, {{1000, W::Command}, {2000, W::Stop}});
-        int drains = 0, iters = 0;
-        drive(ev, c, 2500, false, drains, iters, true);
-        RecordResult(drains >= 1 && iters == 0, "Test 180.1: Command -> drain_commands runs, no optimization iteration",
-                     std::to_string(drains) + " drains, " + std::to_string(iters) + " iterations");
+        Probe p;
+        drive(ev, c, p, 2500, false, true);
+        RecordResult(p.served == 1 && p.iterations == 0 && p.waits_when_served == p.waits_when_queued &&
+                         ev.timeouts.size() >= 2 && ev.timeouts[1] == kIdleSafetyNetMs - 1000,
+                     "Test 180.1: Command -> request served before the next wait, no iteration, the wait resumes to the same deadline",
+                     std::to_string(p.served) + " served, " + std::to_string(p.iterations) + " iterations");
     }
     { // 2. the drain also runs once per turn, without any Command event
         FakeClock c; ScriptedEvents ev(c, {{1000, W::Foreground}, {2000, W::Stop}});
-        int drains = 0, iters = 0;
-        drive(ev, c, 2500, false, drains, iters, true);
-        RecordResult(drains >= 1 && iters == 1, "Test 180.2: drain_commands also runs on every turn of the loop",
-                     std::to_string(drains) + " drains");
+        Probe p;
+        drive(ev, c, p, 2500, false, true);
+        RecordResult(p.drains >= 2 && p.iterations == 1, "Test 180.2: drain_commands also runs on every turn of the loop",
+                     std::to_string(p.drains) + " drains");
     }
     { // 3. no drain hook (no --ipc): Command is harmless and still no iteration
         FakeClock c; ScriptedEvents ev(c, {{1000, W::Command}, {2000, W::Stop}});
-        int drains = 0, iters = 0;
-        drive(ev, c, 2500, false, drains, iters, false);
-        RecordResult(drains == 0 && iters == 0, "Test 180.3: null drain_commands -> Command is ignored without a crash");
+        Probe p;
+        drive(ev, c, p, 2500, false, false);
+        RecordResult(p.drains == 0 && p.iterations == 0, "Test 180.3: null drain_commands -> Command is ignored without a crash");
     }
     { // 4. commands arriving all the time do not starve the heartbeat: the game timer still fires at its deadline
         std::vector<ScriptedEvents::Ev> s;
@@ -209,19 +224,55 @@ void Test180() {
         s.push_back({2500, W::Timer});
         s.push_back({3000, W::Stop});
         FakeClock c; ScriptedEvents ev(c, s);
-        int drains = 0, iters = 0;
-        std::vector<int64_t> at;
-        drive(ev, c, 2500, true, drains, iters, true, &at);
-        RecordResult(iters >= 1 && !at.empty() && at[0] <= 2500 && drains >= 24,
+        Probe p;
+        drive(ev, c, p, 2500, true, true);
+        RecordResult(p.iterations >= 1 && !p.iter_at.empty() && p.iter_at[0] <= 2500 && p.served == 24,
                      "Test 180.4: a stream of Command wakes does not delay the game iteration past its timer",
-                     std::to_string(iters) + " iterations, first at " + std::to_string(at.empty() ? -1 : at[0]));
+                     std::to_string(p.iterations) + " iterations, first at " + std::to_string(p.iter_at.empty() ? -1 : p.iter_at[0]));
     }
-    { // 5. Command inside the coalescing gap is drained, not lost, and does not add an iteration
+    { // 5. Command inside the coalescing gap is served at once (before the next wait) and adds no iteration
         FakeClock c; ScriptedEvents ev(c, {{0, W::Foreground}, {100, W::Foreground}, {200, W::Command}, {400, W::Stop}});
-        int drains = 0, iters = 0;
-        drive(ev, c, 2500, false, drains, iters, true);
-        RecordResult(drains >= 1 && iters == 2, "Test 180.5: Command during the 250 ms gap is drained; only the two Foreground wakes iterate",
-                     std::to_string(drains) + " drains, " + std::to_string(iters) + " iterations");
+        Probe p;
+        drive(ev, c, p, 2500, false, true);
+        RecordResult(p.served == 1 && p.iterations == 2 && p.waits_when_served == p.waits_when_queued,
+                     "Test 180.5: Command during the 250 ms gap is served before the next wait; only the two Foreground wakes iterate",
+                     std::to_string(p.served) + " served, " + std::to_string(p.iterations) + " iterations");
+    }
+    { // 6. a stop requested INSIDE drain_commands during the gap: no extra iteration after it (ShutdownDaemon)
+        FakeClock c; ScriptedEvents ev(c, {{0, W::Foreground}, {100, W::Foreground}, {200, W::Command}, {400, W::Timer}});
+        Probe p;
+        bool stop = false;
+        drive(ev, c, p, 2500, false, true, [&] { return stop; }, [&] { if (p.queued == 0 && p.served > 0) stop = true; });
+        RecordResult(p.iterations == 1 && stop, "Test 180.6: stop set inside drain_commands in the gap -> no iteration after it",
+                     std::to_string(p.iterations) + " iterations");
+    }
+    { // 7. a stop requested by the per-turn drain ends the loop without waiting for the 30 s net
+        FakeClock c; ScriptedEvents ev(c, {{1000, W::Command}, {2000, W::Timer}});
+        Probe p;
+        bool stop = false;
+        drive(ev, c, p, 2500, false, true, [&] { return stop; }, [&] { if (p.served > 0) stop = true; });
+        RecordResult(stop && ev.timeouts.size() == 1, "Test 180.7: stop set by a served request ends the loop before another wait",
+                     std::to_string(ev.timeouts.size()) + " waits");
+    }
+    { // 8. what the cleanup reverts: without --ipc exactly today's rules; with --ipc always, even in safe mode or without a game
+        struct Row { bool safe, game, ipc; bool cpu, dps, system, report; };
+        const Row rows[] = {
+            // safe game  ipc    cpu    dps    system report
+            {false, true,  false, true,  true,  true,  true },   // today: game running
+            {false, false, false, false, false, true,  false},   // today: no game
+            {true,  true,  false, false, false, false, false},   // today: --observe reverts nothing
+            {true,  false, false, false, false, false, false},
+            {false, false, true,  true,  false, true,  false},   // --ipc: orders may have isolated processes
+            {true,  false, true,  true,  false, true,  false},   // --ipc + --observe: orders still change state
+            {true,  true,  true,  true,  true,  true,  false},
+            {false, true,  true,  true,  true,  true,  true },
+        };
+        bool ok = true;
+        for (const Row& r : rows) {
+            const ShutdownReverts x = PlanShutdownReverts(r.safe, r.game, r.ipc);
+            ok = ok && x.cpu_affinity == r.cpu && x.priority_separation == r.dps && x.system_tweaks == r.system && x.session_report == r.report;
+        }
+        RecordResult(ok, "Test 180.8: cleanup plan: unchanged without --ipc; with --ipc it always reverts, also in safe mode and with no game");
     }
 }
 

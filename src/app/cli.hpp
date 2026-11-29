@@ -46,6 +46,16 @@ inline const char* ModeFlagConflict(const CliOptions& opts) {
     return nullptr;
 }
 
+/// True when the process is already elevated and the command line asked for nothing else to run (a bare --elevate). Pure, so
+/// the unit tests reach it; --daemon and --ipc ask for the daemon, so they are not "nothing".
+inline bool NothingToRunAfterElevate(const CliOptions& opts) {
+    return !opts.gui_flag && !opts.daemon_flag && !opts.ipc_flag && !opts.status_flag && !opts.purge_now_flag && !opts.monitor_flag &&
+           !opts.mpo_disable_flag && !opts.mpo_restore_flag && !opts.shader_cache_force_flag && !opts.shader_cache_default_flag &&
+           !opts.mem_compression_off_flag && !opts.mem_compression_on_flag && !opts.apu_gpu_priority_flag && !opts.apu_balanced_flag &&
+           !opts.vram_override_flag && !opts.vram_restore_flag && !opts.restore_registry_flag && !opts.recover_flag &&
+           !opts.create_restore_point_flag && !opts.once_flag && !opts.dry_run_flag && !opts.observe_flag && opts.dxvk_remove_path.empty();
+}
+
 /// Parses argv into `opts`. Returns an exit code if the process must exit right away (e.g. --help).
 std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts);
 

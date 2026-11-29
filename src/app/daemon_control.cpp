@@ -59,6 +59,7 @@ struct DaemonControl::Impl {
     uint64_t purge_before_mb = 0, purge_after_mb = 0;
     uint32_t trimmed = 0;
     std::string last_status;
+    bool refuse_shutdown = false;  // set by the shutdown hook when the order asked to leave everything active
 
     void Audit(const std::string& line) {
         if (ChangeJournal* j = GetActiveChangeJournal()) j->RecordAuditEvent("IPC", line, "");
@@ -252,6 +253,8 @@ void DaemonControl::Impl::GiveBackAll() {
     tweaks_valid = false;
     d.cpu_orchestrator.RestoreAll(false);
     isolated_count = 0;
+    // Safe mode ends only when everything came back; a partial restore keeps it so the person can retry (as in the GUI).
+    if (session::RestoreAllSucceeded(rep, reg_rev, reg_tot)) d.safe_mode = false;
     last_status = session::RestoreAllMessage(rep, reg_rev, reg_tot);
     Audit(last_status);
 }
@@ -289,7 +292,10 @@ DaemonControl::DaemonControl(DaemonControlDeps deps) : impl_(std::make_unique<Im
     hooks.restore_cpu_affinity = [&m] { m.RestoreAffinity(); };
     hooks.undo_one = [&m](uint64_t id) { return m.Undo(id); };
     hooks.give_back_all = [&m] { m.GiveBackAll(); };
-    hooks.shutdown_daemon = [&m](bool) { if (m.d.request_shutdown) m.d.request_shutdown(); };
+    hooks.shutdown_daemon = [&m](bool revert_all) {
+        if (!revert_all) { m.refuse_shutdown = true; return; }  // Handle turns this into Refused after the bucket and cooldown
+        if (m.d.request_shutdown) m.d.request_shutdown();
+    };
     // resolve_pending_journal and answer_restore_point_offer stay empty: the daemon has no dialogs, so ControlSurface refuses them.
 
     session::ReadSources sources;
@@ -307,19 +313,22 @@ DaemonControl::DaemonControl(DaemonControlDeps deps) : impl_(std::make_unique<Im
 DaemonControl::~DaemonControl() = default;
 
 ipc::Response DaemonControl::Handle(const ipc::Request& request) {
-    // "Leave everything active" is closing the GUI without sending anything: a daemon stop that does not revert is refused.
-    if (request.op == ipc::Op::ShutdownDaemon) {
-        const auto* flag = std::get_if<ipc::FlagArgs>(&request.payload);
-        if (flag && !flag->value) {
-            ipc::Response r;
-            r.request_id = request.request_id;
-            r.op = request.op;
-            r.ok = false;
-            r.reason = ipc::Reject::Refused;
-            return r;
-        }
+    Impl& m = *impl_;
+    using ipc::Op;
+    const bool is_read = request.op == Op::GetStatus || request.op == Op::GetSettings || request.op == Op::GetHistory ||
+                         request.op == Op::GetConfig || request.op == Op::GetPrograms || request.op == Op::GetGames;
+    m.refuse_shutdown = false;
+    ipc::Response r = m.surface->Handle(request);  // the same bucket, cooldown and audit for every order
+    if (!is_read) m.tweaks_valid = false;          // a switch may have changed what GetStatus shows
+    // "Leave everything active" is closing the GUI without sending anything: a stop that does not revert is refused.
+    if (request.op == Op::ShutdownDaemon && r.ok && m.refuse_shutdown) {
+        m.refuse_shutdown = false;
+        m.Audit("ShutdownDaemon rechazado: dejar todo activo es cerrar la GUI sin enviar nada");
+        r.ok = false;
+        r.reason = ipc::Reject::Refused;
+        r.body.clear();
     }
-    return impl_->surface->Handle(request);
+    return r;
 }
 
 void DaemonControl::SetPolicy(const ApuOptimizationPolicy& policy) {

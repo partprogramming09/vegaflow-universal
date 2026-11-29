@@ -36,6 +36,18 @@ struct WakeLoopHooks {
 
 void RunWakeLoop(EventSource& events, const Clock& clock, uint32_t poll_interval_ms, const WakeLoopHooks& hooks);
 
+// What the daemon's cleanup puts back (F6.3c). Without --ipc these are exactly the old rules (nothing in safe mode; the CPU
+// affinity and the priority separation only when a game was active). With --ipc the pipe's orders may have changed state at
+// any time, game or not, safe mode or not, so everything that is idempotent is reverted. The priority separation is only
+// ever changed by a game session, so it keeps its game condition.
+struct ShutdownReverts {
+    bool cpu_affinity = false;         // cpu_orchestrator.RestoreAll
+    bool priority_separation = false;  // kernel scheduler back to the default
+    bool system_tweaks = false;        // power plan, Game DVR, saved registry originals
+    bool session_report = false;       // the game's session report
+};
+ShutdownReverts PlanShutdownReverts(bool safe_mode, bool game_active, bool ipc_active);
+
 // Message for the session-0 banner, or nullptr when the session has a desktop.
 const char* NoDesktopWarning(uint32_t session_id);
 

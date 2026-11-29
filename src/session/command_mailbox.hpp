@@ -40,8 +40,11 @@ public:
     ipc::Response Handle(const ipc::Request& request) override;
     // Loop thread: runs every request queued at the time of the call, in arrival order, with `real`.
     void Drain(IpcHandler& real);
-    // Shutdown (idempotent): see the rules above.
+    // Shutdown (idempotent): see the rules above. It also WAITS until no thread is inside Handle, so the owner may destroy the
+    // mailbox right after it (the pipe thread cannot be left holding a freed object); later calls are refused at once.
     void Close();
+    // Threads currently inside Handle (diagnostics and tests).
+    size_t Inside() const;
     // Requests waiting to be taken by Drain (diagnostics and tests).
     size_t Pending() const;
 

@@ -29,6 +29,7 @@ void RunWakeLoop(EventSource& events, const Clock& clock, uint32_t poll_interval
 
     while (!hooks.should_stop()) {
         drain();
+        if (hooks.should_stop()) break;  // an order asked for the stop: do not wait for the 30 s net
         const bool game = hooks.game_active();
         const uint32_t timeout = !event_mode ? kPollFallbackMs
                                : game        ? std::max(poll_interval_ms, kMinWakeGapMs)
@@ -58,7 +59,10 @@ void RunWakeLoop(EventSource& events, const Clock& clock, uint32_t poll_interval
                 const WakeReason r = events.WaitForWake(static_cast<uint32_t>(left));
                 if (r == WakeReason::Stop) { stopped = true; break; }
                 Merge(set, r);
-                if (r == WakeReason::Command) drain();
+                if (r == WakeReason::Command) {
+                    drain();
+                    if (hooks.should_stop()) { stopped = true; break; }  // ShutdownDaemon: no extra iteration
+                }
             }
         }
         if (stopped) break;
@@ -69,6 +73,15 @@ void RunWakeLoop(EventSource& events, const Clock& clock, uint32_t poll_interval
         has_last = true;
     }
     if (hooks.cleanup) hooks.cleanup();
+}
+
+ShutdownReverts PlanShutdownReverts(bool safe_mode, bool game_active, bool ipc_active) {
+    ShutdownReverts r;
+    r.session_report = !safe_mode && game_active;
+    r.cpu_affinity = (!safe_mode && game_active) || ipc_active;
+    r.priority_separation = (!safe_mode || ipc_active) && game_active;
+    r.system_tweaks = !safe_mode || ipc_active;
+    return r;
 }
 
 const char* NoDesktopWarning(uint32_t session_id) {

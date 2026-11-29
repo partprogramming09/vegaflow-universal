@@ -45,7 +45,7 @@ struct DaemonControlDeps {
     const uint32_t& active_game_pid;
     const std::wstring& active_game_exe;
     const std::string& active_game_api;
-    bool safe_mode = false;
+    bool& safe_mode;                            // RunDaemon's flag: GiveBackAll clears it when everything came back, like the GUI
     const PrivilegeStatus& priv;
     const Clock& clock;
     std::function<void()> request_shutdown;     // normal stop: g_running = false and the stop event

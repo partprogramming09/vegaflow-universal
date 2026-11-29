@@ -188,14 +188,17 @@ int RunDaemon(
         }
     }
     hooks.cleanup = [&] {
+    // With the pipe up, its orders may have changed state at any time (game or not, --observe or not): revert it all.
+    const bool ipc_active = control != nullptr;
     stop_ipc();
     std::cout << "\n[INFO] Shutdown signal received. Cleaning up resources...\n";
-    if (!safe_mode) {
-        if (game_active) {
-            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
-            cpu_orchestrator.RestoreAll(false);
-            gfx.KernelScheduler().SetDynamicPrioritySeparation(0x02, false);
-        }
+    const session::ShutdownReverts plan = session::PlanShutdownReverts(safe_mode, game_active, ipc_active);
+    if (plan.session_report) {
+        SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
+    }
+    if (plan.cpu_affinity) cpu_orchestrator.RestoreAll(false);
+    if (plan.priority_separation) gfx.KernelScheduler().SetDynamicPrioritySeparation(0x02, false);
+    if (plan.system_tweaks) {
         if (gfx.PowerMode()) gfx.PowerMode()->RestoreIfApplied(policy, false);
         gfx.Display().RestoreGameDvrCapture(false);
         // Restores the registry (GameDVR, AMD driver, MPO, MMCSS, priority, paging) to its state before VegaFlow.

@@ -44,6 +44,15 @@ void Test181() {
                     ModeFlagConflict(ipc_monitor) && ModeFlagConflict(ipc_dry) && ModeFlagConflict(ipc_once) &&
                     ModeFlagConflict(daemon_ipc_dry) && !none.ipc_flag;
     RecordResult(ok, "Test 181: --ipc is valid alone or with --daemon; with --gui, --monitor, --dry-run or --once it is a usage error");
+
+    // An already elevated `--elevate` exits at once only when nothing else was asked; --ipc and --daemon ask for the daemon.
+    CliOptions elevate;  elevate.elevate_flag = true;
+    CliOptions elevate_ipc;  elevate_ipc.elevate_flag = true;  elevate_ipc.ipc_flag = true;
+    CliOptions elevate_daemon;  elevate_daemon.elevate_flag = true;  elevate_daemon.daemon_flag = true;
+    CliOptions elevate_status;  elevate_status.elevate_flag = true;  elevate_status.status_flag = true;
+    RecordResult(vegaflow::app::NothingToRunAfterElevate(elevate) && !vegaflow::app::NothingToRunAfterElevate(elevate_ipc) &&
+                     !vegaflow::app::NothingToRunAfterElevate(elevate_daemon) && !vegaflow::app::NothingToRunAfterElevate(elevate_status),
+                 "Test 181b: --elevate --ipc (already elevated) still starts the daemon; bare --elevate has nothing to run");
 }
 
 } // namespace vftest
