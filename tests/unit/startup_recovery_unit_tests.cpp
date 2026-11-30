@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "session/restore.hpp"
 #include "session/startup_recovery.hpp"
 
 #include "../test_support.hpp"
@@ -65,6 +66,7 @@ struct Rig {
     std::vector<std::string> audit;
     std::function<void(const std::vector<RegBackupRef>&)> restore_hook;  // optional: what the real registry port does with the records
     std::vector<RegBackupRef> existing_backups;  // RegBackup records that exist now (the registry port's ListBackups)
+    bool registry_fails_silently = false;        // the port says "failed" but reports no counts
     bool registry_fails = false;                 // the restore of the records fails and leaves them in place
     SystemUndoPort* undo_override = nullptr;                              // optional: a revert that behaves like the real one
     bool journal_present = true;
@@ -81,9 +83,10 @@ struct Rig {
                                            for (auto it = existing_backups.begin(); it != existing_backups.end(); ++it)
                                                if (it->hive == ref.hive && it->record == ref.record) {
                                                    ++present;
-                                                   if (!registry_fails) existing_backups.erase(it);
+                                                   if (!registry_fails && !registry_fails_silently) existing_backups.erase(it);
                                                    break;
                                                }
+                                       if (registry_fails_silently) { if (total) *total = 0; if (reverted) *reverted = 0; return false; }
                                        if (total) *total = present;
                                        if (reverted) *reverted = registry_fails ? 0 : present;
                                        return !registry_fails || present == 0;
@@ -136,7 +139,7 @@ void Test189() {
         Rig r;
         const uint64_t old_a = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM\\old");
         const uint64_t old_b = r.journal.Add(JournalTargetKind::PowerPlan, JournalEntryStatus::Pending, "old-plan");
-        r.baseline_refs = {{0, L"rec-old"}};
+        r.baseline_refs = {{1, L"rec-old"}};
         r.Start();
         const uint64_t mine_a = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM\\mine");
         const uint64_t mine_b = r.journal.Add(JournalTargetKind::ProcessState, JournalEntryStatus::Pending, "mine-proc");
@@ -144,7 +147,16 @@ void Test189() {
         if (Open(r.journal, old_a) || Open(r.journal, old_b)) bad += " scoped-old-open";
         if (!Open(r.journal, mine_a) || !Open(r.journal, mine_b)) bad += " scoped-session-reverted";
         if (r.undo.reverted_ids.size() != 2) bad += " scoped-count";
-        if (r.restored_refs.size() != 1 || r.restored_refs[0].record != L"rec-old") bad += " scoped-registry";
+        if (r.restored_refs.size() != 1 || r.restored_refs[0].record != L"rec-old" || r.restored_refs[0].hive != 1) bad += " scoped-registry";
+        // The session is still active: the journal's recovery state (unclean-exit detection) must not be reset by a filtered revert.
+        if (!r.journal.unclean) bad += " scoped-reset-recovery";
+        // dry_run limits to the ids and touches nothing.
+        {
+            Rig d;
+            const uint64_t x = d.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM-dry");
+            const RestoreReport rep = s::RestoreRecordedChangesById(d.journal, d.undo, {x}, true);
+            if (!Open(d.journal, x) || !d.undo.reverted_ids.empty() || !d.journal.unclean || rep.total_count != 1 || rep.summary_message.find("DRY-RUN") == std::string::npos) bad += " ids-dry-run";
+        }
         if (r.rec->Resolve(JC::RevertAll)) bad += " scoped-second";
     }
     // Same key in both sessions: the earlier one left K=V1 (original of Windows V0 saved in RegBackup), this one rewrote it
@@ -215,6 +227,18 @@ void Test189() {
         clean.on_begin = [&] { clean.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "mine"); none.push_back({1, L"mine"}); };
         const s::StartupBaseline c = s::BeginSessionWithBaseline(clean, [&] { return none; }, true);
         if (!c.open_entry_ids.empty() || !c.registry_backups.empty()) bad += " clean-start-pending";
+    }
+    // A restore that says "failed" without counts still keeps the question open and says so.
+    {
+        Rig r;
+        r.baseline_refs = {{0, L"silent"}};
+        r.registry_fails_silently = true;
+        r.Start();
+        std::string msg; StartupPending p;
+        r.rec->Resolve(JC::RevertAll, &msg);
+        if (msg.find("0 de 1") == std::string::npos) bad += " silent-failure-hidden";
+        r.rec->Fill(p);
+        if (p.unclean_journal_count != 1) bad += " silent-failure-closed";
     }
     // Discard changes nothing in the journal and closes the question.
     {
