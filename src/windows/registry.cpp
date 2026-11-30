@@ -486,33 +486,44 @@ bool WindowsRegistryPort::RestoreBackedUpValue(RegHive hive, const std::wstring&
     return ok;
 }
 
-bool WindowsRegistryPort::RestoreAllBackups(size_t* out_reverted, size_t* out_total) {
-    bool all_ok = true;
-    size_t reverted = 0;
-    size_t total = 0;
+std::vector<RegBackupRef> WindowsRegistryPort::ListBackups() {
+    std::vector<RegBackupRef> out;
     for (int hive : { 0, 1 }) {
         HKEY root = nullptr;
         if (RegOpenKeyExW(HkeyFromId(hive), kRegBackupRoot, 0, KEY_READ, &root) != ERROR_SUCCESS) continue;
-        std::vector<std::wstring> records;
         wchar_t buf[256];
         for (DWORD i = 0;; ++i) {
             DWORD len = 256;
             if (RegEnumKeyExW(root, i, buf, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
-            records.emplace_back(buf, len);
+            out.push_back({ hive, std::wstring(buf, len) });
         }
         RegCloseKey(root);
-        total += records.size();
-        for (const auto& r : records) {
-            if (RegRestoreRecord(hive, r)) {
-                reverted++;
-            } else {
-                all_ok = false;
-            }
+    }
+    return out;
+}
+
+// A record that is already gone (its value was put back another way) is done: it counts neither as reverted nor as failed.
+bool WindowsRegistryPort::RestoreBackupRecords(const std::vector<RegBackupRef>& records, size_t* out_reverted, size_t* out_total) {
+    bool all_ok = true;
+    size_t reverted = 0;
+    size_t total = 0;
+    for (const auto& r : records) {
+        if (r.hive != 0 && r.hive != 1) continue;
+        if (!RecordExists(r.hive, r.record)) continue;
+        ++total;
+        if (RegRestoreRecord(r.hive, r.record)) {
+            ++reverted;
+        } else {
+            all_ok = false;
         }
     }
     if (out_reverted) *out_reverted = reverted;
     if (out_total) *out_total = total;
     return all_ok;
+}
+
+bool WindowsRegistryPort::RestoreAllBackups(size_t* out_reverted, size_t* out_total) {
+    return RestoreBackupRecords(ListBackups(), out_reverted, out_total);
 }
 
 std::vector<std::wstring> WindowsRegistryPort::EnumSubkeys(RegHive hive, const std::wstring& subkey) {

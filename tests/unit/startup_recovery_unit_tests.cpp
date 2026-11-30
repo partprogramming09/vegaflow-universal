@@ -50,6 +50,8 @@ struct Rig {
     FakeJournal journal;
     FakeSystemUndo undo;
     int registry_restores = 0;
+    std::vector<RegBackupRef> restored_refs;  // what the registry callback was asked to put back
+    std::vector<RegBackupRef> baseline_refs;  // RegBackup records that existed at start
     std::vector<std::string> audit;
     bool journal_present = true;
     std::unique_ptr<s::StartupRecovery> rec;
@@ -57,8 +59,9 @@ struct Rig {
     void Start(bool offer_allowed = true) {
         rec = std::make_unique<s::StartupRecovery>(
             s::StartupRecoveryDeps{[this]() -> ChangeJournal* { return journal_present ? &journal : nullptr; }, undo,
-                                   [this] { ++registry_restores; }, [this](const std::string& l) { audit.push_back(l); }},
-            s::CaptureStartupBaseline(journal, offer_allowed));
+                                   [this](const std::vector<RegBackupRef>& refs) { ++registry_restores; restored_refs = refs; },
+                                   [this](const std::string& l) { audit.push_back(l); }},
+            [&] { auto b = s::CaptureStartupBaseline(journal, offer_allowed); b.registry_backups = baseline_refs; return b; }());
     }
 };
 
@@ -99,11 +102,29 @@ void Test189() {
         if (p.unclean_journal_count != 0) bad += " status-after";
         if (r.rec->Resolve(JC::RevertAll) || r.rec->Resolve(JC::Discard)) bad += " second-resolve";
     }
+    // RevertAll puts back ONLY the previous session's entries and RegBackup records; this session's stay applied.
+    {
+        Rig r;
+        const uint64_t old_a = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM\\old");
+        const uint64_t old_b = r.journal.Add(JournalTargetKind::PowerPlan, JournalEntryStatus::Pending, "old-plan");
+        r.baseline_refs = {{0, L"rec-old"}};
+        r.Start();
+        const uint64_t mine_a = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM\\mine");
+        const uint64_t mine_b = r.journal.Add(JournalTargetKind::ProcessState, JournalEntryStatus::Pending, "mine-proc");
+        if (!r.rec->Resolve(JC::RevertAll)) bad += " scoped-refused";
+        if (Open(r.journal, old_a) || Open(r.journal, old_b)) bad += " scoped-old-open";
+        if (!Open(r.journal, mine_a) || !Open(r.journal, mine_b)) bad += " scoped-session-reverted";
+        if (r.undo.reverted_ids.size() != 2) bad += " scoped-count";
+        if (r.restored_refs.size() != 1 || r.restored_refs[0].record != L"rec-old") bad += " scoped-registry";
+        if (r.rec->Resolve(JC::RevertAll)) bad += " scoped-second";
+    }
     // Discard changes nothing in the journal and closes the question.
     {
         Rig r;
         const uint64_t a = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "HKLM\\a");
+        r.baseline_refs = {{1, L"rec"}};
         r.Start();
+        r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "mine");
         if (!r.rec->Resolve(JC::Discard)) bad += " discard-refused";
         if (!Open(r.journal, a) || !r.undo.reverted_ids.empty() || r.registry_restores != 0) bad += " discard-touched";
         StartupPending p; r.rec->Fill(p);

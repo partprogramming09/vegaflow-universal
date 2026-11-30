@@ -163,6 +163,13 @@ public:
         return true;
     }
 
+    std::vector<vegaflow::RegBackupRef> ListBackups() override { return {}; }
+    bool RestoreBackupRecords(const std::vector<vegaflow::RegBackupRef>&, size_t* out_reverted = nullptr, size_t* out_total = nullptr) override {
+        if (out_reverted) *out_reverted = 0;
+        if (out_total) *out_total = 0;
+        return true;
+    }
+
     std::vector<std::wstring> EnumSubkeys(vegaflow::RegHive hive, const std::wstring& subkey) override {
         const std::wstring prefix = Lower(subkey) + L"\\";
         std::set<std::wstring> children;

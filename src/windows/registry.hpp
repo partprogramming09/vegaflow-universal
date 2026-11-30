@@ -42,6 +42,8 @@ public:
 
     bool RestoreBackedUpValue(RegHive hive, const std::wstring& subkey, const std::wstring& name) override;
     bool RestoreAllBackups(size_t* out_reverted = nullptr, size_t* out_total = nullptr) override;
+    std::vector<RegBackupRef> ListBackups() override;
+    bool RestoreBackupRecords(const std::vector<RegBackupRef>& records, size_t* out_reverted = nullptr, size_t* out_total = nullptr) override;
 
     std::vector<std::wstring> EnumSubkeys(RegHive hive, const std::wstring& subkey) override;
     std::vector<std::pair<std::wstring, std::wstring>> EnumStringValues(RegHive hive, const std::wstring& subkey) override;

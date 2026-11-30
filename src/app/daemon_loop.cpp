@@ -59,7 +59,10 @@ int RunDaemon(
 
     // F6.4d: what the journal holds NOW is what an earlier session left (the lines below start recording this session's changes).
     session::StartupBaseline startup_baseline;
-    if (const ChangeJournal* j = GetActiveChangeJournal()) startup_baseline = session::CaptureStartupBaseline(*j, !safe_mode);
+    if (const ChangeJournal* j = GetActiveChangeJournal()) {
+        startup_baseline = session::CaptureStartupBaseline(*j, !safe_mode);
+        startup_baseline.registry_backups = reg.ListBackups();  // taken before this daemon saves any original of its own
+    }
 
     if (safe_mode) {
         std::cout << "[WARN] MODO SEGURO ACTIVO (" << safe_reason << "): "

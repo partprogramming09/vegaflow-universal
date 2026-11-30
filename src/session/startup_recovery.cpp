@@ -16,7 +16,7 @@ StartupBaseline CaptureStartupBaseline(const ChangeJournal& journal, bool offer_
 }
 
 StartupRecovery::StartupRecovery(StartupRecoveryDeps deps, StartupBaseline baseline)
-    : deps_(std::move(deps)), baseline_ids_(std::move(baseline.open_entry_ids)), offer_open_(baseline.offer_restore_point) {}
+    : deps_(std::move(deps)), baseline_ids_(std::move(baseline.open_entry_ids)), baseline_backups_(std::move(baseline.registry_backups)), offer_open_(baseline.offer_restore_point) {}
 
 uint32_t StartupRecovery::PendingCount() const {
     if (discarded_ || baseline_ids_.empty() || !deps_.journal) return 0;
@@ -46,8 +46,9 @@ bool StartupRecovery::Resolve(ipc::JournalChoice choice, std::string* message) {
         if (deps_.audit) deps_.audit(msg);
         return true;
     }
-    const RestoreReport rep = RestoreAllRecordedChanges(*j, deps_.undo, false);
-    if (deps_.restore_registry_backups) deps_.restore_registry_backups();
+    // Only what an earlier session left: this session's entries and RegBackup records stay applied.
+    const RestoreReport rep = RestoreRecordedChangesById(*j, deps_.undo, baseline_ids_, false);
+    if (deps_.restore_registry_backups) deps_.restore_registry_backups(baseline_backups_);
     if (message) *message = rep.summary_message;
     if (deps_.audit) deps_.audit("Diario pendiente: " + rep.summary_message);
     return true;

@@ -65,6 +65,12 @@ struct ShaderCacheReport {
     bool exists = false;
 };
 
+// One RegBackup record: the hive id it lives under (0 = HKLM, 1 = HKCU) and its key name.
+struct RegBackupRef {
+    int hive = 0;
+    std::wstring record;
+};
+
 class RegistryPort {
 public:
     virtual ~RegistryPort() = default;
@@ -94,6 +100,11 @@ public:
 
     // Restores all pending backups under HKLM\SOFTWARE\VegaFlow\RegBackup and HKCU\SOFTWARE\VegaFlow\RegBackup.
     virtual bool RestoreAllBackups(size_t* out_reverted = nullptr, size_t* out_total = nullptr) = 0;
+
+    // The RegBackup records that exist now (one per saved original), and a restore limited to the given ones. The daemon
+    // lists them at start so "revert what the previous session left" never touches a record made later.
+    virtual std::vector<RegBackupRef> ListBackups() = 0;
+    virtual bool RestoreBackupRecords(const std::vector<RegBackupRef>& records, size_t* out_reverted = nullptr, size_t* out_total = nullptr) = 0;
 
     virtual std::vector<std::wstring> EnumSubkeys(RegHive hive, const std::wstring& subkey) = 0;
     virtual std::vector<std::pair<std::wstring, std::wstring>> EnumStringValues(RegHive hive, const std::wstring& subkey) = 0;

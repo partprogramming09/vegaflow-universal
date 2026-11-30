@@ -4,8 +4,8 @@
 // the pipe GUI answers (ResolvePendingJournal / AnswerRestorePointOffer) and shown in GetStatus (StartupPending).
 //
 // The baseline is taken ONCE, before the daemon applies anything of its own: the entries a previous session left open.
-// What the daemon records afterwards is not "pending". Same calls as main.cpp: RestoreAllRecordedChanges + the registry
-// backups for RevertAll, ExecuteRestorePointOffer for the offer; nothing new is written anywhere else.
+// What the daemon records afterwards is not "pending": RevertAll puts back ONLY the baseline journal entries and the
+// RegBackup records that existed at start, never what this session changed. Same undo as main.cpp, narrowed to the baseline; ExecuteRestorePointOffer for the offer; nothing new is written anywhere else.
 // Not thread-safe: runs on the daemon loop thread, like DaemonControl.
 
 #include <cstdint>
@@ -16,13 +16,14 @@
 #include "model/ipc_protocol.hpp"
 #include "model/status_snapshot.hpp"
 #include "ports/change_journal.hpp"
+#include "ports/registry.hpp"
 
 namespace vegaflow::session {
 
 struct StartupRecoveryDeps {
     std::function<ChangeJournal*()> journal;                // the active journal; null = none (corrupt or not started)
     SystemUndoPort& undo;
-    std::function<void()> restore_registry_backups;         // RegBackup: put every saved original back
+    std::function<void(const std::vector<RegBackupRef>&)> restore_registry_backups;  // RegBackup: put these saved originals back
     std::function<void(const std::string&)> audit;
 };
 
@@ -30,6 +31,7 @@ struct StartupRecoveryDeps {
 struct StartupBaseline {
     std::vector<uint64_t> open_entry_ids;
     bool offer_restore_point = false;
+    std::vector<RegBackupRef> registry_backups;  // RegBackup records that existed at start (filled by the daemon from the registry port)
 };
 
 // Reads the baseline from the journal. The offer is made only if `offer_allowed` (not safe mode, not a --once run).
@@ -52,6 +54,7 @@ public:
 private:
     StartupRecoveryDeps deps_;
     std::vector<uint64_t> baseline_ids_;
+    std::vector<RegBackupRef> baseline_backups_;
     bool offer_open_ = false;
     bool discarded_ = false;
 };

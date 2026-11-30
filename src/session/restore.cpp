@@ -1,5 +1,6 @@
 #include "session/restore.hpp"
 
+#include <algorithm>
 #include <sstream>
 
 namespace vegaflow::session {
@@ -59,16 +60,17 @@ StartupJournalEvaluation EvaluateStartupJournal(const ChangeJournal& journal) {
     return eval;
 }
 
-RestoreReport RestoreAllRecordedChanges(
-    ChangeJournal& journal,
-    SystemUndoPort& undo,
-    bool dry_run) {
+namespace {
+
+// only_ids == nullptr: every open revertible entry (and the recovery flags are reset when all went well).
+RestoreReport RestoreOpenEntries(ChangeJournal& journal, SystemUndoPort& undo, const std::vector<uint64_t>* only_ids, bool dry_run) {
     RestoreReport report{};
     const auto entries_snapshot = journal.Entries();
 
     std::vector<JournalEntry> to_revert;
     for (auto it = entries_snapshot.rbegin(); it != entries_snapshot.rend(); ++it) {
         if (!IsRevertibleKind(it->kind)) continue;
+        if (only_ids && std::find(only_ids->begin(), only_ids->end(), it->id) == only_ids->end()) continue;
         if (it->status == JournalEntryStatus::Pending || it->status == JournalEntryStatus::Committed) {
             to_revert.push_back(*it);
         }
@@ -78,7 +80,7 @@ RestoreReport RestoreAllRecordedChanges(
     if (report.total_count == 0) {
         report.all_succeeded = true;
         report.summary_message = "Se devolvieron 0 de 0 (no había cambios pendientes en el diario).";
-        if (!dry_run && !journal.Header().corrupt &&
+        if (!dry_run && !only_ids && !journal.Header().corrupt &&
             (journal.DetectedPreviousUncleanExit() || journal.Header().active_session || journal.IsSafeModeTriggered())) {
             journal.ResetRecoveryState();
         }
@@ -114,7 +116,7 @@ RestoreReport RestoreAllRecordedChanges(
 
     report.all_succeeded = (report.failed_count == 0);
     if (report.all_succeeded) {
-        journal.ResetRecoveryState();
+        if (!only_ids) journal.ResetRecoveryState();
         report.summary_message = "Se devolvieron " + std::to_string(report.reverted_count) +
                                  " de " + std::to_string(report.total_count) + ".";
     } else {
@@ -128,6 +130,16 @@ RestoreReport RestoreAllRecordedChanges(
         report.summary_message = os.str();
     }
     return report;
+}
+
+} // namespace
+
+RestoreReport RestoreAllRecordedChanges(ChangeJournal& journal, SystemUndoPort& undo, bool dry_run) {
+    return RestoreOpenEntries(journal, undo, nullptr, dry_run);
+}
+
+RestoreReport RestoreRecordedChangesById(ChangeJournal& journal, SystemUndoPort& undo, const std::vector<uint64_t>& only_ids, bool dry_run) {
+    return RestoreOpenEntries(journal, undo, &only_ids, dry_run);
 }
 
 std::vector<std::string> FormatJournalHistory(const ChangeJournal& journal, size_t max_items) {

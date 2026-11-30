@@ -305,9 +305,9 @@ DaemonControl::DaemonControl(DaemonControlDeps deps) : impl_(std::make_unique<Im
         if (!revert_all) { m.refuse_shutdown = true; return; }  // Handle turns this into Refused after the bucket and cooldown
         if (m.d.request_shutdown) m.d.request_shutdown();
     };
-    // Same calls as the in-process GUI at start-up (main.cpp): RestoreAllRecordedChanges + RegBackup, ExecuteRestorePointOffer.
+    // Like the in-process GUI at start-up (main.cpp) but only the baseline (entries and RegBackup records of the earlier session), ExecuteRestorePointOffer.
     m.recovery = std::make_unique<session::StartupRecovery>(
-        session::StartupRecoveryDeps{[] { return GetActiveChangeJournal(); }, m.undo, [&m] { m.d.reg.RestoreAllBackups(); },
+        session::StartupRecoveryDeps{[] { return GetActiveChangeJournal(); }, m.undo, [&m](const std::vector<RegBackupRef>& refs) { m.d.reg.RestoreBackupRecords(refs); },
                                      [&m](const std::string& line) { m.Audit(line); }},
         m.d.startup_baseline);
     hooks.resolve_pending_journal = [&m](ipc::JournalChoice c) {
