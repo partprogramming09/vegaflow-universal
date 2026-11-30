@@ -1,6 +1,8 @@
 // Unit tests (fake ports): the daemon's two start-up questions of the journal. Revert-all and discard apply only while
 // something from an EARLIER session is open; the restore-point offer is answered once; GetStatus shows what is pending.
 
+#include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,7 +38,14 @@ public:
     bool MarkCommitted(uint64_t) override { return true; }
     bool MarkReverted(uint64_t id) override { for (auto& e : entries) if (e.id == id) e.status = JournalEntryStatus::Reverted; ++revision; return true; }
     bool MarkFailed(uint64_t, const std::string&) override { return true; }
-    bool MarkMatchingReverted(JournalTargetKind, const std::string&) override { return true; }
+    // Like FileChangeJournal: every open entry of the same kind and target.
+    bool MarkMatchingReverted(JournalTargetKind kind, const std::string& target) override {
+        for (auto& e : entries)
+            if (e.kind == kind && e.target == target && (e.status == JournalEntryStatus::Pending || e.status == JournalEntryStatus::Committed))
+                e.status = JournalEntryStatus::Reverted;
+        ++revision;
+        return true;
+    }
     uint64_t RecordAuditEvent(const std::string& t, const std::string&, const std::string&) override { return Add(JournalTargetKind::AuditEvent, JournalEntryStatus::Committed, t); }
     const JournalHeader& Header() const override { return header; }
     bool DetectedPreviousUncleanExit() const override { return unclean; }
@@ -53,13 +62,15 @@ struct Rig {
     std::vector<RegBackupRef> restored_refs;  // what the registry callback was asked to put back
     std::vector<RegBackupRef> baseline_refs;  // RegBackup records that existed at start
     std::vector<std::string> audit;
+    std::function<void(const std::vector<RegBackupRef>&)> restore_hook;  // optional: what the real registry port does with the records
+    SystemUndoPort* undo_override = nullptr;                              // optional: a revert that behaves like the real one
     bool journal_present = true;
     std::unique_ptr<s::StartupRecovery> rec;
 
     void Start(bool offer_allowed = true) {
         rec = std::make_unique<s::StartupRecovery>(
-            s::StartupRecoveryDeps{[this]() -> ChangeJournal* { return journal_present ? &journal : nullptr; }, undo,
-                                   [this](const std::vector<RegBackupRef>& refs) { ++registry_restores; restored_refs = refs; },
+            s::StartupRecoveryDeps{[this]() -> ChangeJournal* { return journal_present ? &journal : nullptr; }, undo_override ? *undo_override : static_cast<SystemUndoPort&>(undo),
+                                   [this](const std::vector<RegBackupRef>& refs) { ++registry_restores; restored_refs = refs; if (restore_hook) restore_hook(refs); },
                                    [this](const std::string& l) { audit.push_back(l); }},
             [&] { auto b = s::CaptureStartupBaseline(journal, offer_allowed); b.registry_backups = baseline_refs; return b; }());
     }
@@ -117,6 +128,40 @@ void Test189() {
         if (r.undo.reverted_ids.size() != 2) bad += " scoped-count";
         if (r.restored_refs.size() != 1 || r.restored_refs[0].record != L"rec-old") bad += " scoped-registry";
         if (r.rec->Resolve(JC::RevertAll)) bad += " scoped-second";
+    }
+    // Same key in both sessions: the earlier one left K=V1 (original of Windows V0 saved in RegBackup), this one rewrote it
+    // (V1 -> V2, its own entry has orig V1). RevertAll must leave K at V0, consume the record once, and close BOTH entries:
+    // an open entry with orig V1 would later write V1 and lose V0 for good.
+    {
+        struct World final : SystemUndoPort {
+            std::map<std::string, std::string> values, backup;  // target -> value / saved original
+            std::vector<std::string> writes;
+            bool RevertEntry(const JournalEntry& e, std::string*) override { values[e.target] = e.before_value; writes.push_back(e.before_value); backup.erase(e.target); return true; }
+            bool CreateRestorePoint(const std::string&, std::string*) override { return true; }
+        } w;
+        Rig r;
+        r.undo_override = &w;
+        const uint64_t id1 = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "K");
+        r.journal.entries.back().before_value = "V0";
+        w.values["K"] = "V2"; w.backup["K"] = "V0";
+        r.baseline_refs = {{0, L"K"}};
+        r.restore_hook = [&](const std::vector<RegBackupRef>& refs) {  // RegRestoreRecord: put the original back, drop the record, close the key's entries
+            for (const auto& ref : refs) {
+                const std::string t(ref.record.begin(), ref.record.end());
+                auto it = w.backup.find(t);
+                if (it == w.backup.end()) continue;
+                w.values[t] = it->second; w.writes.push_back(it->second); w.backup.erase(it);
+                r.journal.MarkMatchingReverted(JournalTargetKind::RegistryValue, t);
+            }
+        };
+        r.Start();
+        const uint64_t id2 = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "K");
+        r.journal.entries.back().before_value = "V1";
+        if (!r.rec->Resolve(JC::RevertAll)) bad += " collision-refused";
+        if (w.values["K"] != "V0") bad += " collision-lost-original";
+        if (!w.backup.empty()) bad += " collision-record-left";
+        if (Open(r.journal, id1) || Open(r.journal, id2)) bad += " collision-entry-open";
+        for (const auto& v : w.writes) if (v == "V1") bad += " collision-wrote-v1";
     }
     // Discard changes nothing in the journal and closes the question.
     {

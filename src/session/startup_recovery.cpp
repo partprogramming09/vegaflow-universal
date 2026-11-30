@@ -46,9 +46,12 @@ bool StartupRecovery::Resolve(ipc::JournalChoice choice, std::string* message) {
         if (deps_.audit) deps_.audit(msg);
         return true;
     }
-    // Only what an earlier session left: this session's entries and RegBackup records stay applied.
-    const RestoreReport rep = RestoreRecordedChangesById(*j, deps_.undo, baseline_ids_, false);
+    // Only what an earlier session left: unrelated entries of this session stay applied.
+    // Order matters: the RegBackup record holds the ORIGINAL of Windows. Restoring it first writes that original and closes
+    // every open entry of the same key (also this session's, whose own "original" is the earlier session's value). Reverting the
+    // journal first would write the earlier value, delete the record and leave this session's entry open to write it later.
     if (deps_.restore_registry_backups) deps_.restore_registry_backups(baseline_backups_);
+    const RestoreReport rep = RestoreRecordedChangesById(*j, deps_.undo, baseline_ids_, false);
     if (message) *message = rep.summary_message;
     if (deps_.audit) deps_.audit("Diario pendiente: " + rep.summary_message);
     return true;
