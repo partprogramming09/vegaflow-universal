@@ -99,7 +99,11 @@ RestoreReport RestoreOpenEntries(ChangeJournal& journal, SystemUndoPort& undo, c
     for (const auto& e : to_revert) {
         std::string err;
         if (undo.RevertEntry(e, &err)) {
-            journal.MarkReverted(e.id);
+            // Filtered revert (start-up RevertAll): the registry revert also dropped the key's RegBackup record, so a
+            // same-key entry of this session (orig = the earlier value) must close too, or a later undo would write it
+            // and lose Windows' original. The full revert goes in reverse order by id and stays per id.
+            if (only_ids && e.kind == JournalTargetKind::RegistryValue) journal.MarkMatchingReverted(e.kind, e.target);
+            else journal.MarkReverted(e.id);
             report.reverted_count++;
         } else {
             report.failed_count++;

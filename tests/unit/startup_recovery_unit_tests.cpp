@@ -193,6 +193,28 @@ void Test189() {
         if (Open(r.journal, id1) || Open(r.journal, id2)) bad += " collision-entry-open";
         for (const auto& v : w.writes) if (v == "V1") bad += " collision-wrote-v1";
     }
+    // Same key, but the RegBackup restore FAILS while the journal revert of the earlier entry succeeds (it writes V0 and drops the
+    // record): this session's entry (orig V1) must be closed too, or a later UndoOne/GiveBackAll would write V1 and lose V0.
+    {
+        struct World final : SystemUndoPort {
+            std::map<std::string, std::string> values;
+            std::vector<std::string> writes;
+            bool RevertEntry(const JournalEntry& e, std::string*) override { values[e.target] = e.before_value; writes.push_back(e.before_value); return true; }
+            bool CreateRestorePoint(const std::string&, std::string*) override { return true; }
+        } w;
+        Rig r;
+        r.undo_override = &w;
+        const uint64_t id1 = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "K");
+        r.journal.entries.back().before_value = "V0";
+        r.baseline_refs = {{0, L"K"}};
+        r.registry_fails = true;
+        r.Start();
+        const uint64_t id2 = r.journal.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "K");
+        r.journal.entries.back().before_value = "V1";
+        r.rec->Resolve(JC::RevertAll);
+        if (w.values["K"] != "V0") bad += " failed-restore-lost-original";
+        if (Open(r.journal, id1) || Open(r.journal, id2)) bad += " failed-restore-entry-open";
+    }
     // RegBackup records of the earlier session with NOTHING open in the journal still count as pending, and a failed restore of
     // a record is reported and keeps the question open (retry works once the registry lets it through).
     {
