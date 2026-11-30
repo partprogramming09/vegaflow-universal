@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 360" width="700" height="360" font-family="system-ui,sans-serif"><rect width="700" height="360" fill="#ffffff"/><text x="20" y="22" font-size="15" font-weight="700" fill="#1f2328">F5.1 · Octopath + Chrome (6 workers) · A = sin F5.1, B = con F5.1</text><text x="20" y="58" font-size="14" font-weight="600" fill="#1f2328">FPS medio por captura</text>
+<line x1="60" x2="320" y1="310.0" y2="310.0" stroke="#d1d9e0"/>
+<text x="54" y="314.0" font-size="11" text-anchor="end" fill="#59636e">24.5</text>
+<line x1="60" x2="320" y1="252.5" y2="252.5" stroke="#d1d9e0"/>
+<text x="54" y="256.5" font-size="11" text-anchor="end" fill="#59636e">24.9</text>
+<line x1="60" x2="320" y1="195.0" y2="195.0" stroke="#d1d9e0"/>
+<text x="54" y="199.0" font-size="11" text-anchor="end" fill="#59636e">25.3</text>
+<line x1="60" x2="320" y1="137.5" y2="137.5" stroke="#d1d9e0"/>
+<text x="54" y="141.5" font-size="11" text-anchor="end" fill="#59636e">25.6</text>
+<line x1="60" x2="320" y1="80.0" y2="80.0" stroke="#d1d9e0"/>
+<text x="54" y="84.0" font-size="11" text-anchor="end" fill="#59636e">26.0</text>
+<line x1="93.0" x2="183.0" y1="162.8" y2="162.8" stroke="#0969da" stroke-width="2"/>
+<text x="188.0" y="166.8" font-size="11" fill="#1f2328">med 25.46</text>
+<circle cx="118.0" cy="158.0" r="5" fill="#0969da" stroke="#ffffff" stroke-width="2"><title>A (90d5731): 25.49</title></circle>
+<circle cx="138.0" cy="207.9" r="5" fill="#0969da" stroke="#ffffff" stroke-width="2"><title>A (90d5731): 25.18</title></circle>
+<circle cx="158.0" cy="162.8" r="5" fill="#0969da" stroke="#ffffff" stroke-width="2"><title>A (90d5731): 25.46</title></circle>
+<text x="138.0" y="330" font-size="12" text-anchor="middle" fill="#1f2328">A (n=3)</text>
+<line x1="197.0" x2="287.0" y1="188.6" y2="188.6" stroke="#bf8700" stroke-width="2"/>
+<text x="292.0" y="192.6" font-size="11" fill="#1f2328">med 25.30</text>
+<circle cx="222.0" cy="186.9" r="5" fill="#bf8700" stroke="#ffffff" stroke-width="2"><title>B (3f0a866): 25.31</title></circle>
+<circle cx="242.0" cy="232.0" r="5" fill="#bf8700" stroke="#ffffff" stroke-width="2"><title>B (3f0a866): 25.03</title></circle>
+<circle cx="262.0" cy="188.6" r="5" fill="#bf8700" stroke="#ffffff" stroke-width="2"><title>B (3f0a866): 25.30</title></circle>
+<text x="242.0" y="330" font-size="12" text-anchor="middle" fill="#1f2328">B (n=3)</text>
+<text x="360" y="58" font-size="14" font-weight="600" fill="#1f2328">1% Low por captura</text>
+<line x1="400" x2="660" y1="310.0" y2="310.0" stroke="#d1d9e0"/>
+<text x="394" y="314.0" font-size="11" text-anchor="end" fill="#59636e">17.6</text>
+<line x1="400" x2="660" y1="252.5" y2="252.5" stroke="#d1d9e0"/>
+<text x="394" y="256.5" font-size="11" text-anchor="end" fill="#59636e">18.7</text>
+<line x1="400" x2="660" y1="195.0" y2="195.0" stroke="#d1d9e0"/>
+<text x="394" y="199.0" font-size="11" text-anchor="end" fill="#59636e">19.8</text>
+<line x1="400" x2="660" y1="137.5" y2="137.5" stroke="#d1d9e0"/>
+<text x="394" y="141.5" font-size="11" text-anchor="end" fill="#59636e">21.0</text>
+<line x1="400" x2="660" y1="80.0" y2="80.0" stroke="#d1d9e0"/>
+<text x="394" y="84.0" font-size="11" text-anchor="end" fill="#59636e">22.1</text>
+<line x1="433.0" x2="523.0" y1="165.1" y2="165.1" stroke="#0969da" stroke-width="2"/>
+<text x="528.0" y="169.1" font-size="11" fill="#1f2328">med 20.41</text>
+<circle cx="458.0" cy="250.4" r="5" fill="#0969da" stroke="#ffffff" stroke-width="2"><title>A (90d5731): 18.74</title></circle>
+<circle cx="478.0" cy="165.1" r="5" fill="#0969da" stroke="#ffffff" stroke-width="2"><title>A (90d5731): 20.41</title></circle>
+<circle cx="498.0" cy="139.6" r="5" fill="#0969da" stroke="#ffffff" stroke-width="2"><title>A (90d5731): 20.91</title></circle>
+<text x="478.0" y="330" font-size="12" text-anchor="middle" fill="#1f2328">A (n=3)</text>
+<line x1="537.0" x2="627.0" y1="181.0" y2="181.0" stroke="#bf8700" stroke-width="2"/>
+<text x="632.0" y="185.0" font-size="11" fill="#1f2328">med 20.10</text>
+<circle cx="562.0" cy="181.0" r="5" fill="#bf8700" stroke="#ffffff" stroke-width="2"><title>B (3f0a866): 20.10</title></circle>
+<circle cx="582.0" cy="216.2" r="5" fill="#bf8700" stroke="#ffffff" stroke-width="2"><title>B (3f0a866): 19.41</title></circle>
+<circle cx="602.0" cy="163.6" r="5" fill="#bf8700" stroke="#ffffff" stroke-width="2"><title>B (3f0a866): 20.44</title></circle>
+<text x="582.0" y="330" font-size="12" text-anchor="middle" fill="#1f2328">B (n=3)</text></svg>
