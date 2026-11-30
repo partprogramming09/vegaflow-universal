@@ -3,6 +3,41 @@
 All notable changes to VegaFlow Universal. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-11-29
+
+The window no longer needs administrator rights: it is a separate process that talks to the elevated daemon over a named pipe (F6).
+
+### Added
+- Window without administrator rights (F6): plain `--gui` opens an unelevated window that asks the elevated daemon for every read and change over a pipe, with a closed list of 27 orders (`src/model/ipc_protocol.hpp`). Guide: `docs/guides/running-without-admin.md`; security model: `docs/guides/security.md` §4.
+- `--daemon` runs the elevated background process and serves the pipe by default; `--no-ipc` turns the pipe off; `--gui-local` keeps the old single-process elevated window.
+- "Activar" button: when no daemon is running, the window starts it with one UAC click; until then it shows data it can read itself (system info, the Ajustes switches) and says the daemon is off.
+- Dialog on close: the window asks whether to leave VegaFlow's changes in place or give everything back (`GiveBackAll`), and a daemon it started is asked to shut down with the same choice.
+- Start-up notices in the window: the daemon answers the journal and restore-point start-up questions over the pipe and shows them in the status instead of asking in a console.
+- The autostart task starts the daemon with `--daemon`; the package test checks it (F6.2).
+- Attack tests for the pipe from an unelevated process (`ipc_attack`, `ipc_attack2`: malformed frames, out-of-range enums, name and size caps, rate and storms, hijack attempts, restricted token, slow handler) and an end-to-end job on real Windows (`ipc_e2e`).
+
+### Changed
+- `--gui` no longer asks for administrator rights. The old behaviour is `--gui-local`.
+- Flag contract: `--gui` combined with `--observe`, `--elevate`, `--dry-run`, `--once` or `--monitor` is now a usage error (exit code 2); use `--gui-local` for those. `--daemon --observe` is the daemon that changes nothing.
+- `ResolvePendingJournal(RevertAll)` reverts only the previous session's journal entries and RegBackup records, not what the current session changed.
+- Status reads at rest no longer load DXGI (+4.2 MB of private memory avoided); purging memory and switching the VRAM override off do the same. The window reads the GPU numbers itself.
+- Not measured: the memory and CPU of the window and the daemon together, the time to connect and to show the first snapshot, and the delay of an order (see `docs/measurements/verification-status.md`).
+- F5 follow-up measurement (2026-11-29, `docs/measurements/2026-11-29-f5-reales.md`; the F5 features themselves shipped in 0.2.0): F5.1 (process tree) shows no FPS regression in an ABBA run in Octopath Traveler II with headless Chrome in the background (-0.16 FPS, 95 % interval [-0.54, +0.21], 3 captures per condition), but that load cannot show its gain, so **no gain is measured**. F5.2 (windowless targets, OpenGL) and F5.3-F5.4 (Epic and GOG folders) are still **not measured** on hardware: no `llama-bench` and no Epic or GOG game on the test laptop.
+
+### Security
+- Pipe hardening: DACL and integrity level of the pipe, the client verifies the server (the daemon's token, falling back to the pipe owner, SYSTEM accepted) and the server verifies each client; pipe clients with a restricted token are refused.
+- The elevated daemon does not read the Steam folder from `HKCU` (a lower-privilege user could write it) and rejects unsafe `installdir` names; it launches in the folder of its own exe.
+- Limits: 100 ms floor on write orders without a cooldown, 110 ms spacing of repeated writes from the window, a 256 cap on excluded games and bounded response bodies; a held `LimitReached` order cannot be overwritten by a second one.
+- The pipe server shares ownership of its handler and no longer leaks a thread handle; the daemon's command event outlives the callback that rings it.
+- Protocol: stricter exe-name stems, enum bounds taken from header constants, a fuzz test that reaches responses.
+
+### Fixed
+- `RevertAll` restores the RegBackup originals before the journal, so a key rewritten in this session keeps Windows' original value; it reports a failed RegBackup restore, counts RegBackup records from earlier sessions as pending, and closes every open entry of a reverted key. C++ Test 189.
+- The start-up baseline (journal and RegBackup) is read in `main.cpp` before the session opens and before any automatic change.
+- `GiveBackAll` over the pipe no longer ends `--observe`.
+- The window never says "Conectando" while it is showing data; reads back off when the daemon is slow and a lost order is not repeated blindly.
+- Snapshot decoders accept minimal rows; `RescanGames` carries no AppID.
+
 ## [0.2.0] - 2026-11-25
 
 New native GUI (Win32, owner-draw controls reachable with Tab).
