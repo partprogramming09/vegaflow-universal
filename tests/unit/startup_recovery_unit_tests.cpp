@@ -63,14 +63,31 @@ struct Rig {
     std::vector<RegBackupRef> baseline_refs;  // RegBackup records that existed at start
     std::vector<std::string> audit;
     std::function<void(const std::vector<RegBackupRef>&)> restore_hook;  // optional: what the real registry port does with the records
+    std::vector<RegBackupRef> existing_backups;  // RegBackup records that exist now (the registry port's ListBackups)
+    bool registry_fails = false;                 // the restore of the records fails and leaves them in place
     SystemUndoPort* undo_override = nullptr;                              // optional: a revert that behaves like the real one
     bool journal_present = true;
     std::unique_ptr<s::StartupRecovery> rec;
 
     void Start(bool offer_allowed = true) {
+        if (existing_backups.empty()) existing_backups = baseline_refs;
         rec = std::make_unique<s::StartupRecovery>(
             s::StartupRecoveryDeps{[this]() -> ChangeJournal* { return journal_present ? &journal : nullptr; }, undo_override ? *undo_override : static_cast<SystemUndoPort&>(undo),
-                                   [this](const std::vector<RegBackupRef>& refs) { ++registry_restores; restored_refs = refs; if (restore_hook) restore_hook(refs); },
+                                   [this](const std::vector<RegBackupRef>& refs, size_t* reverted, size_t* total) {
+                                       ++registry_restores; restored_refs = refs; if (restore_hook) restore_hook(refs);
+                                       size_t present = 0;
+                                       for (const auto& ref : refs)
+                                           for (auto it = existing_backups.begin(); it != existing_backups.end(); ++it)
+                                               if (it->hive == ref.hive && it->record == ref.record) {
+                                                   ++present;
+                                                   if (!registry_fails) existing_backups.erase(it);
+                                                   break;
+                                               }
+                                       if (total) *total = present;
+                                       if (reverted) *reverted = registry_fails ? 0 : present;
+                                       return !registry_fails || present == 0;
+                                   },
+                                   [this] { return existing_backups; },
                                    [this](const std::string& l) { audit.push_back(l); }},
             [&] { auto b = s::CaptureStartupBaseline(journal, offer_allowed); b.registry_backups = baseline_refs; return b; }());
     }
@@ -162,6 +179,25 @@ void Test189() {
         if (!w.backup.empty()) bad += " collision-record-left";
         if (Open(r.journal, id1) || Open(r.journal, id2)) bad += " collision-entry-open";
         for (const auto& v : w.writes) if (v == "V1") bad += " collision-wrote-v1";
+    }
+    // RegBackup records of the earlier session with NOTHING open in the journal still count as pending, and a failed restore of
+    // a record is reported and keeps the question open (retry works once the registry lets it through).
+    {
+        Rig r;
+        r.baseline_refs = {{0, L"orphan"}};
+        r.registry_fails = true;
+        r.Start();
+        StartupPending p; r.rec->Fill(p);
+        if (p.unclean_journal_count != 1) bad += " backups-not-counted";
+        std::string msg;
+        if (!r.rec->Resolve(JC::RevertAll, &msg)) bad += " backups-refused";
+        if (msg.find("0 de 1") == std::string::npos) bad += " registry-failure-hidden";
+        r.rec->Fill(p);
+        if (p.unclean_journal_count != 1) bad += " failed-backup-closed";
+        r.registry_fails = false;
+        if (!r.rec->Resolve(JC::RevertAll, &msg)) bad += " retry-refused";
+        r.rec->Fill(p);
+        if (p.unclean_journal_count != 0 || !r.existing_backups.empty()) bad += " retry-left";
     }
     // Discard changes nothing in the journal and closes the question.
     {

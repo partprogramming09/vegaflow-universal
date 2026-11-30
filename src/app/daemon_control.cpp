@@ -307,7 +307,8 @@ DaemonControl::DaemonControl(DaemonControlDeps deps) : impl_(std::make_unique<Im
     };
     // Like the in-process GUI at start-up (main.cpp) but only the baseline (entries and RegBackup records of the earlier session), ExecuteRestorePointOffer.
     m.recovery = std::make_unique<session::StartupRecovery>(
-        session::StartupRecoveryDeps{[] { return GetActiveChangeJournal(); }, m.undo, [&m](const std::vector<RegBackupRef>& refs) { m.d.reg.RestoreBackupRecords(refs); },
+        session::StartupRecoveryDeps{[] { return GetActiveChangeJournal(); }, m.undo, [&m](const std::vector<RegBackupRef>& refs, size_t* reverted, size_t* total) { return m.d.reg.RestoreBackupRecords(refs, reverted, total); },
+                                     [&m] { return m.d.reg.ListBackups(); },
                                      [&m](const std::string& line) { m.Audit(line); }},
         m.d.startup_baseline);
     hooks.resolve_pending_journal = [&m](ipc::JournalChoice c) {

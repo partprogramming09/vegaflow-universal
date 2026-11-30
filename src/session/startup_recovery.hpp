@@ -23,7 +23,10 @@ namespace vegaflow::session {
 struct StartupRecoveryDeps {
     std::function<ChangeJournal*()> journal;                // the active journal; null = none (corrupt or not started)
     SystemUndoPort& undo;
-    std::function<void(const std::vector<RegBackupRef>&)> restore_registry_backups;  // RegBackup: put these saved originals back
+    // RegBackup: put these saved originals back. Returns false if any failed; the counts are how many records were still there
+    // (total) and how many came back (reverted).
+    std::function<bool(const std::vector<RegBackupRef>&, size_t* reverted, size_t* total)> restore_registry_backups;
+    std::function<std::vector<RegBackupRef>()> list_backups;  // the RegBackup records that exist now (to know which baseline ones remain)
     std::function<void(const std::string&)> audit;
 };
 
@@ -41,7 +44,7 @@ class StartupRecovery {
 public:
     StartupRecovery(StartupRecoveryDeps deps, StartupBaseline baseline);
 
-    uint32_t PendingCount() const;  // baseline entries still open; 0 once discarded or reverted
+    uint32_t PendingCount() const;  // baseline journal entries still open plus baseline RegBackup records still saved; 0 once discarded or reverted
     bool OfferOpen() const { return offer_open_; }
     void Fill(StartupPending& out) const;  // sets unclean_journal_count and offer_restore_point only
 

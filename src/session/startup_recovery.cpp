@@ -19,10 +19,17 @@ StartupRecovery::StartupRecovery(StartupRecoveryDeps deps, StartupBaseline basel
     : deps_(std::move(deps)), baseline_ids_(std::move(baseline.open_entry_ids)), baseline_backups_(std::move(baseline.registry_backups)), offer_open_(baseline.offer_restore_point) {}
 
 uint32_t StartupRecovery::PendingCount() const {
-    if (discarded_ || baseline_ids_.empty() || !deps_.journal) return 0;
+    if (discarded_ || (baseline_ids_.empty() && baseline_backups_.empty()) || !deps_.journal) return 0;
     const ChangeJournal* j = deps_.journal();
     if (!j) return 0;
     uint32_t n = 0;
+    if (deps_.list_backups && !baseline_backups_.empty()) {  // a record of the earlier session that is still saved is still pending
+        for (const auto& now : deps_.list_backups()) {
+            for (const auto& b : baseline_backups_) {
+                if (b.hive == now.hive && b.record == now.record) { ++n; break; }
+            }
+        }
+    }
     for (const auto& e : j->Entries()) {
         if (!IsRevertibleKind(e.kind)) continue;
         if (e.status != JournalEntryStatus::Pending && e.status != JournalEntryStatus::Committed) continue;
@@ -50,10 +57,15 @@ bool StartupRecovery::Resolve(ipc::JournalChoice choice, std::string* message) {
     // Order matters: the RegBackup record holds the ORIGINAL of Windows. Restoring it first writes that original and closes
     // every open entry of the same key (also this session's, whose own "original" is the earlier session's value). Reverting the
     // journal first would write the earlier value, delete the record and leave this session's entry open to write it later.
-    if (deps_.restore_registry_backups) deps_.restore_registry_backups(baseline_backups_);
+    size_t reg_reverted = 0, reg_total = 0;
+    if (deps_.restore_registry_backups) {
+        if (!deps_.restore_registry_backups(baseline_backups_, &reg_reverted, &reg_total) && reg_reverted >= reg_total) reg_total = reg_reverted + 1;
+    }
     const RestoreReport rep = RestoreRecordedChangesById(*j, deps_.undo, baseline_ids_, false);
-    if (message) *message = rep.summary_message;
-    if (deps_.audit) deps_.audit("Diario pendiente: " + rep.summary_message);
+    // A record that could not be put back stays saved, so PendingCount keeps the question open and the order can be repeated.
+    const std::string summary = RestoreAllMessage(rep, reg_reverted, reg_total);
+    if (message) *message = summary;
+    if (deps_.audit) deps_.audit("Diario pendiente: " + summary);
     return true;
 }
 
