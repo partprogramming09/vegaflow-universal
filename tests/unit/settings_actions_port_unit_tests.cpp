@@ -77,15 +77,22 @@ void Test148() {
         FakeTweakControls sys;
         vegaflow::ApuOptimizationPolicy live = policy;
         live.safe_vram_pool_mb = 3072;
-        gs::SettingsActions act(gs::SettingsActionsDeps{sys, policy, [&]() { return live; }, nullptr, nullptr});
+        int live_reads = 0;
+        gs::SettingsActions act(gs::SettingsActionsDeps{sys, policy, [&]() { ++live_reads; return live; }, nullptr, nullptr});
         act.ToggleVramOverride();
         const bool used_live = Has(sys.calls, "VramOverride3072(1)") && sys.state.amd_vram_override_active;
         live.safe_vram_pool_mb = 0;
         sys.state.amd_vram_override_active = false;
         sys.calls.clear();
         const std::string refused = act.ToggleVramOverride();
-        RecordResult(used_live && sys.calls.empty() && refused.find("no se cambió nada") != std::string::npos,
-                     "Test 148.5: the VRAM override takes the live pool and a zero pool changes nothing");
+        const bool refused_wrote_nothing = sys.calls.empty();
+        // Switching it off must not read the live budget (that read loads DXGI into the daemon at rest).
+        live_reads = 0;
+        sys.state.amd_vram_override_active = true;
+        act.ToggleVramOverride();
+        const bool off_reads_nothing = live_reads == 0;
+        RecordResult(used_live && refused_wrote_nothing && refused.find("no se cambió nada") != std::string::npos && off_reads_nothing,
+                     "Test 148.5: the VRAM override takes the live pool, a zero pool changes nothing and switching off reads no live budget");
     }
 
     // 6. A failed write is reported, and ResetAll gives every family back (no dry run) before the saved registry copies.

@@ -351,12 +351,22 @@ void Test92() {
     const auto host_only = mgr.SampleHostTelemetry();
     const bool host_sample_has_no_gpu = !host_only.vram.valid && host_only.vram.local_budget_bytes == 0 && probe.vram_samples == full_before;
 
-    const bool ok = default_is_zero && igpu_ok && egpu_ok && unknown_is_invalid && back_ok && evaluate_uses_target && host_sample_has_no_gpu;
+    // A purge asked at rest (PurgeMemory over the pipe) reports RAM lists only: it never asks for the costly VRAM sample.
+    const int full_before_purge = probe.vram_samples;
+    probe.telemetry.free_and_zero_bytes = 123 * 1024 * 1024ULL;
+    const auto purge = mgr.ForcePurgeNow({}, false);
+    const bool purge_is_host_only = probe.vram_samples == full_before_purge && purge.free_bytes_before == 123 * 1024 * 1024ULL;
+    const auto purge_dry = mgr.ForcePurgeNow({}, true);
+    const bool purge_dry_host_only = probe.vram_samples == full_before_purge && purge_dry.free_bytes_after == 123 * 1024 * 1024ULL;
+
+    const bool ok = default_is_zero && igpu_ok && egpu_ok && unknown_is_invalid && back_ok && evaluate_uses_target && host_sample_has_no_gpu &&
+                    purge_is_host_only && purge_dry_host_only;
     RecordResult(ok, "Test 92: MemoryManager samples VRAM of the selected GPU (LUID) and follows hot-plug",
                  std::string("Default=") + (default_is_zero ? "OK" : "FAIL") + ", Igpu=" + (igpu_ok ? "OK" : "FAIL") +
                      ", Egpu=" + (egpu_ok ? "OK" : "FAIL") + ", Unknown=" + (unknown_is_invalid ? "OK" : "FAIL") +
                      ", Back=" + (back_ok ? "OK" : "FAIL") + ", Evaluate=" + (evaluate_uses_target ? "OK" : "FAIL") +
-                     ", HostOnly=" + (host_sample_has_no_gpu ? "OK" : "FAIL"));
+                     ", HostOnly=" + (host_sample_has_no_gpu ? "OK" : "FAIL") +
+                     ", Purge=" + (purge_is_host_only && purge_dry_host_only ? "OK" : "FAIL"));
 }
 
 void Test110() {

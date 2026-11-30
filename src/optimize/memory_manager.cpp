@@ -202,7 +202,8 @@ MemoryActionReport MemoryManager::EvaluateAndOptimize(
 ManualPurgeReport MemoryManager::ForcePurgeNow(const std::vector<uint32_t>& background_pids, bool dry_run) {
     ManualPurgeReport report{};
 
-    const SystemMemoryTelemetry before = probe_.SampleSystemMemory(target_luid_);
+    // Only the RAM lists are reported: the host sample never loads DXGI, so a purge asked over the pipe at rest keeps the daemon small.
+    const SystemMemoryTelemetry before = probe_.SampleHostMemory();
     report.free_bytes_before = before.free_and_zero_bytes;
     report.standby_bytes_before = before.standby_bytes;
 
@@ -230,7 +231,7 @@ ManualPurgeReport MemoryManager::ForcePurgeNow(const std::vector<uint32_t>& back
         report.status_message = outcome.detail;
     }
 
-    const SystemMemoryTelemetry after = probe_.SampleSystemMemory(target_luid_);
+    const SystemMemoryTelemetry after = probe_.SampleHostMemory();
     report.free_bytes_after = after.free_and_zero_bytes;
     report.standby_bytes_after = after.standby_bytes;
 

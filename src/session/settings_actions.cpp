@@ -38,8 +38,9 @@ std::string SettingsActions::ToggleShaderCache() {
 std::string SettingsActions::ToggleVramOverride() {
     auto& gfx = d_.gfx;
     if (!gfx.HasAmdDriver()) return "Ajuste VRAM Reporting AMD no disponible en esta GPU";
-    const ApuOptimizationPolicy pol = d_.live_policy ? d_.live_policy() : d_.policy;
     const bool target = !gfx.QuerySystemGraphicsTweaks().amd_vram_override_active;
+    // The live video budget (it loads DXGI into the daemon) is read only when the pool is about to be sized, never to switch it off.
+    const ApuOptimizationPolicy pol = !target ? d_.policy : (d_.live_policy ? d_.live_policy() : d_.policy);
     if (target && pol.safe_vram_pool_mb == 0) return Said("No se pudo calcular un tamaño de memoria gráfica para este equipo: no se cambió nada", "Ajuste VRAM Reporting: ");
     const bool ok = target ? gfx.ApplyVramReportingOverride(pol.safe_vram_pool_mb, false)
                            : gfx.RestoreVramReporting(false);
