@@ -182,6 +182,9 @@ int main(int argc, char* argv[]) {
     const std::string safe_reason = opts.observe_flag ? "pedido con --observe: solo observar"
                                                       : "se detectaron 2 o más cierres anormales seguidos";
     JournalSessionGuard session_guard;
+    // What an earlier session left, read before this run writes anything (the VRAM override below records into the journal
+    // and RegBackup); RunDaemon hands it to the pipe GUI's start-up questions.
+    vegaflow::session::StartupBaseline startup_baseline;
     if (!journal_eval.corrupt) {
         if (!safe_mode && !opts.dry_run_flag && vegaflow::session::ShouldOfferRestorePoint(journal)) {
             if (opts.gui_flag) {
@@ -210,7 +213,8 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        journal.BeginSession();
+        startup_baseline = vegaflow::session::BeginSessionWithBaseline(
+            journal, [] { return WindowsRegistryPort().ListBackups(); }, !safe_mode);
         SetActiveChangeJournal(&journal);
         session_guard.journal = &journal;
         session_guard.end_clean = true;
@@ -243,5 +247,5 @@ int main(int argc, char* argv[]) {
         return RunGuiMode(config, config_store, hw, cpu_orchestrator, mem_mgr, safe_mode, journal_warning);
     }
 
-    return RunDaemon(config, config_store, hw, cpu_orchestrator, mem_mgr, priv, opts.once_flag, DaemonServesPipe(opts), safe_mode, safe_reason, opts.observe_flag);
+    return RunDaemon(config, config_store, hw, cpu_orchestrator, mem_mgr, priv, opts.once_flag, DaemonServesPipe(opts), safe_mode, safe_reason, opts.observe_flag, std::move(startup_baseline));
 }

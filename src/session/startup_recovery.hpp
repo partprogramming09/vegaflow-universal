@@ -40,6 +40,11 @@ struct StartupBaseline {
 // Reads the baseline from the journal. The offer is made only if `offer_allowed` (not safe mode, not a --once run).
 StartupBaseline CaptureStartupBaseline(const ChangeJournal& journal, bool offer_allowed);
 
+// Captures the baseline (journal entries and RegBackup records via `list_backups`) and only THEN opens the session
+// (journal.BeginSession()). Call it before anything of this run writes to the system, so the baseline is what an earlier
+// session left and never what this one records.
+StartupBaseline BeginSessionWithBaseline(ChangeJournal& journal, const std::function<std::vector<RegBackupRef>()>& list_backups, bool offer_allowed);
+
 class StartupRecovery {
 public:
     StartupRecovery(StartupRecoveryDeps deps, StartupBaseline baseline);

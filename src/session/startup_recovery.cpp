@@ -15,6 +15,13 @@ StartupBaseline CaptureStartupBaseline(const ChangeJournal& journal, bool offer_
     return b;
 }
 
+StartupBaseline BeginSessionWithBaseline(ChangeJournal& journal, const std::function<std::vector<RegBackupRef>()>& list_backups, bool offer_allowed) {
+    StartupBaseline b = CaptureStartupBaseline(journal, offer_allowed);
+    if (list_backups) b.registry_backups = list_backups();
+    journal.BeginSession();
+    return b;
+}
+
 StartupRecovery::StartupRecovery(StartupRecoveryDeps deps, StartupBaseline baseline)
     : deps_(std::move(deps)), baseline_ids_(std::move(baseline.open_entry_ids)), baseline_backups_(std::move(baseline.registry_backups)), offer_open_(baseline.offer_restore_point) {}
 

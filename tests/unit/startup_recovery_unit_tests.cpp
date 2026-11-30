@@ -30,7 +30,8 @@ public:
         entries.push_back(e); ++revision; return e.id;
     }
     bool Load() override { return true; }
-    bool BeginSession() override { return true; }
+    std::function<void()> on_begin;  // what the session does as it opens (a late baseline would see it)
+    bool BeginSession() override { if (on_begin) on_begin(); return true; }
     bool EndSessionClean() override { return true; }
     bool ResetRecoveryState() override { unclean = false; return true; }
     bool SetRestorePointPrompted(bool p) override { header.restore_point_prompted = p; return true; }
@@ -198,6 +199,22 @@ void Test189() {
         if (!r.rec->Resolve(JC::RevertAll, &msg)) bad += " retry-refused";
         r.rec->Fill(p);
         if (p.unclean_journal_count != 0 || !r.existing_backups.empty()) bad += " retry-left";
+    }
+    // The baseline is read BEFORE the session opens and starts changing things: what the session records right after
+    // (journal entries, RegBackup records of its own) is never part of "what the earlier session left".
+    {
+        FakeJournal j;
+        j.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "old");
+        std::vector<RegBackupRef> backups = {{0, L"old"}};
+        j.on_begin = [&] { j.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "vram-override"); backups.push_back({0, L"vram-override"}); };
+        const s::StartupBaseline b = s::BeginSessionWithBaseline(j, [&] { return backups; }, true);
+        if (b.open_entry_ids.size() != 1 || b.registry_backups.size() != 1 || b.registry_backups[0].record != L"old") bad += " baseline-late";
+        FakeJournal clean;  // clean start: nothing left over, so nothing is asked
+        std::vector<RegBackupRef> none;
+        clean.unclean = false;
+        clean.on_begin = [&] { clean.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "mine"); none.push_back({1, L"mine"}); };
+        const s::StartupBaseline c = s::BeginSessionWithBaseline(clean, [&] { return none; }, true);
+        if (!c.open_entry_ids.empty() || !c.registry_backups.empty()) bad += " clean-start-pending";
     }
     // Discard changes nothing in the journal and closes the question.
     {

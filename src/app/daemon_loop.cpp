@@ -42,7 +42,8 @@ int RunDaemon(
     bool ipc,
     bool safe_mode,
     const std::string& safe_reason,
-    bool observe_only) {
+    bool observe_only,
+    session::StartupBaseline startup_baseline) {
     using namespace vegaflow;
     // Built once from the boot profile, the same way each optimizer used to rebuild it on every call.
     ApuOptimizationPolicy policy = HardwareProfiler::BuildOptimizationPolicy(hw);
@@ -56,13 +57,6 @@ int RunDaemon(
     std::wstring active_game_exe;
     std::string active_game_api;
     HWND active_game_hwnd = nullptr;
-
-    // F6.4d: what the journal holds NOW is what an earlier session left (the lines below start recording this session's changes).
-    session::StartupBaseline startup_baseline;
-    if (const ChangeJournal* j = GetActiveChangeJournal()) {
-        startup_baseline = session::CaptureStartupBaseline(*j, !safe_mode);
-        startup_baseline.registry_backups = reg.ListBackups();  // taken before this daemon saves any original of its own
-    }
 
     if (safe_mode) {
         std::cout << "[WARN] MODO SEGURO ACTIVO (" << safe_reason << "): "
