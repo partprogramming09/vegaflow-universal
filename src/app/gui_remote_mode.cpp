@@ -216,12 +216,34 @@ struct LocalInfo {
     std::mutex m;
     SystemInfoSnapshot info;
     bool ready = false;
+    uint64_t gpu_luid = 0;  // the adapter the daemon reads too (hw.primary_gpu.luid); set with `ready`
+};
+
+// VRAM numbers the daemon does not send at rest (it keeps DXGI out of its own memory): read here, at most every 2 s, window thread only.
+struct IdleVram {
+    MemoryManager mem;
+    std::chrono::steady_clock::time_point at{};
+    uint64_t used_mb = 0, budget_mb = 0;
+    void Read(uint64_t luid, uint64_t& used, uint64_t& budget) {
+        const auto now = std::chrono::steady_clock::now();
+        if (at.time_since_epoch().count() == 0 || now - at >= std::chrono::seconds(2)) {
+            mem.SetTargetLuid(luid);
+            const auto vram = mem.SampleTelemetry().vram;
+            used_mb = GpuUsageBytes(vram) / (1024 * 1024);
+            budget_mb = vram.local_budget_bytes / (1024 * 1024);
+            at = now;
+        }
+        used = used_mb;
+        budget = budget_mb;
+    }
 };
 
 void ReadLocalInfo(const std::shared_ptr<LocalInfo>& li) {
     WindowsSystemReads reads;
     SystemInfoSnapshot snap = SystemInfo::Gather(reads, true);
+    const uint64_t luid = reads.DetectHardware(false).primary_gpu.luid;
     std::lock_guard<std::mutex> l(li->m);
+    li->gpu_luid = luid;
     li->info = std::move(snap);
     li->ready = true;
 }
@@ -234,7 +256,7 @@ SystemInfoSnapshot LocalSystemInfo(LocalInfo& li) {
 // StatusSnapshot -> GuiDashboardData, field by field. system_info comes from this process (LocalInfo), read once at start, so its live
 // memory numbers are those of that moment. NOT available, left at the default: active_game_path (a machine path the daemon deliberately
 // does not send; the window has no reliable way to know it without the daemon's process access). is_elevated is the DAEMON's elevation: the window itself is never elevated.
-GuiDashboardData ToDashboard(const StatusSnapshot& s, LocalInfo& li) {
+GuiDashboardData ToDashboard(const StatusSnapshot& s, LocalInfo& li, IdleVram& idle_vram) {
     GuiDashboardData d;
     d.is_elevated = s.is_elevated;
     d.cpu_summary = s.cpu_summary;
@@ -250,6 +272,11 @@ GuiDashboardData ToDashboard(const StatusSnapshot& s, LocalInfo& li) {
     d.modified_ram_mb = s.modified_ram_mb;
     d.vram_local_used_mb = s.vram_local_used_mb;
     d.vram_local_budget_mb = s.vram_local_budget_mb;
+    if (s.vram_local_budget_mb == 0) {  // the daemon sent no GPU numbers (no game running): read them in this process
+        uint64_t luid = 0;
+        { std::lock_guard<std::mutex> l(li.m); luid = li.gpu_luid; }
+        idle_vram.Read(luid, d.vram_local_used_mb, d.vram_local_budget_mb);
+    }
     d.last_purge_before_free_mb = s.last_purge_before_free_mb;
     d.last_purge_after_free_mb = s.last_purge_after_free_mb;
     d.last_trimmed_processes = s.last_trimmed_processes;
@@ -352,6 +379,7 @@ int RunGuiRemoteMode() {
         const std::wstring prefs_path = LocalPrefPath(L"gui_prefs");
         R::StartupNoticeTracker notices;
 
+        IdleVram idle_vram;
         GuiCallbacks cb;
         cb.on_PollTelemetry = [&]() -> GuiDashboardData {
             const uint64_t now = NowMs();
@@ -359,7 +387,7 @@ int RunGuiRemoteMode() {
             transport.Wake();
             // ONE take of the status: HasStatus() + Status() are two locks and the answer can change between them.
             const std::optional<StatusSnapshot> known = cache.StatusIfKnown();
-            GuiDashboardData d = known ? ToDashboard(*known, *local_info) : GuiDashboardData{};
+            GuiDashboardData d = known ? ToDashboard(*known, *local_info, idle_vram) : GuiDashboardData{};
             if (!known) {
                 d.cpu_summary = d.gpu_summary = "Sin datos: el daemon no está activo";
                 d.system_info = LocalSystemInfo(*local_info); // Equipo / Requisitos are the machine's own facts: no daemon needed

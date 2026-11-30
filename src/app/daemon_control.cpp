@@ -101,7 +101,10 @@ StatusSnapshot DaemonControl::Impl::Status() {
     StatusSnapshot s;
     const auto& hw = d.hw;
     const auto& tw = Tweaks();
-    auto mem = d.mem_mgr.SampleTelemetry();
+    // At rest the read stays RAM-only: the VRAM sample loads DXGI and the graphics driver (+4 MB private) and the daemon must stay
+    // under its idle budget, so the window reads the GPU numbers itself (as it does system_info). While a game runs the loop already
+    // samples VRAM every cycle, so the full sample costs nothing new.
+    auto mem = d.game_active ? d.mem_mgr.SampleTelemetry() : d.mem_mgr.SampleHostTelemetry();
     s.is_elevated = d.priv.is_elevated;
     s.cpu_summary = hw.cpu_topology.brand_string.empty() ? "No se pudo leer" : hw.cpu_topology.brand_string;
     s.gpu_summary = hw.gpu_probe_ok && !hw.primary_gpu.description.empty() ? WideToUtf8(hw.primary_gpu.description) : "No se pudo leer";

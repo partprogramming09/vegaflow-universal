@@ -195,7 +195,7 @@ bool QueryGpuAdapterMemory(uint64_t luid, uint64_t& shared, uint64_t& dedicated)
 
 } // namespace
 
-SystemMemoryTelemetry WindowsMemoryProbe::SampleSystemMemory(uint64_t target_luid) const {
+SystemMemoryTelemetry WindowsMemoryProbe::SampleHostMemory() const {
     SystemMemoryTelemetry telemetry{};
 
     MEMORYSTATUSEX memStatus{};
@@ -229,6 +229,12 @@ SystemMemoryTelemetry WindowsMemoryProbe::SampleSystemMemory(uint64_t target_lui
             telemetry.memory_lists_valid = true;
         }
     }
+
+    return telemetry;
+}
+
+SystemMemoryTelemetry WindowsMemoryProbe::SampleSystemMemory(uint64_t target_luid) const {
+    SystemMemoryTelemetry telemetry = SampleHostMemory();
 
     // DXGI 1.4+ VRAM telemetry
     static HMODULE s_hDxgi = LoadLibraryW(L"dxgi.dll");

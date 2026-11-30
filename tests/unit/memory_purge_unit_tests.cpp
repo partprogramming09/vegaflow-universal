@@ -37,7 +37,16 @@ public:
     mutable uint64_t last_luid = 0;
     std::map<uint64_t, vegaflow::VideoMemoryTelemetry> vram_by_luid;
 
+    mutable int vram_samples = 0;  // how many full samples (the ones that load DXGI) were asked for
+
+    vegaflow::SystemMemoryTelemetry SampleHostMemory() const override {
+        vegaflow::SystemMemoryTelemetry t = telemetry;
+        t.vram = vegaflow::VideoMemoryTelemetry{};
+        return t;
+    }
+
     vegaflow::SystemMemoryTelemetry SampleSystemMemory(uint64_t target_luid = 0) const override {
+        ++vram_samples;
         last_luid = target_luid;
         vegaflow::SystemMemoryTelemetry t = telemetry;
         if (target_luid != 0) {
@@ -336,11 +345,18 @@ void Test92() {
     mgr.EvaluateAndOptimize(100, {200}, true);
     const bool evaluate_uses_target = probe.last_luid == kIgpu; // the purge decision reads the same adapter
 
-    const bool ok = default_is_zero && igpu_ok && egpu_ok && unknown_is_invalid && back_ok && evaluate_uses_target;
+    // A status read at rest takes the RAM-only sample: no VRAM and never the full path (the one that loads DXGI into the caller).
+    mgr.SetTargetLuid(kIgpu);
+    const int full_before = probe.vram_samples;
+    const auto host_only = mgr.SampleHostTelemetry();
+    const bool host_sample_has_no_gpu = !host_only.vram.valid && host_only.vram.local_budget_bytes == 0 && probe.vram_samples == full_before;
+
+    const bool ok = default_is_zero && igpu_ok && egpu_ok && unknown_is_invalid && back_ok && evaluate_uses_target && host_sample_has_no_gpu;
     RecordResult(ok, "Test 92: MemoryManager samples VRAM of the selected GPU (LUID) and follows hot-plug",
                  std::string("Default=") + (default_is_zero ? "OK" : "FAIL") + ", Igpu=" + (igpu_ok ? "OK" : "FAIL") +
                      ", Egpu=" + (egpu_ok ? "OK" : "FAIL") + ", Unknown=" + (unknown_is_invalid ? "OK" : "FAIL") +
-                     ", Back=" + (back_ok ? "OK" : "FAIL") + ", Evaluate=" + (evaluate_uses_target ? "OK" : "FAIL"));
+                     ", Back=" + (back_ok ? "OK" : "FAIL") + ", Evaluate=" + (evaluate_uses_target ? "OK" : "FAIL") +
+                     ", HostOnly=" + (host_sample_has_no_gpu ? "OK" : "FAIL"));
 }
 
 void Test110() {

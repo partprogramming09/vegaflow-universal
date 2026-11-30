@@ -25,6 +25,10 @@ SystemMemoryTelemetry MemoryManager::SampleTelemetry() const {
     return probe_.SampleSystemMemory(target_luid_);
 }
 
+SystemMemoryTelemetry MemoryManager::SampleHostTelemetry() const {
+    return probe_.SampleHostMemory();
+}
+
 int64_t MemoryManager::ElapsedSinceLastPurgeMs(std::chrono::steady_clock::time_point now) const {
     if (last_purge_time_.time_since_epoch().count() == 0) {
         return -1;

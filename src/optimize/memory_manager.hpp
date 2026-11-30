@@ -25,6 +25,8 @@ public:
     uint64_t TargetLuid() const { return target_luid_; }
 
     SystemMemoryTelemetry SampleTelemetry() const;
+    // RAM lists only, no VRAM (no DXGI loaded): for status reads while no game runs. SampleTelemetry() is the full one.
+    SystemMemoryTelemetry SampleHostTelemetry() const;
 
     // Evaluates memory thresholds, shared cooldown, and per-tick disk read rate via Rust,
     // then trims allowed background processes (respecting factory Do-Not-Trim exclusions) and purges Standby List.
