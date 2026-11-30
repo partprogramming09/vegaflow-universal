@@ -20,6 +20,7 @@
 #include <thread>
 
 #include "app/doctor_probe.hpp"
+#include "app/idle_vram_rule.hpp"
 #include "ports/text_convert.hpp"
 #include "session/doctor.hpp"
 #include "app/system_reads.hpp"
@@ -224,9 +225,12 @@ struct IdleVram {
     MemoryManager mem;
     std::chrono::steady_clock::time_point at{};
     uint64_t used_mb = 0, budget_mb = 0;
+    uint64_t sampled_luid = 0;
     void Read(uint64_t luid, uint64_t& used, uint64_t& budget) {
         const auto now = std::chrono::steady_clock::now();
-        if (at.time_since_epoch().count() == 0 || now - at >= std::chrono::seconds(2)) {
+        if (IdleVramNeedsRead(at.time_since_epoch().count() != 0, sampled_luid, luid,
+                              std::chrono::duration_cast<std::chrono::milliseconds>(now - at))) {
+            sampled_luid = luid;
             mem.SetTargetLuid(luid);
             const auto vram = mem.SampleTelemetry().vram;
             used_mb = GpuUsageBytes(vram) / (1024 * 1024);

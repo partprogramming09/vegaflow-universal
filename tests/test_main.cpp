@@ -242,6 +242,8 @@ int main() {
         {196, vftest::Test196},  // security review: GiveBackAll keeps --observe (pure)
         {195, vftest::Test195},  // security review: restricted pipe clients refused (pure)
         {202, vftest::Test202},  // F6.5 GUI by default is the remote client; --gui-local, --no-ipc (pure)
+        {205, vftest::Test205},  // F6 last-fix: idle VRAM cache per adapter (pure)
+        {204, vftest::Test204},  // F6 last-fix: --gui/--gui-local/one-shot usage errors (pure)
         {203, vftest::Test203},  // F6.5 stored status proves the link (pure)
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)

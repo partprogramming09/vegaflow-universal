@@ -85,6 +85,7 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             opts.monitor_flag = true;
         } else if (arg == "--gui" || arg == "-g") {
             opts.gui_flag = true;
+            opts.gui_plain_flag = true;
         } else if (arg == "--gui-local") {
             opts.gui_flag = true;
             opts.gui_local_flag = true;
