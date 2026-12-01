@@ -645,6 +645,7 @@ try {
         'class P { static void Main() { while (true) { } } }' | Set-Content $bsrc -Encoding ASCII
         $bexe = Join-Path $dir 'chrome.exe'
         & (Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$bexe" $bsrc | Out-Null
+        if (-not (Test-Path $bexe)) { throw "csc did not build $bexe" }
     }
     if ($Phase -eq 'Slow' -and -not (Test-Path (Join-Path $slowbin 'powershell.exe'))) {
         New-Item -ItemType Directory -Force -Path $slowbin | Out-Null
@@ -653,6 +654,7 @@ try {
         $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
         $shimExe = Join-Path $slowbin 'powershell.exe'
         & $csc /nologo /target:exe "/out:$shimExe" $src | Out-Null
+        if (-not (Test-Path $shimExe)) { throw "csc did not build $shimExe" }
     }
     if ($Phase -eq 'Life' -or $Phase -eq 'CtrlC') { New-Item -ItemType Directory -Force -Path $stressDir | Out-Null; Copy-Item (Join-Path $dir 'chrome.exe') $stressPath -Force }
     if ($Phase -eq 'Slow') {
