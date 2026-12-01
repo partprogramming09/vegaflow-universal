@@ -25,7 +25,7 @@ constexpr uint64_t kGiB = 1024ull * 1024 * 1024;
 
 gs::DoctorInputs Healthy() {
     gs::DoctorInputs in;
-    in.version = "0.3.0";
+    in.version = "0.3.1";
     in.elevated = true;
     in.disks.push_back({"System drive", "C:\\", true, 200 * kGiB, 500 * kGiB});
     in.caches.push_back({"C:\\Users\\Juan\\AppData\\Local\\AMD\\DxCache", 1048576, 10, true});
@@ -79,17 +79,17 @@ void Test149() {
     ok.caches.push_back({"C:\\Cache", 2048, 3, true});
     ok.reasons = {"Reason one."};
     ok.procs = {"ArmouryCrate.exe"};
-    const auto r1 = gs::ReadDoctorReport("0.3.0", ok);
+    const auto r1 = gs::ReadDoctorReport("0.3.1", ok);
     RecordResult(ok.asked == 9 && Has(r1.text, "Reason one.") && Has(r1.text, "ASUS Armoury Crate") && !Has(r1.text, "DESKTOP-ABC") && JsonOk(r1.json),
                  "Test 149.1: ReadDoctorReport builds the report from the probe's answers and hides the computer name", r1.text);
 
     // A game on another drive adds a second disk; on the same drive it does not.
     FakeDoctorProbe other;
     other.game_drive = vegaflow::DoctorDisk{"Game drive", "D:\\", true, 10 * kGiB, 100 * kGiB};
-    const auto r2 = gs::ReadDoctorReport("0.3.0", other);
+    const auto r2 = gs::ReadDoctorReport("0.3.1", other);
     FakeDoctorProbe same;
     same.game_drive = vegaflow::DoctorDisk{"Game drive", "C:\\", true, 10 * kGiB, 100 * kGiB};
-    const auto r3 = gs::ReadDoctorReport("0.3.0", same);
+    const auto r3 = gs::ReadDoctorReport("0.3.1", same);
     RecordResult(Has(r2.json, "\"Game drive\"") && !Has(r3.json, "\"Game drive\""),
                  "Test 149.2: the game's drive is listed only when it is not the system drive", r2.json);
 
@@ -98,14 +98,14 @@ void Test149() {
     broken.caches_throw = true;
     broken.reasons_throw = true;
     broken.reasons = {"never shown"};
-    const auto r4 = gs::ReadDoctorReport("0.3.0", broken);
+    const auto r4 = gs::ReadDoctorReport("0.3.1", broken);
     RecordResult(!Has(r4.text, "never shown") && Has(r4.text, "could not read the shader caches") && JsonOk(r4.json) && broken.asked == 9,
                  "Test 149.3: a failing shader-cache or hardware read leaves out that section and the rest stands", r4.text);
 
     // The config warning of the probe becomes a finding.
     FakeDoctorProbe warn;
     warn.warning = "config.json tiene valores no permitidos (x): esas claves usan su valor de fábrica.";
-    const auto r5 = gs::ReadDoctorReport("0.3.0", warn);
+    const auto r5 = gs::ReadDoctorReport("0.3.1", warn);
     RecordResult(Has(r5.text, "[WARN] config.json") && r5.exit_code == 1,
                  "Test 149.4: the config warning read by the probe is a finding", r5.text);
 }

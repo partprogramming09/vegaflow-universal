@@ -3,6 +3,19 @@
 All notable changes to VegaFlow Universal. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-11-30
+
+The installer no longer follows links planted inside the install folder, and the local-AI claim is gone from the docs.
+
+### Fixed
+- Installer: it refuses an install folder that is itself a junction, and it protects the install tree through open handles (`scripts/package/protect_tree.ps1`) instead of `icacls /T`, which followed junctions. This closes the race between the link check and the permission change. Declared limits: paths longer than 259 characters and UNC paths make the installer stop with an error before it touches anything.
+- `vfdev` deploy stops if the runner hash cannot be computed; the attack prerequisites check that the compiler built them.
+
+### Changed
+- `protect_tree.ps1` ships in the package and is listed in `SHA256SUMS`; `install.ps1` runs it from the bytes it just verified.
+- CI builds the package zip on Linux and runs the install and uninstall package test on a Windows runner.
+- The local-AI use case (`llama-bench`) is dropped from the docs by decision; windowless targets still work for any program in `custom_game_exes`. Still **not measured** on hardware: an Epic or GOG game, and F5.1 gain.
+
 ## [0.3.0] - 2026-11-29
 
 The window no longer needs administrator rights: it is a separate process that talks to the elevated daemon over a named pipe (F6).
