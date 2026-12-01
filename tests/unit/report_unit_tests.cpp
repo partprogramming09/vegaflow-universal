@@ -13,7 +13,7 @@ namespace gs = vegaflow::session;
 
 gs::ReportInputs Sample() {
     gs::ReportInputs in;
-    in.version = "0.3.1";
+    in.version = "0.3.2";
     in.home.permission_text = "Permisos: administrador";
     in.home.game_title = "En espera";
     in.home.equipment = {{"Procesador", "AMD Ryzen 5 4600H"}, {"Gráfica", "AMD Radeon(TM) Graphics"}};
@@ -40,7 +40,7 @@ bool Has(const std::string& s, const std::string& part) { return s.find(part) !=
 void Test84() {
     // 1. The report carries the version, the machine, the memory lines, each change with before and after, and the last notice.
     const std::string r = gs::BuildReport(Sample());
-    const bool content = Has(r, "VegaFlow Universal 0.3.1") && Has(r, "AMD Ryzen 5 4600H") && Has(r, "AMD Radeon(TM) Graphics") &&
+    const bool content = Has(r, "VegaFlow Universal 0.3.2") && Has(r, "AMD Ryzen 5 4600H") && Has(r, "AMD Radeon(TM) Graphics") &&
                          Has(r, "9000 MB disponibles de 15788 MB") && Has(r, "Perfil de energía") && Has(r, "Equilibrado") &&
                          Has(r, "Alto rendimiento") && Has(r, "Activo") && Has(r, "Informe copiado");
     RecordResult(content, "Test 84.1: the report names the version, the machine, memory, every change (before and after) and the last notice");
