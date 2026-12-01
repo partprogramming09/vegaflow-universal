@@ -129,12 +129,17 @@ function Wait-DaemonUp($proc, [int]$seconds = 30) {
 # Kills a background instance and waits until it is gone, so its mutex and its file lock cannot reach the next step.
 function Stop-Daemon($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $null = $proc.WaitForExit(10000) }
 # --elevate on an already elevated process must go on with --observe, not exit doing nothing.
-$p = Start-Process -FilePath $exe -ArgumentList '--elevate', '--observe' -PassThru -WindowStyle Hidden
+$elOut = Join-Path $env:TEMP 'vf-pkgtest-elevate.txt'
+$p = Start-Process -FilePath $exe -ArgumentList '--elevate', '--observe' -PassThru -WindowStyle Hidden -RedirectStandardOutput $elOut -RedirectStandardError "$elOut.err"
 $up = Wait-DaemonUp $p
 Start-Sleep -Seconds 1
 $alive = $up -and -not $p.HasExited
+$why = "up=$up salió=$($p.HasExited) código $($p.ExitCode)"
 Stop-Daemon $p
-Check '--elevate --observe ya elevado sí observa (sigue corriendo)' $alive "salió con código $($p.ExitCode)"
+if (-not $alive) { $why += ' | ' + ((@(Get-Content $elOut, "$elOut.err" -ErrorAction SilentlyContinue | Select-Object -First 6) -join ' / ')) }
+if (-not $alive) { $why += ' | vivos: ' + ((@(Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | ForEach-Object { '{0} s{1} {2}' -f $_.ProcessId, $_.SessionId, $_.CommandLine }) -join ' ; ')) }
+Remove-Item $elOut, "$elOut.err" -ErrorAction SilentlyContinue
+Check '--elevate --observe ya elevado sí observa (sigue corriendo)' $alive $why
 # The arguments must reach the program as UTF-8: Windows hands main() the ANSI code page, which broke "ñ".
 $oldEnc = [Console]::OutputEncoding
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

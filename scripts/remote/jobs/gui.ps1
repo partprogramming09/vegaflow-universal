@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $exe = 'C:\dev\vf-run\build\vegaflow_daemon.exe'
 if (-not (Test-Path $exe)) { throw "No existe ${exe}: corre vfdev cross-test antes." }
 # Only a GUI of this test build (command line with --gui) is closed first; a daemon of the same exe is left alone.
-@(Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '(^|\s|")--gui(\s|"|$)' }) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+@(Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '(^|\s|")--gui(-local)?(\s|"|$)' }) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 # Mode=local: the in-process window (administrator session, --observe applies nothing); default: the pipe client.
 $guiArgs = if ($Mode -eq 'local') { @('--gui-local', '--observe') } else { @('--gui') }
 if ($Mode -eq 'local' -and -not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Mode=local needs an administrator session.' }

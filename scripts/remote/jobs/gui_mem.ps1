@@ -9,7 +9,7 @@ param([ValidateRange(0, 600)][int]$Wait = 0)
 $ErrorActionPreference = 'Stop'
 $exe = 'C:\dev\vf-run\build\vegaflow_daemon.exe'
 if ($Wait -gt 0) { Start-Sleep -Seconds $Wait }
-$gp = Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '(^|\s|")--gui(\s|"|$)' } | Select-Object -First 1
+$gp = Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '(^|\s|")--gui(-local)?(\s|"|$)' } | Select-Object -First 1
 $p = if ($gp) { Get-Process -Id $gp.ProcessId -ErrorAction SilentlyContinue }
 if (-not $p) { throw 'No hay GUI de prueba abierta: corre vfdev run gui antes.' }
 $ws = [math]::Round($p.WorkingSet64 / 1MB, 2)
