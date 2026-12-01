@@ -98,6 +98,73 @@ Check 'carpeta raíz junction: nada se copió al destino' (-not (Test-Path -Lite
 $null = cmd /c rmdir $rootLink
 Remove-Item $rootTarget -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host '2d. El recorrido por handles: un junction dentro lanza error y no toca su destino; un árbol limpio queda con propietario y DACL esperados'
+# Find-Link is only the early check; Protect-VegaTree is the guard that cannot be raced, so it is tested on its own (the file is the one in the package).
+. (Join-Path $PackageDir 'protect_tree.ps1')
+function New-ProtectTree([string]$Base) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $Base 'sub\deep') | Out-Null
+    'a' | Set-Content -LiteralPath (Join-Path $Base 'a.txt')
+    'b' | Set-Content -LiteralPath (Join-Path $Base 'sub\deep\b.txt')
+}
+$treeA = Join-Path $env:ProgramData ('vf-treelink-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$treeTarget = Join-Path $env:TEMP ('vf-treetarget-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-ProtectTree $treeA
+New-Item -ItemType Directory -Force -Path $treeTarget | Out-Null
+'keep' | Set-Content -LiteralPath (Join-Path $treeTarget 'keep.txt')
+$null = icacls (Join-Path $treeTarget 'keep.txt') /inheritance:r /grant:r '*S-1-5-32-544:(F)'
+$null = cmd /c mklink /J (Join-Path $treeA 'sub\deep\evil') $treeTarget
+$keepFile = Join-Path $treeTarget 'keep.txt'
+$sddlBefore = (Get-Acl -LiteralPath $keepFile).Sddl
+$sddlDirBefore = (Get-Acl -LiteralPath $treeTarget).Sddl
+$threw = $false; $msg = ''
+try { Protect-VegaTree -Path $treeA } catch { $threw = $true; $msg = "$_" }
+Check 'árbol con junction: Protect-VegaTree lanza error' ($threw -and $msg -match 'enlace') $msg
+Check 'árbol con junction: el destino no se toca (archivo ni carpeta)' (((Get-Acl -LiteralPath $keepFile).Sddl -eq $sddlBefore) -and ((Get-Acl -LiteralPath $treeTarget).Sddl -eq $sddlDirBefore))
+$null = cmd /c rmdir (Join-Path $treeA 'sub\deep\evil')
+Remove-Item $treeA, $treeTarget -Recurse -Force -ErrorAction SilentlyContinue
+
+$rootJunctionTarget = Join-Path $env:TEMP ('vf-treeroot-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$rootJunction = Join-Path $env:ProgramData ('vf-treerootlink-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $rootJunctionTarget | Out-Null
+$null = cmd /c mklink /J $rootJunction $rootJunctionTarget
+$sddlBefore = (Get-Acl -LiteralPath $rootJunctionTarget).Sddl
+$threw = $false
+try { Protect-VegaTree -Path $rootJunction } catch { $threw = $true }
+Check 'la carpeta raíz es un junction: Protect-VegaTree lanza error y no toca el destino' ($threw -and (Get-Acl -LiteralPath $rootJunctionTarget).Sddl -eq $sddlBefore)
+$null = cmd /c rmdir $rootJunction
+Remove-Item $rootJunctionTarget -Recurse -Force -ErrorAction SilentlyContinue
+
+$treeB = Join-Path $env:ProgramData ('vf-treeok-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-ProtectTree $treeB
+# Another account's leftovers: Everyone: Modify on the folder and on a file, and a file that opted out of inheritance.
+$planted = Get-Acl $treeB
+$planted.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+            ([System.Security.Principal.SecurityIdentifier]'S-1-1-0'), 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+Set-Acl $treeB $planted
+$null = icacls (Join-Path $treeB 'sub\deep\b.txt') /inheritance:r /grant:r '*S-1-1-0:(F)'
+$threw = $false; $msg = ''
+try { Protect-VegaTree -Path $treeB } catch { $threw = $true; $msg = "$_" }
+Check 'árbol limpio: Protect-VegaTree termina bien' (-not $threw) $msg
+$writeMask = 0x2 -bor 0x4 -bor 0x10 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000
+function Test-ProtectedItem([string]$Path, [bool]$IsRoot) {
+    $acl = Get-Acl -LiteralPath $Path
+    $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+    $ids = @($rules | ForEach-Object { $_.IdentityReference.Value } | Sort-Object)
+    $users = @($rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' })
+    $full = @($rules | Where-Object { $_.IdentityReference.Value -in @('S-1-5-18', 'S-1-5-32-544') -and ([int]$_.FileSystemRights -band 0x1F01FF) -eq 0x1F01FF })
+    $ok = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' -and
+        (($ids -join ',') -eq 'S-1-5-18,S-1-5-32-544,S-1-5-32-545') -and $full.Count -eq 2 -and
+        $users.Count -eq 1 -and (([int]$users[0].FileSystemRights -band $writeMask) -eq 0) -and
+        ($acl.AreAccessRulesProtected -eq $IsRoot) -and
+        (@($rules | Where-Object { $_.IsInherited -eq (-not $IsRoot) }).Count -eq $rules.Count)
+    $ok
+}
+Check 'árbol limpio: la carpeta raíz queda de Administradores, protegida, sin cuentas ajenas' (Test-ProtectedItem $treeB $true)
+Check 'árbol limpio: subcarpeta y archivos heredan lo mismo, aunque hubieran roto la herencia' (
+    (Test-ProtectedItem (Join-Path $treeB 'a.txt') $false) -and (Test-ProtectedItem (Join-Path $treeB 'sub') $false) -and
+    (Test-ProtectedItem (Join-Path $treeB 'sub\deep') $false) -and (Test-ProtectedItem (Join-Path $treeB 'sub\deep\b.txt') $false))
+Remove-Item $treeB -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host '3. Instalar'
 # F3.5: a folder another account prepared before the install (Everyone: Modify) must not keep that access.
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
