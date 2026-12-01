@@ -3,6 +3,11 @@
 All notable changes to VegaFlow Universal. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Installer: `install.ps1` also creates a `VegaFlow.lnk` shortcut on the public desktop (all users, skipped by `-NoShell`), and `uninstall.ps1` removes it only if it points to the installed daemon.
+
 ## [0.3.1] - 2026-11-30
 
 The installer no longer follows links planted inside the install folder, and the local-AI claim is gone from the docs.

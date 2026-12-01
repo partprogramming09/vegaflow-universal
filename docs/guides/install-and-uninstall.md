@@ -58,7 +58,7 @@ You should see lines starting with the prefix `[dry-run]`. The first one is `Paq
 | --- | --- |
 | `-InstallDir <path>` | Destination folder. Default: `C:\Program Files\VegaFlow`. It must be inside Program Files, unless you use `-AllowOutsideProgramFiles` |
 | `-Autostart` | Creates the task `VegaFlow`, which starts the daemon when you sign in (highest level, daemon only). **Off by default.** Cannot be combined with `-NoShell` |
-| `-NoShell` | Does not register Add/Remove Programs, the Start menu shortcut or the task |
+| `-NoShell` | Does not register Add/Remove Programs, the Start menu and desktop shortcuts or the task |
 | `-AllowOutsideProgramFiles` | Allows a folder outside Program Files. Only use it for a parent folder that no standard user can write: whoever can rename the folder can put their own program where the shortcut and the task point |
 | `-DryRun` | Shows the steps without changing anything |
 
@@ -70,7 +70,7 @@ What it does, in order:
 | 2. Folder | Asks for an absolute path with a drive letter. It must be inside Program Files unless `-AllowOutsideProgramFiles` is given. It rejects a drive root, `SystemRoot`, `ProgramFiles` and `ProgramData` themselves, and any folder that exists, is not empty and is not a VegaFlow installation. A folder that only holds `config` and `logs` (for example after `-KeepConfig`) is fine. A link named `config` or `logs` is not | Doesn't touch the folder |
 | 3. Previous install | If there is one, it stops its processes and runs `vegaflow_daemon.exe --restore-registry` to give back its changes | If that command fails, nothing is replaced |
 | 4. Files | Sets the permissions, writes `install.json` (the list of what was installed), creates `config\` and `logs\`, copies the daemon, `uninstall.ps1`, `VERSION` and `config\config.json` (an existing `config.json` is kept if an administrator owns it), checks the hashes of the copies, and runs `--version` to confirm it matches the package | Stops with the reason |
-| 5. Windows | Registers Add/Remove Programs and the Start menu shortcut (it opens `--gui`); with `-Autostart`, also the task | — |
+| 5. Windows | Registers Add/Remove Programs and the Start menu and public desktop shortcuts (both open `--gui`); with `-Autostart`, also the task | — |
 
 Permissions are set by **SID** (a security identifier, a number that Windows uses for each account and group), so they work on Windows in any language. SYSTEM and Administrators get full control, Users get read and execute only, and the owner is Administrators. An existing `config.json` is **kept only if its owner is SYSTEM or Administrators**. A file planted by another account is not inherited, because the daemon applies the same rule when it reads it (see [`security.md`](./security.md), point 5).
 
@@ -104,7 +104,7 @@ What it gives back and what it deletes, in order:
 1. **It acts only on a VegaFlow folder.** The folder must contain `install.json`, the mark that the installer leaves. If it doesn't, nothing is deleted. If `config\` or `logs\` is a link instead of a folder, it stops.
 2. **It stops the daemon** in that folder.
 3. **It gives the changes back to the system** with `--restore-registry`: the entries in the change journal (the log of changes VegaFlow made) and the copies under `SOFTWARE\VegaFlow\RegBackup`. **If that fails, it deletes nothing** and says why, so the copies of the original values are not lost. Read the output and run it again. With `-Force` it deletes anyway. If `vegaflow_daemon.exe` is missing, it warns and goes on without giving anything back.
-4. **It removes only what points to that folder:** the Add/Remove Programs entry, the Start menu shortcut and the `VegaFlow` task.
+4. **It removes only what points to that folder:** the Add/Remove Programs entry, the Start menu shortcut, the desktop shortcut (only if it points to this install) and the `VegaFlow` task.
 5. **It deletes** `logs\` and `config\` (unless `-KeepConfig`), then `VERSION` and `vegaflow_daemon.exe`. `install.json` and `uninstall.ps1` go last, so the script can run again if anything was interrupted. The list of files is fixed inside the script; it is not read from `install.json`. If the folder ends up empty, the script removes it. If anything is left, the script lists it.
 
 To reinstall over a folder that `-KeepConfig` left behind, run `install.ps1` from the package with `-InstallDir` set to that same path. It keeps `config.json` if an administrator still owns it.
@@ -132,7 +132,7 @@ To reinstall over a folder that `-KeepConfig` left behind, run `install.ps1` fro
 # Temporary folder: installs into C:\ProgramData\vf-pkgtest-<8 characters> and deletes it at the end
 .\tests\package\package_tests.ps1 -PackageDir .\dist\VegaFlow-0.3.1-win-x64
 
-# Real installation: also tests the Add/Remove Programs entry and the Start menu shortcut
+# Real installation: also tests the Add/Remove Programs entry and the Start menu and desktop shortcuts
 .\tests\package\package_tests.ps1 -PackageDir .\dist\VegaFlow-0.3.1-win-x64 -InstallDir 'C:\Program Files\VegaFlow' -Shell
 ```
 
@@ -151,7 +151,7 @@ What it checks, in groups numbered 1 to 10 (with 8b and 8c) in the script:
 - Rejected paths and combinations: outside Program Files without `-AllowOutsideProgramFiles`, `-Autostart` with `-NoShell`, and a relative path (8b).
 - A link named `logs` stops the uninstall, and the link's target is not touched (8c).
 - Folders that hold someone else's files are not touched, and `C:\Program Files` itself is rejected (9).
-- At the end, the power plan, `OverlayTestMode`, the Add/Remove entry, the shortcut and the task are as they were at the start (10).
+- At the end, the power plan, `OverlayTestMode`, the Add/Remove entry, the shortcuts and the task are as they were at the start (10).
 
 The script exits with code 0 only if every check passed.
 

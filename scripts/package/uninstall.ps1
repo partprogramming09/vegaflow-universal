@@ -4,7 +4,7 @@
 .DESCRIPTION
     Stops VegaFlow, runs `vegaflow_daemon.exe --restore-registry` (reverts everything in the change journal and the
     registry backups) and only if that succeeds deletes the files it installed, its Add/Remove Programs entry, its
-    shortcut and its autostart task. Run as administrator, from the install folder or with -InstallDir.
+    shortcuts and its autostart task. Run as administrator, from the install folder or with -InstallDir.
     -KeepConfig keeps config\config.json; -Force deletes even if the restore failed. -DryRun prints each step and changes nothing.
 #>
 #requires -RunAsAdministrator
@@ -21,6 +21,7 @@ $ErrorActionPreference = 'Stop'
 
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VegaFlow'
 $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\VegaFlow.lnk'
+$desktopShortcut = Join-Path $(if ($env:PUBLIC) { $env:PUBLIC } else { Join-Path $env:SystemDrive 'Users\Public' }) 'Desktop\VegaFlow.lnk'
 $taskName = 'VegaFlow'
 $say = if ($DryRun) { '[dry-run] ' } else { '' }
 function Step($text) { Write-Host "$say$text" }
@@ -85,6 +86,14 @@ if (Test-Path -LiteralPath $shortcut) {
     if ($target -ieq $exe) {
         Step 'Quito el acceso del menú Inicio.'
         if (-not $DryRun) { Remove-Item -LiteralPath $shortcut -Force }
+    }
+}
+# A leaf only (never a folder or a link) and only if it points at this exe; a damaged .lnk must not stop the cleanup.
+if (Test-Path -LiteralPath $desktopShortcut -PathType Leaf) {
+    $target = try { (New-Object -ComObject WScript.Shell).CreateShortcut($desktopShortcut).TargetPath } catch { $null }
+    if ($target -and $target -ieq $exe) {
+        Step 'Quito el acceso del escritorio.'
+        if (-not $DryRun) { Remove-Item -LiteralPath $desktopShortcut -Force }
     }
 }
 $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
