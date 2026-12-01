@@ -50,7 +50,13 @@ function Get-ForeignCpuPct {
     $daemonBefore = Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Select-Object -First 1
     $t0 = if ($gameBefore) { $gameBefore.TotalProcessorTime } else { [TimeSpan]::Zero }
     $d0 = if ($daemonBefore) { $daemonBefore.TotalProcessorTime } else { [TimeSpan]::Zero }
-    $total = (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 3 -MaxSamples 1).CounterSamples[0].CookedValue
+    # Raw CIM counters (not Get-Counter paths, which are localized on non-English Windows): idle time delta over elapsed time.
+    $q = "SELECT PercentProcessorTime, Timestamp_Sys100NS FROM Win32_PerfRawData_PerfOS_Processor WHERE Name='_Total'"
+    $r0 = Get-CimInstance -Query $q
+    Start-Sleep -Seconds 3
+    $r1 = Get-CimInstance -Query $q
+    $dt = [double]($r1.Timestamp_Sys100NS - $r0.Timestamp_Sys100NS)
+    $total = if ($dt -gt 0) { 100.0 * (1.0 - [double]($r1.PercentProcessorTime - $r0.PercentProcessorTime) / $dt) } else { 0.0 }
     $gameAfter = Get-Process $procName -ErrorAction SilentlyContinue | Select-Object -First 1
     $daemonAfter = Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Select-Object -First 1
     $t1 = if ($gameAfter) { $gameAfter.TotalProcessorTime } else { $t0 }
