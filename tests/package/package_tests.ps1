@@ -4,7 +4,7 @@
 .DESCRIPTION
     Run as administrator against an unzipped package. Installs into -InstallDir (a throwaway folder by default),
     applies a real change with the installed daemon, uninstalls, and checks that the system is back as it was.
-    -Shell also exercises the Add/Remove Programs entry and the Start Menu shortcut (use it with the real
+    -Shell also exercises the Add/Remove Programs entry and the Start Menu and desktop shortcuts (use it with the real
     install folder; it needs no other VegaFlow install, because the entry has a fixed name).
     Exit code 0 only if every check passed.
 #>
@@ -19,6 +19,7 @@ $ErrorActionPreference = 'Stop'
 $PackageDir = (Resolve-Path $PackageDir).Path
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VegaFlow'
 $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\VegaFlow.lnk'
+$desktopShortcut = Join-Path $env:PUBLIC 'Desktop\VegaFlow.lnk'
 $dwm = 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm'
 $pass = 0; $fail = 0
 function Check($name, [bool]$ok, $detail = '') {
@@ -40,6 +41,7 @@ function Get-State {
         Power    = [regex]::Match((powercfg /getactivescheme | Out-String), '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Value
         Key      = Test-Path $uninstallKey
         Shortcut = Test-Path $shortcut
+        DesktopShortcut = Test-Path $desktopShortcut
         Task     = [bool](Get-ScheduledTask -TaskName 'VegaFlow' -ErrorAction SilentlyContinue)
     }
 }
@@ -272,6 +274,9 @@ if ($Shell) {
     Check 'Agregar o quitar programas: versión' ((Get-ItemProperty $uninstallKey).DisplayVersion -eq $version)
     Check 'Agregar o quitar programas: ubicación' ((Get-ItemProperty $uninstallKey).InstallLocation -ieq $InstallDir)
     Check 'acceso del menú Inicio' (Test-Path $shortcut)
+    Check 'acceso del escritorio' (Test-Path $desktopShortcut)
+    $dt = (New-Object -ComObject WScript.Shell).CreateShortcut($desktopShortcut)
+    Check 'acceso del escritorio: apunta al exe con --gui' (($dt.TargetPath -ieq $exe) -and ($dt.Arguments -eq '--gui')) "destino: $($dt.TargetPath) $($dt.Arguments)"
 }
 
 Write-Host '4. Reinstalar conserva la configuración del administrador'
@@ -297,6 +302,7 @@ $r = Invoke-Pkg (Join-Path $InstallDir 'uninstall.ps1') @('-DryRun')
 Check 'dry-run termina bien' ($r.Code -eq 0) $r.Output
 Check 'el daemon sigue instalado' (Test-Path $exe)
 Check 'el cambio de MPO sigue aplicado' ((Get-Overlay) -eq 5)
+if ($Shell) { Check 'dry-run: el acceso del escritorio sigue' (Test-Path $desktopShortcut) }
 
 Write-Host '7. Desinstalar -KeepConfig devuelve el sistema y guarda la configuración'
 $r = Invoke-Pkg (Join-Path $InstallDir 'uninstall.ps1') @('-KeepConfig')
@@ -305,7 +311,7 @@ Check 'MPO devuelto a como estaba' ((Get-Overlay) -eq $before.Overlay) "antes: $
 Check 'el daemon ya no está' (-not (Test-Path $exe))
 Check 'config.json se conservó' ((Test-Path $cfg) -and ((Get-Content $cfg -Raw) -match '2222'))
 Check 'RegBackup quedó vacío' (@(Get-ChildItem 'HKLM:\SOFTWARE\VegaFlow\RegBackup' -ErrorAction SilentlyContinue).Count -eq 0)
-Check 'no queda entrada, acceso ni tarea' (-not (Get-State).Key -and -not (Get-State).Shortcut -and -not (Get-State).Task)
+Check 'no queda entrada, acceso ni tarea' (-not (Get-State).Key -and -not (Get-State).Shortcut -and -not (Get-State).DesktopShortcut -and -not (Get-State).Task)
 
 Write-Host '8. Instalar sobre la carpeta que dejó -KeepConfig, y desinstalar del todo'
 $r = Invoke-Pkg $install (@('-InstallDir', $InstallDir) + $shellArg)
@@ -317,6 +323,11 @@ Set-Content (Join-Path $InstallDir 'config\change_journal.vfj') 'esto no es un d
 $r = Invoke-Pkg (Join-Path $InstallDir 'uninstall.ps1') @()
 Check 'diario corrupto: la desinstalación se detiene' ($r.Code -ne 0)
 Check 'diario corrupto: no se borró nada' ((Test-Path $exe) -and (Test-Path (Join-Path $InstallDir 'config\change_journal.vfj')) -and (Test-Path (Join-Path $InstallDir 'install.json')))
+# A desktop shortcut with our name that points to another program is not ours: the uninstaller must leave it.
+if ($Shell) {
+    $fl = (New-Object -ComObject WScript.Shell).CreateShortcut($desktopShortcut)
+    $fl.TargetPath = (Join-Path $env:SystemRoot 'System32\cmd.exe'); $fl.Save()
+}
 # The manifest must not steer deletions: a name with .. is ignored.
 $victim = Join-Path (Split-Path $InstallDir -Parent) ('vf-victim-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt')
 Set-Content $victim 'no me borres'
@@ -327,6 +338,10 @@ $r = Invoke-Pkg (Join-Path $InstallDir 'uninstall.ps1') @('-Force')
 Check 'desinstalación completa (-Force) termina bien' ($r.Code -eq 0) $r.Output
 Check 'un nombre con .. en install.json no borra fuera de la carpeta' (Test-Path $victim)
 Remove-Item $victim -Force -ErrorAction SilentlyContinue
+if ($Shell) {
+    Check 'un acceso del escritorio de otro programa no se toca' (Test-Path $desktopShortcut)
+    Remove-Item -LiteralPath $desktopShortcut -Force -ErrorAction SilentlyContinue
+}
 Check 'la carpeta desaparece' (-not (Test-Path $InstallDir)) $(if (Test-Path $InstallDir) { (Get-ChildItem $InstallDir -Force).Name -join ', ' })
 Check 'MPO devuelto a como estaba' ((Get-Overlay) -eq $before.Overlay)
 

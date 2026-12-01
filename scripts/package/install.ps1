@@ -4,7 +4,7 @@
 .DESCRIPTION
     Run from the unzipped package, as administrator. Checks every file against SHA256SUMS, stops and reverts a
     previous install, copies the daemon, keeps an administrator-owned config.json, and (unless -NoShell) adds the
-    Add/Remove Programs entry and a Start Menu shortcut. Nothing is installed at logon unless -Autostart is given.
+    Add/Remove Programs entry and a Start Menu and public desktop shortcuts. Nothing is installed at logon unless -Autostart is given.
     -DryRun prints each step and changes nothing.
 #>
 #requires -RunAsAdministrator
@@ -12,7 +12,7 @@
 param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'VegaFlow'),
     [switch]$Autostart,
-    # No Add/Remove Programs entry, Start Menu shortcut or autostart task (used by the package tests).
+    # No Add/Remove Programs entry, Start Menu or desktop shortcut or autostart task (used by the package tests).
     [switch]$NoShell,
     # Allows a folder outside Program Files. Only for a parent folder that no standard user can write: whoever can
     # rename the folder can put their own program where the shortcut and the autostart task point.
@@ -23,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VegaFlow'
 $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\VegaFlow.lnk'
+$desktopShortcut = Join-Path $env:PUBLIC 'Desktop\VegaFlow.lnk'
 $taskName = 'VegaFlow'
 if ($Autostart -and $NoShell) { throw '-Autostart no se puede combinar con -NoShell.' }
 $say = if ($DryRun) { '[dry-run] ' } else { '' }
@@ -155,7 +156,7 @@ if (-not $DryRun) {
 
 # --- 5. Windows integration (optional) ---------------------------------------------------------------------
 if (-not $NoShell) {
-    Step 'Registro la entrada de Agregar o quitar programas y el acceso del menú Inicio.'
+    Step 'Registro la entrada de Agregar o quitar programas y los accesos del menú Inicio y del escritorio.'
     if (-not $DryRun) {
         New-Item -Path $uninstallKey -Force | Out-Null
         $uninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\uninstall.ps1`""
@@ -171,6 +172,13 @@ if (-not $NoShell) {
         $lnk = $sh.CreateShortcut($shortcut)
         $lnk.TargetPath = $exe; $lnk.Arguments = '--gui'; $lnk.WorkingDirectory = $InstallDir
         $lnk.Description = 'VegaFlow Universal'; $lnk.Save()
+
+        # Same target on the public desktop (all users); the folder may be missing on a stripped-down system.
+        $desktopDir = Split-Path $desktopShortcut -Parent
+        if (-not (Test-Path -LiteralPath $desktopDir)) { New-Item -ItemType Directory -Path $desktopDir -Force | Out-Null }
+        $dlnk = $sh.CreateShortcut($desktopShortcut)
+        $dlnk.TargetPath = $exe; $dlnk.Arguments = '--gui'; $dlnk.WorkingDirectory = $InstallDir
+        $dlnk.Description = 'VegaFlow Universal'; $dlnk.Save()
     }
     if ($Autostart) {
         $other = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
