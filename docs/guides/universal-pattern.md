@@ -1,10 +1,8 @@
 # Does the same problem happen on Intel and with a dedicated graphics card?
 
-**In short:** the same kind of slowdown can happen on any processor brand and with any graphics setup, because the causes are shared: the processor's cache, the graphics card's waiting time, the storage queue and the shared power budget.
-How it shows up depends on the chip, and on whether the graphics are built into the processor, sit inside the PC, or are external.
-For example, when a browser thread pauses the game's render thread for 8 milliseconds, even a high-end graphics card runs out of work and stalls.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** The same kind of slowdown can happen on any processor brand and graphics setup, because the causes are shared: the processor cache, the graphics waiting time, the storage queue and the power budget.
 
 A basic design question in system optimization is: **does this contention phenomenon happen only on AMD APUs with integrated graphics, or does it also happen on Intel Core processors and on PCs with dedicated (dGPU) or external (eGPU) graphics cards?**
 
@@ -124,7 +122,7 @@ The rule takes what the probe read (graphics cards, RAM, cores, power, Windows a
    | No DXCore | Unknown |
 
 2. **Which graphics card takes priority** if there are several: the user's preference (power saving: the first integrated one; high performance: the external one, then the dedicated one). Without a preference: external, dedicated, integrated and, if none fits, the first one.
-3. **Generation and level:** only integrated cards are identified by generation (Vega, RDNA2, RDNA3 or later, Intel UHD, Intel Xe/Arc), first by the exact PCI identifier, then by the driver name and, as a last resort, by CPU family and model. With that, `apu_tier.rs` gives the level from 1 to 4 (dedicated and NVIDIA are level 4; see [`hardware-and-tiers/`](./hardware-and-tiers/)). The level also sets the safe VRAM pool, the tessellation cap and the DXVK threads.
+3. **Generation and level:** only integrated cards are identified by generation (Vega, RDNA2, RDNA3 or later, Intel UHD, Intel Xe/Arc), first by the exact PCI identifier, then by the driver name and, as a last resort, by CPU family and model. With that, `apu_tier.rs` gives the level from 1 to 4 (dedicated and NVIDIA are level 4; see [`hardware-and-tiers/`](./hardware-and-tiers/index.md)). The level also sets the safe VRAM pool, the tessellation cap and the DXVK threads.
 4. **What is activated depending on the connection:**
 
    | Decision | Integrated | Dedicated | External | Unknown |

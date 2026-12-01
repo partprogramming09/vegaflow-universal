@@ -1,8 +1,8 @@
 # Design record: APU classification and policies
 
-**In short:** This design record, dated 2026-11-01, explains why VegaFlow stopped using one set of fixed numbers for every machine. Each machine is now classified into a tier, and each tier gets its own limits for memory, DirectX and CPU power. The section also gives the rules that choose the tier and a table with the values per tier. For example, the test machine is classified as Tier 2, and its settings stay the same as before.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** Design record (2026-11-01): each machine is classified into a tier, and each tier gets its own memory, DirectX and CPU-power limits.
 
 ## Design specification: universal DX11/DX12 optimization for APUs and adaptive guard system (`ApuCapabilityGuard`)
 

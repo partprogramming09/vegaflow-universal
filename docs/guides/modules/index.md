@@ -1,8 +1,8 @@
 # Modules and repository structure
 
-**In short:** VegaFlow's code is split into layers, and each folder may only use the layers listed for it. That keeps every call to Windows in one place, so the rest of the code can be tested without touching the real system. For example, the GUI draws the Games screen, but the rule that applies a game's profile lives in the `session/` layer, where a test can check it without opening a window.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** The code is split into layers, each folder may only use the layers listed for it, and that keeps every Windows call in one place so the rest can be tested.
 
 This section explains how the code is organized and where each piece lives. Each subpage covers one topic:
 

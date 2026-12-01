@@ -1,8 +1,8 @@
 # Modules: code layers
 
-**In short:** each folder in `src/` is a layer, and a layer may only use the layers listed for it. Since phase R3 the use-case code does not call Windows itself, and since F4.3 it does not even include `windows/`: it asks a port in `ports/` for the readings, and the Windows adapter answers. For example, `--status` counts the processes in power-saving mode through `windows/`, so the `session/` code reads without any Windows detail. The full rule table is in the [index](./index.md#layer-table).
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** Each folder in `src/` is a layer that may only use the layers listed for it, and since phase R3 the use-case code reads Windows only through ports.
 
 ## Code layers (state after phase R3, 2026-11-14)
 

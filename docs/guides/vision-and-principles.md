@@ -1,8 +1,8 @@
 # High-Performance Architecture, Empirical Validation and the Universal CPU/GPU Isolation Pattern
 
-**In short:** VegaFlow keeps background programs from taking processor time and memory away from a game on a computer with a built-in graphics chip (an APU, which shares the computer's RAM). The rules are written in Rust and the Windows calls in C++, and every claim is either measured or marked as not measured. For example, with six Chrome processes running in the background, the `drawstress` benchmark went from 51.0 to 109.3 FPS in D3D11 when the daemon was on (measured on the test laptop).
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow keeps background programs from taking CPU time and memory from a game on an APU, with the rules in Rust, the Windows calls in C++, and every claim either measured or marked as not measured.
 
 > **VegaFlow Universal — Hybrid C++20 + Rust runtime (`staticlib` FFI)**  
 > **Case study on a commercial engine (*Octopath Traveler II* — Unreal Engine 4 HD-2D)**  
@@ -77,9 +77,7 @@ VegaFlow Universal starts from one basic engineering principle: **it does not co
 **Philosophy of development:**
 
 1. **Technical and mathematical rigour:** every change rests on official specifications from Microsoft, AMD and the Vulkan/DirectX standard.
-2. **Zero overhead at rest:** less than 15 MB of private RAM (Private Working Set) and 0.0% CPU use (**not measured**) while no game is running.
-3. **Total reversibility:** no change is destructive. Immediate backups (`.vegaflow.bak`, `*.original.bak`) and full revert commands.
-4. **Integrity and anti-cheat security:** absolute respect for fair-play systems. No injection or alteration of titles with kernel-level protection.
+2. **Zero overhead at rest, total reversibility, anti-cheat respect:** stated with their sources under [Runtime invariants](#runtime-invariants). Backups are `.vegaflow.bak` and `*.original.bak`; nothing is injected into a title with kernel-level protection.
 
 #### Developer commandments in VegaFlow
 
@@ -105,32 +103,20 @@ VegaFlow Universal starts from one basic engineering principle: **it does not co
 VegaFlow Universal has reached the maturity of its optimization core and software architecture, validated on real hardware and in synthetic suites.
 
 #### 1.1. Clean modular architecture and build pipeline
-
-- **Structural decoupling:** the code is organized into modular domains by function, with each `.hpp` next to its `.cpp`:
-  - [`src/detect/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/src/detect): hardware, CPU topology and game detection.
-  - [`src/optimize/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/src/optimize): CPU orchestration, graphics optimizers, DXVK (a layer that runs DirectX games on Vulkan), UMA memory management (unified memory, shared with the GPU) and engine presets.
-  - [`src/windows/sandbox_guard.hpp`](https://github.com/partprogramming09/vegaflow-universal/blob/main/src/windows/sandbox_guard.hpp): the `SandboxGuard` zero-trust subsystem and the frametime telemetry math.
-  - [`src/ui/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/src/ui): native Win32/GDI window in Slate/Zinc Dark mode, tabs and components.
-  - [`src/windows/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/src/windows): calls to undocumented NTDLL functions and security privileges.
-  - [`src/app/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/src/app) and [`src/bridge/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/src/bridge): the daemon's entry point and the C++ ↔ Rust contract.
-- **Build automation:** the [`scripts/build/build.ps1`](https://github.com/partprogramming09/vegaflow-universal/blob/main/scripts/build/build.ps1) script detects the MinGW-w64 `g++` compiler (on the PATH or installed with Scoop), uses C++20 flags with fully static linking (`-static -static-libgcc -static-libstdc++`, so the program needs no extra runtime DLLs), and can run the tests with `-RunTests`.
+- **Structural decoupling:** the code is organized into domains by function (`detect/`, `optimize/`, `windows/`, `ui/`, `app/`, `bridge/`), each `.hpp` next to its `.cpp`. The folder-by-folder map is in [Modules: repository tree](./modules/repo-tree.md) and the allowed dependencies in [Modules: code layers](./modules/layers.md).
+- **Build automation:** `scripts/build/build.ps1` finds the compiler, links statically and runs the tests with `-RunTests` ([Build and test](./build-and-test.md)).
 - **Version control and cleanliness:** the `build/` folder holds no leftovers (`*.o`, `*.old*`, logs) and the `.gitignore` is standardized.
 
 #### 1.2. Universal classification engine and guards (`ApuCapabilityGuard`)
 
-Specified in [hardware-and-tiers](./hardware-and-tiers/) and implemented in [`src/detect/hardware_profiler.cpp`](https://github.com/partprogramming09/vegaflow-universal/blob/main/src/detect/hardware_profiler.cpp). The tier rules are in [`apu_tier.rs`](https://github.com/partprogramming09/vegaflow-universal/blob/main/rust/vegaflow-core/src/policy/apu_tier.rs).
+Implemented in [`src/detect/hardware_profiler.cpp`](https://github.com/partprogramming09/vegaflow-universal/blob/main/src/detect/hardware_profiler.cpp), with the tier rules in [`apu_tier.rs`](https://github.com/partprogramming09/vegaflow-universal/blob/main/rust/vegaflow-core/src/policy/apu_tier.rs). The limits of each tier, the thresholds and the code constants are in [APU tiers and guards](./hardware-and-tiers/tiers-and-guards.md).
 
-1. **Tier 1: Entry UMA (`Survival Guard`):**
-   - For APUs with ≤ 8–9 GB of RAM (the code uses 9 GB, `ENTRY_MAX_RAM_MB = 9216`), or ≤ 4 physical cores, or Intel UHD graphics. The chip examples in the original text (Vega 3/6/8 basic, Athlon Mobile, Intel Gen 9–11 UHD) are not checked in the code.
-   - Sets a hard texture cap in Unreal Engine (1536 to 2048 MB, to avoid out-of-memory crashes, the OOM errors), limits DXVK to at most 3 compile threads, caps tessellation (the detail level of 3D surfaces) at 8x and sets no STAPM frequency cap (STAPM is the processor's sustained power budget; `cpu_stapm_cap_mhz = 0`).
-2. **Tier 2: Mid Vega UMA (`Sweet-Spot Guard`):**
-   - Designed for GCN 5 / Vega APUs with 12–20 GB of RAM, or for 6- to 8-core Zen 2/Zen 3 processors (Ryzen 5 4600H, 5500U, 5600H). The model names are examples.
-   - It starts from the parameters of the original test bench. The 3400 MHz STAPM cap it had was removed: today no tier has one. The VRAM pool is 4096 MB, DXVK gets 6 threads on the 6-core test machine (the code uses the core count, clamped to 4–6; `device_profile.rs`), tessellation is 16x, DX12 `AsyncCompute` (GPU work run in parallel) is disabled, and `cpu_stapm_cap_mhz = 0`.
-3. **Tier 3: Advanced UMA (`Do-No-Harm Guard`):**
-   - For modern RDNA 2, RDNA 3 and RDNA 3.5 APUs (Radeon 680M, 780M, 890M, Strix Point) and Intel Xe/Arc UMA, or any configuration with ≥ 22 GB of RAM (`ADVANCED_MIN_RAM_MB = 22528`).
-   - **Do-No-Harm Guard:** keeps asynchronous compute on (`D3D12.AsyncCompute=1` and `r.RDG.AsyncCompute=1`), does not limit CPU clocks (`cpu_stapm_cap_mhz = 0`), and assigns a generous UMA pool of 4096 to 8192 MB (30% of RAM, clamped to that range) with tessellation up to 32x.
-4. **Tier 4: Discrete / Custom (`Pass-Through Guard`):**
-   - Transparent, safe operation on configurations with a dedicated GPU. The tier is decided by the type of GPU, not by its memory size: any GPU with dedicated VRAM, any NVIDIA GPU, or any discrete architecture (`classify_with_rule` in `apu_tier.rs`). The earlier text's threshold of more than 2 GB of dedicated VRAM does not appear in the code.
+| Tier | Guard | Machine it targets |
+|---|---|---|
+| 1 Entry UMA | Survival | ≤ 9 GB of RAM or ≤ 4 physical cores |
+| 2 Mid Vega UMA | Sweet-Spot | Vega/GCN 5 with 12–20 GB, or Zen 2/3 with 6–8 cores (the test laptop) |
+| 3 Advanced UMA | Do-No-Harm | RDNA 2/3/3.5 APUs, Intel Xe/Arc UMA, or ≥ 22 GB |
+| 4 Discrete / Custom | Pass-Through | Any GPU that is not integrated |
 
 #### 1.3. Dual DirectX 11 and DirectX 12 specialization
 
@@ -139,8 +125,8 @@ Specified in [hardware-and-tiers](./hardware-and-tiers/) and implemented in [`sr
 
 #### 1.4. Runtime DXGI Pressure Guard and anti-cheat shielding
 
-- **Real-time monitoring (`EvaluateUmaPressureGuard`):** reads the DXGI 1.4 memory budget (`IDXGIAdapter3`, the Windows interface that reports graphics memory). If local use reaches **85%**, or free physical memory drops below **1536 MB**, it trims secondary working sets (the RAM kept by other processes) in advance, without noticeable pauses.
-- **Zero-Trust Lockdown (`SandboxGuard`):** isolation of canonical paths, a strict allowlist, and a total block against kernel anti-cheat signatures (HoYoKProtect, Vanguard, EAC = Easy Anti-Cheat, BattlEye, ACE = AntiCheatExpert).
+- **Real-time monitoring (`EvaluateUmaPressureGuard`):** at 85% of the video-memory budget, or under 1536 MB of free RAM, it trims background working sets early. Details: [APU tiers and guards](./hardware-and-tiers/tiers-and-guards.md).
+- **Zero-Trust Lockdown (`SandboxGuard`):** canonical paths, a strict allowlist and a total block against kernel anti-cheat signatures. Details: [Security](./security.md).
 - **Test coverage:** **57 of 57 C++20 unit and integration tests and 252 Rust tests (`cargo test`) passing green** (`TEST RESULTS: 57 PASSED, 0 FAILED`, 2026-11-14; source: [2026-11-14-paquete-0.1.0](../measurements/2026-11-14-paquete-0.1.0.md)).
 
 #### 1.5. Rust FFI core (`vegaflow-core`)

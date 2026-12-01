@@ -1,12 +1,10 @@
 # How app/ works
 
-**In short:** VegaFlow is one program with several jobs: a background loop, a window, a console monitor, a simulation, and small commands that change one setting and exit. `src/app/` reads what you typed and decides which job runs.
+**Reader:** people and agents. Reviewed 2026-12-01.
 
-It reads the flags first, then loads the settings, then checks whether the last run ended cleanly. Only after that does it start the chosen mode.
+**In short:** `src/app/` reads the flags you typed and decides which job runs: the background loop, the window, the console monitor, a simulation, or a one-shot command.
 
 The one thing not to forget: `--dry-run` only simulates and wins over every other mode, and a misspelled flag stops the program with exit code 2 instead of starting the background loop (both since the 2026-11-20 fix).
-
-**Reader:** people and agents. **Last review:** 2026-11-22. **Explains:** `src/app/`. **Answers:** what happens when VegaFlow starts, and which flag sends it to which mode?
 
 ## Why it exists
 
@@ -162,7 +160,7 @@ The first prints the version and exits. The second only simulates and changes no
 ## Related
 
 - [Using the daemon and the command line](./usage-and-features/daemon-and-cli.md): what each flag does, from the user's side.
-- [Modules](./modules/) and [Code layers](./modules/layers.md): where `app/` sits among the other folders.
+- [Modules](./modules/index.md) and [Code layers](./modules/layers.md): where `app/` sits among the other folders.
 - [How ui/ works](./how-it-works-ui.md) and [How session/ works](./how-it-works-session.md): how the window's buttons reach the session code.
 - [System info](./modules/system-info.md): what `--system-info` reports.
 - [Security](./security.md): the sandbox every file and process operation passes through.

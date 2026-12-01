@@ -1,8 +1,8 @@
 # APU hardware limits
 
-**In short:** An APU is a processor and a graphics chip on the same piece of silicon, and the two share one pool of memory. When the processor uses a lot of that memory, the graphics chip slows down, so VegaFlow limits background work. For example, the test machine's BIOS reports 512 MB of video memory, although its graphics chip can use up to 8192 MB, so VegaFlow tells the game engine to use the real amount.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** On an APU the processor and the graphics chip share one memory pool, so VegaFlow limits background work to keep the graphics chip from slowing down.
 
 ## 2. APU hardware and restrictions (AMD Ryzen 5 4600H + Radeon RX Vega 6)
 

@@ -1,8 +1,8 @@
 # Running without administrator rights
 
-**In short:** VegaFlow now has two programs. A background **daemon** runs with administrator rights and makes every change to the system. The **window** runs as a normal user and only asks the daemon, over a private channel, to do things. Before, one program ran as administrator all the time. For example, when you press "Purge memory" in the window, the window sends one fixed order to the daemon, and the daemon does the work.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** Two programs: an administrator daemon makes every change, and a normal-user window only asks it, over a private channel, to do things.
 
 ## Why it is split in two
 

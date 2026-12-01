@@ -1,8 +1,8 @@
 # APU tiers and guards
 
-**In short:** VegaFlow sorts each machine into one of four tiers and applies a matching set of limits. Machines with little memory or few cores get the strictest limits, so they do not run out of memory; Tier 2 is designed to stay 100% backwards compatible with the test machine. A runtime guard also watches video memory in real time and trims background work when it gets too full. For example, a machine with 8 GB of RAM falls into Tier 1 and gets a VRAM texture pool between 1536 and 2048 MB.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow sorts each machine into one of four tiers with matching limits, and a runtime guard trims background work when video memory gets too full.
 
 ## 2.6. Universal 4-tier APU classification engine (4-Tier APU Engine) and Safety Guards (`ApuCapabilityGuard`)
 
@@ -22,6 +22,13 @@ To go beyond support for the Ryzen 5 4600H alone without introducing regressions
 4. **`Tier4_DiscreteOrCustom` [Pass-Through Guard]:**
    - **Target hardware:** any GPU that is not integrated (a dedicated card), any discrete architecture, and any NVIDIA GPU. There is no VRAM-size threshold (`classify_with_rule` in `apu_tier.rs`, and `classify_connection` in `device_profile.rs`).
    - **Directives:** transparent pass-through mode, with no forced UMA overrides and no integrated-silicon limits.
+
+**Code notes (constants and what the code does not check):**
+
+- Tier 1 is chosen by `ENTRY_MAX_RAM_MB = 9216` (9 GB), or 4 physical cores or fewer, or Intel UHD graphics. The chip examples above (Vega 3/6/8, Athlon Mobile, Intel Gen 9–11 UHD) are not checked in the code.
+- Tier 2 once had a 3400 MHz STAPM cap; it was removed, and today no tier has one. DXVK gets the physical-core count clamped to 4–6 (`device_profile.rs`).
+- Tier 3 starts at `ADVANCED_MIN_RAM_MB = 22528`; its UMA pool is 30% of RAM clamped to 4096–8192 MB.
+- Tier 4 is decided by GPU type, not by memory size. An older threshold of more than 2 GB of dedicated VRAM does not appear in the code.
 
 ### Runtime DXGI Pressure Guard (`MemoryManager::EvaluateUmaPressureGuard`):
 It watches in real time the actual use of the local video memory budget (`local_usage_bytes / local_budget_bytes`) through DXGI 1.4 (`IDXGIAdapter3`). If budget use exceeds **85%**, or the free physical memory drops below the critical threshold of **1536 MB**, it activates the defensive guard in a non-invasive way: it logs the intervention and trims the working set of background processes to prevent paging stalls to disk or abrupt OOM closures.

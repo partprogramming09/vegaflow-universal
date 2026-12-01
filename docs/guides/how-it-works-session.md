@@ -1,11 +1,10 @@
 # How session/ works
 
-**In short:** The session layer holds VegaFlow's decisions: which game is running, what to apply to it, when to put everything back, and which settings are saved to `config.json`.
-It does not do the Windows work itself. It asks the parts that do, through small interfaces called ports that a test can replace with fakes.
-When a game starts, the rules pick its profile. When the game process ends, the system is put back and a report is written.
-The one thing not to forget: a settings change is all or nothing. If a rule fails, or someone edited the file by hand after VegaFlow read it, nothing is written and the screen keeps its old values.
+**Reader:** people and agents. Reviewed 2026-12-01.
 
-**Reader:** people and agents. **Last review:** 2026-11-23. **Explains:** `src/session/`. **Answers:** What happens when a game comes to the front and leaves? How are `config.json` and the Programs list read and saved? How are recorded changes put back? How are the screens tested without Windows?
+**In short:** `src/session/` holds VegaFlow's decisions (which game runs, what to apply, when to put everything back, what is saved to `config.json`) and reaches Windows only through ports.
+
+The one thing not to forget: a settings change is all or nothing. If a rule fails, or someone edited the file by hand after VegaFlow read it, nothing is written and the screen keeps its old values.
 
 ## Why it exists
 

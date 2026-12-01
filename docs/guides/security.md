@@ -1,8 +1,8 @@
 # Security: anti-cheat and SandboxGuard
 
-**In short:** VegaFlow never injects code into games protected by anti-cheat, and it never edits their files. Every file and process action goes through one checker, `SandboxGuard`. Before a write, the checker works out the real location of the path, so a shortcut cannot send the write somewhere else. For example, before 2026-11-10 a junction (a folder shortcut) inside the temp folder that pointed to `System32` passed the check; the fix resolves the real location.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow never injects code into or edits files of anti-cheat games, and every file and process action goes through `SandboxGuard`, which resolves the real path before a write.
 
 ## 3. Absolute security against anti-cheat systems and the SandboxGuard subsystem
 
@@ -20,6 +20,8 @@ VegaFlow Universal enforces a strict, inviolable security policy: **under no cir
 - **Other integrity technologies**: `blackcipher`, `equ8`, `nprotect`, `gameguard`, `xigncode`
 
 Any attempt to deploy DXVK or to overwrite files in a directory with these signatures is **rejected outright by the code** (`blocked_by_anticheat = true`), protecting the user's account from any risk of a ban.
+
+When a protected game is detected, VegaFlow also makes no call to invasive process APIs (`PROCESS_VM_WRITE`), and applies only system-level changes (the Flip Model in the registry, cooperative CPU Sets and a high-precision timer).
 
 ### 3.1. Isolation and containment architecture: `SandboxGuard`
 Implemented in [`src/windows/sandbox_guard.hpp`](https://github.com/partprogramming09/vegaflow-universal/blob/main/src/windows/sandbox_guard.hpp) and [`src/windows/sandbox_guard.cpp`](https://github.com/partprogramming09/vegaflow-universal/blob/main/src/windows/sandbox_guard.cpp), the `SandboxGuard` subsystem formalizes the **Zero-Trust File Access** security paradigm:

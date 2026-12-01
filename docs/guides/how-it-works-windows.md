@@ -1,10 +1,8 @@
 # How windows/ works
 
-**In short:** `src/windows/` is the folder where VegaFlow talks to Windows: files, the registry, process priorities, memory, hardware and the change journal. Other folders ask it for things through small interfaces called ports.
-Before any write to disk, a checker called `SandboxGuard` works out the real location of the path, applies the allowed and forbidden folder rules, and refuses anything that would touch a game with anti-cheat.
-Before a registry value is changed, its original value is saved, so `--restore-registry` can put it back.
+**Reader:** people and agents. Reviewed 2026-12-01.
 
-**Reader:** people and agents. **Last review:** 2026-11-25. **Explains:** `src/windows/`. **Answers:** where does VegaFlow touch Windows, how does it stay safe while doing so, and how can a test replace those calls with fakes?
+**In short:** `src/windows/` is the one folder where VegaFlow talks to Windows (files, registry, priorities, memory, hardware), behind ports that tests replace with fakes.
 
 ## Why it exists
 
