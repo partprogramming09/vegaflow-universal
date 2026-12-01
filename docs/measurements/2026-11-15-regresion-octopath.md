@@ -4,6 +4,9 @@
 
 **Lector:** quien interprete la puerta de regresión de Octopath (`scripts/remote/baselines/octopath_world.json`).
 
+![Barras de FPS medio de Octopath: fábrica 30.51 (FAIL), preset UMA 42.71 y 43.17 (PASS), línea base 42.81](img/regresion-octopath.png)
+> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe; las tablas de abajo no cambian.
+
 ## Qué se midió
 La escena de la línea base (autoguardado, de noche, personaje quieto, D3D11), con `vfdev run ab` (3 repeticiones de 120 s, 1 de calentamiento, sin carga) y `vfdev regress` contra la línea base. Tres tandas, todas con el daemon apagado en las capturas «off»:
 

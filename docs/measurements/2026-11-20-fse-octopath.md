@@ -2,6 +2,9 @@
 
 **Lector:** quien decida qué hace la opción `fse_compat` de Ajustes. Etiqueta de todo lo de abajo: **medido**, salvo donde se dice.
 
+![Barras de FPS medio y 1 % Low con valores FSE 2,1,1,0 frente a borrados: 30.20 contra 30.25 FPS, sin diferencia significativa](img/fse-octopath.png)
+> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe; las tablas de abajo no cambian.
+
 ## Pregunta
 ¿Cambian el modo de presentación y los FPS si los cuatro valores FSE de `HKCU\System\GameConfigStore` se borran (Windows decide) en vez de dejarlos en `2,1,1,0` («pantalla completa clásica», lo que escribe `fse_compat`)?
 

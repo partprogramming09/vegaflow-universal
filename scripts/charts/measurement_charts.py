@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Regenera los PNG de docs/measurements/img/ (informes de Octopath Traveler II).
+
+Uso:  python3 scripts/charts/measurement_charts.py      (requiere matplotlib)
+
+No mide nada: cada cifra se copia de las tablas de los informes fechados o se
+lee de docs/measurements/assets/*/summary.csv. Estilo único: barras
+horizontales, fondo blanco, fábrica/sin = gris, VegaFlow/con = azul, mismo eje
+de FPS (0-50) en todos los gráficos, valor escrito en cada barra, rango
+mínimo-máximo de las capturas como bigote cuando existe, y al pie fecha y fuente.
+"""
+import csv
+import statistics
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+MEAS = ROOT / "docs" / "measurements"
+OUT = MEAS / "img"
+
+GRAY, BLUE, INK, MUTED = "#8a9099", "#1f6feb", "#1b1f24", "#57606a"
+FPS_MAX = 60
+DPI = 100  # 1000 px de ancho con figsize 10
+
+
+def row(label, value, lo=None, hi=None, color=GRAY, text=None):
+    return {"label": label, "value": value, "lo": lo, "hi": hi, "color": color, "text": text}
+
+
+def panel(ax, rows, title, unit="FPS", xmax=FPS_MAX):
+    """Barras horizontales; una fila None deja un hueco entre grupos."""
+    ys, y = [], 0
+    for r in rows:
+        if r is None:
+            y += 0.5
+            continue
+        ys.append((y, r))
+        y += 1
+    for y, r in ys:
+        ax.barh(y, r["value"], color=r["color"], height=0.62, zorder=2)
+        if r["lo"] is not None:
+            ax.plot([r["lo"], r["hi"]], [y, y], color=INK, lw=1.6, zorder=3)
+            for e in (r["lo"], r["hi"]):
+                ax.plot([e, e], [y - 0.14, y + 0.14], color=INK, lw=1.6, zorder=3)
+        end = r["hi"] if r["hi"] is not None else r["value"]
+        txt = r["text"] or f"{r['value']:.2f}"
+        ax.text(end + xmax * 0.012, y, txt, va="center", ha="left", fontsize=11,
+                color=INK, fontweight="bold", zorder=4)
+    ax.set_yticks([y for y, _ in ys])
+    ax.set_yticklabels([r["label"] for _, r in ys], fontsize=11, color=INK)
+    ax.invert_yaxis()
+    ax.set_xlim(0, xmax)
+    ax.set_xlabel(unit, fontsize=11, color=MUTED)
+    ax.tick_params(axis="x", labelsize=10, colors=MUTED)
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="x", color="#e6e8eb", zorder=0)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    ax.spines["bottom"].set_color("#c9cdd2")
+    ax.set_title(title, fontsize=12, color=INK, loc="left", pad=8)
+
+
+def make_fig(headline, rows_per_row, ncols=1, ratios=None):
+    """Figura de 1000 px de ancho con márgenes calculados en píxeles (título, ejes y pie no se pisan)."""
+    import textwrap
+    lines = textwrap.wrap(headline, 62)
+    head_px, foot_px = 36 * len(lines) + 46, 100
+    h_px = head_px + foot_px + int(46 * rows_per_row)
+    fig = plt.figure(figsize=(10, h_px / DPI), facecolor="white")
+    gs = fig.add_gridspec(len(ratios or [1]), ncols, height_ratios=ratios or [1], left=0.25, right=0.975,
+                          top=1 - head_px / h_px, bottom=foot_px / h_px,
+                          wspace=0.08 if ncols > 1 else 0, hspace=0.45)
+    axes = [[fig.add_subplot(gs[r, c]) for c in range(ncols)] for r in range(len(ratios or [1]))]
+    fig._vf = ("\n".join(lines), h_px)
+    return fig, axes
+
+
+def finish(fig, name, footer):
+    import textwrap
+    OUT.mkdir(parents=True, exist_ok=True)
+    headline, h_px = fig._vf
+    fig.text(0.02, 1 - 14 / h_px, headline, ha="left", va="top", fontsize=14, fontweight="bold", color=INK)
+    fig.text(0.02, 12 / h_px, "\n".join(textwrap.wrap(footer, 125)), ha="left", va="bottom", fontsize=9, color=MUTED)
+    fig.savefig(OUT / name, dpi=DPI, facecolor="white")
+    plt.close(fig)
+    print("ok", OUT.relative_to(ROOT) / name)
+
+
+def hide_ylabels(ax):
+    ax.set_yticklabels([""] * len(ax.get_yticks()))
+
+
+# --- 2026-11-15: regresión con el preset UMA --------------------------------
+def chart_regresion():
+    rows = [
+        row("A · fábrica\n(sin preset)", 30.51, 30.49, 30.53, GRAY, "30.51  FAIL"),
+        row("B · preset UMA\n(botón de la GUI)", 42.71, 42.49, 42.73, BLUE, "42.71  PASS"),
+        row("C · preset UMA\n(SCSKiller cerrado)", 43.17, 43.16, 43.22, BLUE, "43.17  PASS"),
+    ]
+    fig, ((ax,),) = make_fig("Sin preset la escena cae a 30.5 FPS (−28.7 %); con el preset UMA vuelve a la línea base", 3)
+    panel(ax, rows, "FPS medio: mediana de 3 capturas de 120 s (bigote: mínimo–máximo)")
+    ax.axvline(42.81, color=INK, ls="--", lw=1.2, zorder=1)
+    ax.text(42.81, -0.6, "línea base 42.81", fontsize=9, color=INK, ha="center", va="bottom")
+    finish(fig, "regresion-octopath.png",
+           "2026-11-15 · Octopath Traveler II, D3D11, daemon apagado · fuente: 2026-11-15-regresion-octopath.md "
+           "(tabla de tandas); límite de la puerta −1 %.")
+
+
+# --- 2026-11-20: FSE ----------------------------------------------------------
+def chart_fse():
+    rows_csv = list(csv.DictReader(open(MEAS / "assets/2026-11-20-fse/summary.csv")))
+
+    def rng(cond):
+        v = [float(r["avg_fps"]) for r in rows_csv if r["condition"] == cond]
+        return min(v), max(v)
+    (alo, ahi), (blo, bhi) = rng("A"), rng("B")
+    fig, ((a1, a2),) = make_fig("Borrar los valores FSE cambia el modo de presentación, no los FPS (diferencia no significativa)",
+                                2, ncols=2)
+    panel(a1, [row("A · valores 2,1,1,0\n(Legacy Flip)", 30.20, alo, ahi, GRAY),
+               row("B · valores borrados\n(Independent Flip)", 30.25, blo, bhi, BLUE)],
+          "FPS medio (4 capturas; bigote: rango)")
+    panel(a2, [row("A", 25.34, color=GRAY), row("B", 26.46, color=BLUE, text="26.46  (+4.4 %, ruido)")],
+          "1 % Low agrupado")
+    hide_ylabels(a2)
+    finish(fig, "fse-octopath.png",
+           "2026-11-20 · Octopath Traveler II sin preset UMA, ABBA · fuente: 2026-11-20-fse-octopath.md y "
+           "assets/2026-11-20-fse/summary.csv (vfdev frames: «no cuenta»; IC95 del 1 % Low −2.3…+10.5 %).")
+
+
+# --- 2026-11-22: F2.4 ---------------------------------------------------------
+def chart_f2_4():
+    data = list(csv.DictReader(open(MEAS / "assets/2026-11-22-octopath-f2-4/summary.csv")))
+
+    def st(g):
+        v = [float(r["avg_fps"]) for r in data if r["row"] == g]
+        return statistics.median(v), min(v), max(v)
+    groups = [("fábrica", "factory", GRAY, 27.84), ("streaming (9 líneas)", "streaming", BLUE, 27.70),
+              ("recortes visuales\n(18 líneas)", "visual", BLUE, 38.59), ("AsyncCompute (2 líneas)", "async", BLUE, 27.72),
+              ("preset completo\n(29 líneas)", "full", BLUE, 38.68)]
+    fps_rows = [row(lb, *st(g), c) for lb, g, c, _ in groups]
+    fps_rows += [None, row("completo, daemon\napagado", *st("reg-off"), GRAY), row("completo, daemon\nencendido", *st("reg-on"), BLUE)]
+    low_rows = [row(lb, v, color=c) for lb, _, c, v in groups]
+    low_rows += [None, row("", 38.40, color=GRAY), row("", 39.08, color=BLUE, text="39.08  (ruido)")]
+    fig, ((a1, a2),) = make_fig("Todo el salto (30 → 43 FPS) viene de los 18 recortes visuales; el daemon sin carga no cambia nada medible",
+                                7.5, ncols=2)
+    panel(a1, fps_rows, "FPS medio (mediana; bigote: rango)")
+    panel(a2, low_rows, "1 % Low agrupado")
+    hide_ylabels(a2)
+    finish(fig, "octopath-f2-4.png",
+           "2026-11-22 · Octopath Traveler II, ABBA, 3 capturas de 120 s por condición · fuente: "
+           "assets/2026-11-22-octopath-f2-4/summary.csv y tablas de 2026-11-22-octopath-f2-4.md.")
+
+
+# --- 2026-11 factorial ------------------------------------------------------
+def chart_factorial():
+    clean = [("fábrica", 30.29, 26.18, GRAY), ("solo preset", 38.37, 23.05, BLUE), ("preset + daemon", 42.45, 32.96, BLUE)]
+    load = [("base (sin protección)", 16.01, 11.06, GRAY), ("eco (EcoQoS)", 17.29, 12.34, BLUE),
+            ("io (prioridad E/S)", 18.02, 14.30, BLUE), ("aff (afinidad CPU)", 33.72, 21.23, BLUE),
+            ("all (todo junto)", 34.78, 26.19, BLUE)]
+    fig, axes = make_fig("La afinidad de CPU duplica los FPS bajo carga, pero cada barra es UNA captura sin repetir",
+                         9, ncols=2, ratios=[3, 5])
+    for r, (rows, name) in enumerate(((clean, "Escena limpia"), (load, "Con 6 workers de Chromium"))):
+        panel(axes[r][0], [row(lb, f, color=c) for lb, f, _, c in rows], f"{name}: FPS medio")
+        panel(axes[r][1], [row(lb, lo, color=c) for lb, _, lo, c in rows], f"{name}: 1 % Low")
+        hide_ylabels(axes[r][1])
+    finish(fig, "octopath2-factorial.png",
+           "2026-11 · Octopath Traveler II · fuente: tablas 2.1 y 2.2 de 2026-11-octopath2-factorial.md "
+           "(1 captura de 20 s por condición, orden fijo, sin estadística; ver sus límites).")
+
+
+# --- 2026-11-29: F5.1 ---------------------------------------------------------
+def chart_f5():
+    fig, ((a1, a2),) = make_fig("F5.1 no empeora los FPS con Chrome de fondo (−0.16 FPS, ruido): prueba de no regresión, no de ganancia",
+                                2, ncols=2)
+    panel(a1, [row("A · sin F5.1", 25.46, 25.18, 25.49, GRAY), row("B · con F5.1", 25.30, 25.03, 25.31, BLUE)],
+          "FPS medio (mediana de 3; bigote: rango)")
+    panel(a2, [row("A", 19.91, color=GRAY), row("B", 19.73, color=BLUE, text="19.73  (−0.9 %, ruido)")],
+          "1 % Low agrupado")
+    hide_ylabels(a2)
+    finish(fig, "f5-reales.png",
+           "2026-11-29 · Octopath Traveler II + Chrome (6 workers), ABBA, 3 capturas de 120 s · fuente: §1.2 de "
+           "2026-11-29-f5-reales.md (vfdev frames: «no cuenta»; IC95 del 1 % Low −6.2…+5.5 %).")
+
+
+# --- resumen para verification-status.md (inglés) ------------------------------
+def chart_summary():
+    rows = [
+        row("Unreal preset\nfactory → preset", 30.29, color=GRAY), row("", 42.89, color=BLUE, text="42.89  (+41.6 %)"),
+        None,
+        row("FSE registry values\n2,1,1,0 → deleted", 30.20, color=GRAY), row("", 30.25, color=BLUE, text="30.25  (+0.2 %, noise)"),
+        None,
+        row("Daemon, no load\noff → on", 42.55, color=GRAY), row("", 43.06, color=BLUE, text="43.06  (+1.2 %, noise)"),
+        None,
+        row("F5.1, Chrome load\nbefore → after", 25.46, color=GRAY), row("", 25.30, color=BLUE, text="25.30  (−0.6 %, noise)"),
+        None,
+        row("6 Chrome workers*\nbase → all", 16.01, color=GRAY), row("", 34.78, color=BLUE, text="34.78  (+117 %)*"),
+    ]
+    fig, ((ax,),) = make_fig("Octopath Traveler II: one proven gain (the Unreal preset); the rest is noise or not repeated", 14)
+    panel(ax, rows, "Average FPS: grey = before / factory, blue = VegaFlow / after")
+    finish(fig, "octopath-summary.png",
+           "2026-11-15 to 2026-11-29 · sources: dated reports in docs/measurements/ (F2.4, FSE, F5.1, factorial). "
+           "* one 20 s capture per condition, never repeated. Same FPS axis in every chart.")
+
+
+if __name__ == "__main__":
+    for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary):
+        f()
