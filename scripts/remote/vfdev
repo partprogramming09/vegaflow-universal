@@ -17,7 +17,7 @@
 #   vfdev fetch PREFIX [DEST]         fetches from the laptop the JSON and frame CSVs of captures whose label starts with PREFIX
 #   vfdev frames GLOB_A GLOB_B        compares two conditions using the frame CSVs: grouped frames and confidence interval
 #   vfdev regress BASE.json GLOB      regression gate: compares new captures with a scene's baseline (baselines/); --make creates it
-# Variables: VFJOB_HOST (user@ip), VFJOB_KEY (SSH key), VFJOB_RUNNER_SHA256 (deploy: sha256 of runner.ps1 from the WinBridge source repo), WINBRIDGE_BIN (winbridge client, `winbridge` by default),
+# Variables: VFJOB_HOST (user@ip), VFJOB_KEY (SSH key), VFJOB_RUNNER_SHA256 (deploy: sha256 of runner.ps1 from the WinBridge source repo) or VFJOB_WINBRIDGE_SRC (that repo's folder: deploy computes the hash itself), WINBRIDGE_BIN (winbridge client, `winbridge` by default),
 #   VFJOB_REPO (repository on the laptop), VFJOB_MINGW (g++ bin folder), VFJOB_BASE (bundle base branch, main),
 #   VFJOB_QUEUE=1 (build-test even if jobs are running), VFJOB_PKG_ZIP (package-test: zip to use, skips package.sh),
 #   VFJOB_PKG_OUT (package-test: folder for the output, build/package-test by default)
@@ -87,6 +87,11 @@ deploy)
     copy_to "$HERE/winbridge-package/manifest.json" "$HERE/busy.html" "$REPO/scripts/tweaks_state.ps1" "$REPO/scripts/ab_profile.ps1" \
         "$HERE/deploy_package.ps1" "$HOST:C:/dev/vf-pkg/" || exit 1
     copy_to "$HERE"/jobs/*.ps1 "$REPO/scripts/bench.ps1" "$REPO/scripts/bench_pack.ps1" "$REPO/scripts/ab_loop_task.ps1" "$HOST:C:/dev/vf-pkg/scripts/" || exit 1
+    # Take the pin from the runner's SOURCE repo when VFJOB_WINBRIDGE_SRC points at it (never from the laptop: that would compare a file with itself).
+    if [ -z "${VFJOB_RUNNER_SHA256:-}" ] && [ -n "${VFJOB_WINBRIDGE_SRC:-}" ]; then
+        [ -f "$VFJOB_WINBRIDGE_SRC/bootstrap/jobs/runner.ps1" ] || { echo "VFJOB_WINBRIDGE_SRC no tiene bootstrap/jobs/runner.ps1"; exit 1; }
+        VFJOB_RUNNER_SHA256="$(shasum -a 256 "$VFJOB_WINBRIDGE_SRC/bootstrap/jobs/runner.ps1" | cut -d' ' -f1)"
+    fi
     case "${VFJOB_RUNNER_SHA256:-}" in
         "") ;;
         *[!0-9a-fA-F]*) echo "VFJOB_RUNNER_SHA256 no es un SHA-256 hexadecimal"; exit 1 ;;

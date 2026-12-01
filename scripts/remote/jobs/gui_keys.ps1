@@ -14,7 +14,7 @@ param([Parameter(Mandatory = $true)][string]$Keys)
 $ErrorActionPreference = 'Stop'
 if ($Keys -notmatch '^(\{(TAB|ENTER|ESC|SPACE|LEFT|RIGHT|UP|DOWN)\}|\+\{TAB\}|\^[1-8]|[0-9,])+$') { throw 'Teclas no permitidas.' }
 $exe = 'C:\dev\vf-run\build\vegaflow_daemon.exe'
-$guiProc = Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '(^|\s|")--gui(\s|"|$)' } | Select-Object -First 1
+$guiProc = Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '(^|\s|")--gui(-local)?(\s|"|$)' } | Select-Object -First 1
 $gui = if ($guiProc) { Get-Process -Id $guiProc.ProcessId -ErrorAction SilentlyContinue }
 if (-not $gui) { throw 'La GUI de prueba no esta abierta.' }
 

@@ -134,8 +134,10 @@
       "script": "gui.ps1",
       "timeout_s": 60,
       "session": 1,
-      "description": "Open the GUI of the test build (--gui; needs an elevated session)",
-      "params": {}
+      "description": "Open the GUI of the test build: client window by default (--gui); Mode=local opens the in-process window (--gui-local --observe, needs an elevated session, changes nothing)",
+      "params": {
+        "Mode": "^(client|local)$"
+      }
     },
     "package-test": {
       "script": "package_test.ps1",
