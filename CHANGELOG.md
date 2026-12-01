@@ -8,6 +8,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 - Installer: `install.ps1` also creates a `VegaFlow.lnk` shortcut on the public desktop (all users, skipped by `-NoShell`), and `uninstall.ps1` removes it only if it points to the installed daemon. It never saves through a link or folder planted at that path, and a damaged `.lnk` no longer stops the uninstall.
 
+### Changed
+- Docs: the guides index opens with a "Where the project stands" table (measured figures and what is not measured), every guide starts with a `Reader:` line, duplicated tier, security and SystemInfo text now links to its single source, and the Octopath reports carry before/after charts (`docs/measurements/img/`).
+
 ## [0.3.1] - 2026-11-30
 
 The installer no longer follows links planted inside the install folder, and the local-AI claim is gone from the docs.
