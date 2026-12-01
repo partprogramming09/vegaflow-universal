@@ -4,6 +4,8 @@
 
 **In short:** VegaFlow keeps background programs from taking CPU time and memory from a game on an APU, with the rules in Rust, the Windows calls in C++, and every claim either measured or marked as not measured.
 
+For example, with six Chrome processes running in the background, the `drawstress` benchmark went from 51.0 to 109.3 FPS in D3D11 when the daemon was on (measured on the test laptop).
+
 > **VegaFlow Universal — Hybrid C++20 + Rust runtime (`staticlib` FFI)**  
 > **Case study on a commercial engine (*Octopath Traveler II* — Unreal Engine 4 HD-2D)**  
 > **Universal architecture analysis: AMD Ryzen (monolithic / multi-CCD / X3D) vs. Intel Core (homogeneous / hybrid P+E) in iGPU, dGPU and eGPU configurations**

@@ -12,10 +12,11 @@ Start here. Each page answers one question: find yours.
 
 | Status | What | Proof |
 |---|---|---|
-| Measured | Octopath Traveler II with the UMA preset: 30.29 → 42.89 FPS (+41.6%, interleaved); the gain comes from the 18 visual cuts | [Octopath II factorial](../measurements/2026-11-octopath2-factorial.md) |
-| Measured | Background isolation under a heavy load: `drawstress` 51.0 → 109.3 FPS (D3D11) and 39.5 → 90.0 (D3D12) | [Verification status](../measurements/verification-status.md) |
-| Measured | Event loop: about 20× less CPU at rest (2.0% → 0.1% of one core) | [2026-11-21](../measurements/2026-11-21-bucle-eventos.md) |
-| Measured | Daemon at rest: 2.0 MB private memory, 10.2 MB working set (limit 15 MB) | [Verification status](../measurements/verification-status.md) |
+| What it is | A Windows daemon (C++20 with a Rust core) that isolates background processes and applies per-tier profiles on AMD APUs; it never touches games with anti-cheat | [Vision](./vision-and-principles.md), [Verification status](../measurements/verification-status.md) |
+| Measured | Octopath Traveler II with the UMA preset: 30.29 → 42.89 FPS (+41.6%, interleaved); the gain comes from the 18 visual cuts | [2026-11-22](../measurements/2026-11-22-octopath-f2-4.md), [Verification status](../measurements/verification-status.md) |
+| Measured | Background isolation under a heavy load: `drawstress` 51.0 → 109.3 FPS (D3D11) and 39.5 → 90.0 (D3D12) | [2026-11 A/B daemon](../measurements/2026-11-ab-daemon.md), [Verification status](../measurements/verification-status.md) |
+| Measured | Event loop: about 20× less CPU at rest (2.0% → 0.1% of one core) | [2026-11-21](../measurements/2026-11-21-bucle-eventos.md), [Verification status](../measurements/verification-status.md) |
+| Measured | Daemon at rest: 2.0 MB private memory, 10.2 MB working set (limit 15 MB) | [Verification status](../measurements/verification-status.md) (2026-11-15 run) |
 | Not measured | DXVK-GPLAsync (no longer installed), DirectFlip/MPO, FSR, the standby purge as a gain, the power figures, a real Epic/GOG game, the eGPU path (fakes only), F6 window latency | [Verification status](../measurements/verification-status.md) |
 | Known defect | A hang on the first unattended daemon start (found, not fixed) | [Verification status](../measurements/verification-status.md) |
 

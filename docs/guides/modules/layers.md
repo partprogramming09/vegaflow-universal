@@ -4,6 +4,8 @@
 
 **In short:** Each folder in `src/` is a layer that may only use the layers listed for it, and since phase R3 the use-case code reads Windows only through ports.
 
+The full rule table is in the [index](./index.md#layer-table).
+
 ## Code layers (state after phase R3, 2026-11-14)
 
 **The essentials:** each folder of `src/` may only include the folders below it. Since R3, the use cases in `session/` do not call Win32 functions. Since F4.3 they do not include `windows/`, `detect/` or `optimize/` at all: they ask an interface in `ports/` for those readings, and the Windows adapter that implements it lives in `windows/`, `app/` or `optimize/`.

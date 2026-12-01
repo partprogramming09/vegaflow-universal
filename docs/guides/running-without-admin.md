@@ -4,6 +4,8 @@
 
 **In short:** Two programs: an administrator daemon makes every change, and a normal-user window only asks it, over a private channel, to do things.
 
+For example, when you press "Purge memory" in the window, the window sends one fixed order to the daemon, and the daemon does the work.
+
 ## Why it is split in two
 
 Windows asks for administrator rights (the UAC prompt, "Do you want to allow this app to make changes?") for the whole life of a program that has them. A window that only draws numbers and buttons does not need that power, so it no longer has it. Only the daemon keeps it, and the daemon accepts a short, closed list of requests.
