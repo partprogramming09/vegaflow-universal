@@ -1,10 +1,8 @@
 # Using the daemon and the command line
 
-**In short:** VegaFlow can run as a background service, as a console tool, or as a desktop window.
-You give it a command in a PowerShell window, from the folder where the program is.
-For example, `--system-info` prints the machine's hardware as JSON, which other tools can read.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow runs as a background service, a console tool or a desktop window, and you drive it with flags from a PowerShell window.
 
 ### 5. Ways to Run and Use It
 

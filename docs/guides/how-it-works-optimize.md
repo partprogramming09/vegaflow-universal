@@ -1,12 +1,10 @@
 # How optimize/ works
 
-**In short:**
-- `src/optimize/` holds the levers that change how Windows runs a game on an AMD APU (a processor with the graphics on the same chip). It moves background programs onto one physical core, empties Windows' memory cache when RAM runs short, and removes the DXVK graphics layer that an earlier version installed (it no longer installs one), and some Windows, driver and game-engine settings.
-- Each lever has a dry-run switch (it reports what it would do and changes nothing), saves a copy before it writes a file, and saves the original registry value before it changes it, so it can be put back.
-- Anti-cheat games are protected: DXVK is refused, and no engine file is touched.
-- Do not forget: the Rust core makes the decisions (when to confine, when to purge). This module acts on those answers and remembers what it changed.
+**Reader:** people and agents. Reviewed 2026-12-01.
 
-**Reader:** people and agents. **Last review:** 2026-11-20. **Explains:** `src/optimize/`. **Answers:** which changes does VegaFlow make to a game's CPU, memory, graphics and game files, and how is each one undone?
+**In short:** `src/optimize/` holds the levers that change how Windows runs a game on an APU (CPU cores, memory, graphics, game files), each with a dry-run switch and an undo.
+
+Do not forget: the Rust core makes the decisions (when to confine, when to purge). This module acts on those answers and remembers what it changed.
 
 ## Why it exists
 

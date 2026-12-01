@@ -1,8 +1,8 @@
 # Modules: SystemInfo and hardware telemetry
 
-**In short:** `SystemInfo` is the part of VegaFlow that reads what the computer has: the processor, the graphics chip, the memory, the Windows version and so on. It produces one report, which can also be exported as JSON for scripts and other tools. For example, it gets the processor's name by asking the chip itself with the `CPUID` instruction. The readings that only Windows can give are in `windows/system_counters.cpp`.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** `SystemInfo` reads what the computer has (processor, graphics chip, memory, Windows version) and produces one report that can also be exported as JSON.
 
 ## 3.2. SystemInfo subsystem: decoupled telemetry and hardware detection
 

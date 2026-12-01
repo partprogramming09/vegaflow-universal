@@ -1,8 +1,8 @@
 # C++20 + Rust core
 
-**In short:** The daemon is written mostly in C++, but several of its decisions are made in Rust, a language that compiles to a library that C++ can call. C++ asks Rust simple questions through one plain C header, such as "does this process name match an anti-cheat tool?" or "should the standby memory be purged now?". Rust answers, C++ carries out the action, and a failure on the Rust side is caught at the boundary instead of crashing the daemon.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** Rust makes the daemon's decisions, C++ carries them out, and the two talk through one plain C header that also catches Rust failures.
 
 ## 1.3 Architecture of the C++20 ↔ Rust hybrid bridge (`libvegaflow_core.a`)
 

@@ -1,8 +1,8 @@
 # Design record: integration and tests
 
-**In short:** This second part of the design record, dated 2026-11-01, lists the changes made to each existing module (the hardware profiler, the DXVK manager, the engine presets, the graphics settings and the memory guard). It also lists the checks that must pass before the change is accepted. For example, on the test machine (Ryzen 5 4600H, 16 GB RAM, Vega 6) the classifier must still choose Tier 2 and keep the same values as before.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** Second part of the 2026-11-01 design record: the change made to each existing module and the checks that must pass, such as the test machine staying in Tier 2 with unchanged values.
 
 Some names in this page were updated to match the code. Each correction is marked with a note.
 

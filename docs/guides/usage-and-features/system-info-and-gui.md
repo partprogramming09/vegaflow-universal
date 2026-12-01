@@ -1,20 +1,12 @@
 # System information and the window
 
-**In short:** VegaFlow can read the hardware of your PC and print it as a report or as JSON, a text format other programs can read.
-It also has a native Windows window with one screen per topic: home, games, settings, history and programs.
-For example, the Games screen lists each Steam game in its own row, with a button «Aplicar perfil» (Apply profile) that applies VegaFlow's settings to that game.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow prints the PC's hardware as a report or JSON and has a native Windows window with one screen per topic.
 
-### 2.7. SystemInfo Subsystem (Hardware Telemetry & JSON Export)
+### 2.7. SystemInfo (hardware telemetry and JSON export)
 
-The [`SystemInfo`](https://github.com/partprogramming09/vegaflow-universal/blob/main/src/session/system_info.hpp) subsystem separates deep hardware and operating-system detection into a standalone, high-precision module:
-
-- **Zen 2 CPU detection:** reads the *brand string* with native `CPUID` instructions (*AMD Ryzen 5 4600H with Radeon Graphics*). It works out the topology of 6 physical and 12 logical cores, the 7 nm Renoir architecture, an 8 MB L3 cache and a boost target of 4.0 GHz, with no STAPM cap (`cpu_stapm_cap_mhz = 0`).
-- **Graphics and UMA memory topology (Vega 6):** compares the BIOS's fictitious report (512 MB) with the system's real shared UMA memory (~7.7 GB). It also polls dynamic VRAM budgets in real time through `IDXGIAdapter3::QueryVideoMemoryInfo`.
-- **RAM topology from firmware (SMBIOS Type 17):** reads the SMBIOS `RSMB` tables (`GetSystemFirmwareTable`), finds 2 populated DIMM modules and checks the 128-bit bus in **Dual-Channel** (~42 GB/s of bandwidth). It shows a breakdown of real free memory, the Standby List and modified pages.
-- **NT kernel:** reports the exact Windows 11 build (Build 26300 with UBR), whether the MMCSS gaming profile is applied, and the memory compression state.
-- **Standard JSON export:** supports the `--system-info` command, which prints the full hardware and system profile as standard JSON for other tools to read.
+`--system-info` prints the processor, the graphics memory (the BIOS reports 512 MB, the shared memory is about 7.7 GB), the RAM channels and the Windows build as one report or as JSON. What each reading is and how it is taken: [Modules: SystemInfo](../modules/system-info.md).
 
 ### 2.8. Visual Redesign of the GUI (Clean Slate / Nordic Dark Mode)
 
@@ -23,7 +15,7 @@ The Win32/GDI graphical interface ([`gui_window.cpp`](https://github.com/partpro
 - **Neutral Slate/Zinc palette:** the garish gradients were replaced with elegant charcoal tones (`#111317` main background, `#16191E` sidebar, `#1B1E24` cards, thin 1px `#2B303C` borders) and sober, moderate accent colours (steel blue `#3B82F6`, emerald green `#10B981`, amber `#F59E0B`, critical red `#EF4444`).
 - **Geometry and spacing:** the spacing is set per screen. On the «Inicio» (Home) screen the outer margins are 20px and the gaps between cards are 16px; on «Tu equipo» (Your PC) the gaps are 8px. Horizontal 1px dividers are part of the design.
 - **Educational technical subtitles:** each telemetry card and interactive control has short explanatory subtitles that teach the user about the real physical effect on the chip (easing L3 contention in the CCX, eliminating blurry textures in UMA, DPC interrupt latency in the NT kernel).
-- **Screens (version 0.2.0):** the side menu has eight entries, and a ninth screen hangs off «Configuración» (Settings). All of them are new screens: the first seven came with phase G, and number 3 (the memory screen) was rebuilt in phase F4.2. They use native Windows buttons and fields (you move through them with Tab), the program's text is plain Spanish, and nothing is promised as an improvement. Each screen reads a "model" (the data already prepared) from the `session/` layer (see [modules](../modules/)) and decides nothing itself.
+- **Screens (version 0.2.0):** the side menu has eight entries, and a ninth screen hangs off «Configuración» (Settings). All of them are new screens: the first seven came with phase G, and number 3 (the memory screen) was rebuilt in phase F4.2. They use native Windows buttons and fields (you move through them with Tab), the program's text is plain Spanish, and nothing is promised as an improvement. Each screen reads a "model" (the data already prepared) from the `session/` layer (see [modules](../modules/index.md)) and decides nothing itself.
 
 | Menu entry | What it shows |
 |---|---|

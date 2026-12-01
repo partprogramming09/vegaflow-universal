@@ -1,8 +1,8 @@
 # Modules: repository tree
 
-**In short:** this page is a map of the repository, folder by folder, from the build scripts to the tests. Use it to find where a file lives. For example, `scripts/ci/check_layers.sh` checks that each folder of `src/` uses only the layers allowed for it, and it runs in the CI. The meaning of the layers is explained in [Code layers](./layers.md).
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** A folder-by-folder map of the repository, from the build scripts to the tests.
 
 ## 4. Repository structure and code modules
 

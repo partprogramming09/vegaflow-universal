@@ -1,8 +1,8 @@
 # Build and test
 
-**In short:** This page explains how to turn VegaFlow's source code into the Windows program and how to run its test suite. On a Windows PC, `scripts/build/build.ps1` does both steps with one command. From a Mac or Linux, `scripts/build/build-cross.sh` builds the same files for Windows; this is called *cross-compiling*. For example, `powershell -ExecutionPolicy Bypass -File .\scripts\build\build.ps1 -RunTests` builds the daemon (the background program) and the test suite, then runs the C++ tests.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** Turn VegaFlow's source into the Windows program and run its test suite with one command (`scripts/build/build.ps1 -RunTests` on Windows, `build-cross.sh` from a Mac or Linux).
 
 ## 5. Build, linking and test verification
 

@@ -1,11 +1,10 @@
 # How ui/ works
 
-**In short:** `src/ui/` is the Windows window you see: the side menu, the screens, the buttons and the tray icon (the small icon by the clock).
-It draws what it is given and decides nothing. Each screen has a model, built in `src/session/`, and a view in `src/ui/` that paints that model and sends button presses back to the app.
-While it is open, every 1.5 seconds the window asks for fresh numbers, refreshes the screen in front and repaints it. Hidden in the tray with no game running, it stops polling: it wakes only for window-focus, display-adapter and power events, plus a 30-second safety net.
-The one thing not to forget: the numbers and the rules are not in this folder. If a figure on screen looks wrong, check the model in `session/` first.
+**Reader:** people and agents. Reviewed 2026-12-01.
 
-**Reader:** people and agents. **Last review:** 2026-11-20. **Explains:** `src/ui/`. **Answers:** How is a screen drawn, and where does each number come from? What happens on a button press, on a second start, or when the window is hidden?
+**In short:** `src/ui/` is the Windows window (menu, screens, buttons, tray icon): it paints models built in `src/session/` and decides nothing.
+
+The one thing not to forget: the numbers and the rules are not in this folder. If a figure on screen looks wrong, check the model in `session/` first.
 
 ## Why it exists
 

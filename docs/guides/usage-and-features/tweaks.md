@@ -1,10 +1,8 @@
 # Windows and driver tweaks
 
-**In short:** VegaFlow changes some Windows, graphics driver and game settings, so the game gets more of the processor and the memory.
-Before it writes a file, it saves a backup copy, so each change can be undone.
-For example, the game gets the fastest CPU cores, while browsers and other background programs are moved to the last cores.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow changes some Windows, driver and game settings so the game gets more CPU and memory, and it saves a backup before each file write so each change can be undone.
 
 ### 2.1. DXGI Hardware Flip Model Presentation Upgrade
 

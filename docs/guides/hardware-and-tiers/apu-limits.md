@@ -1,8 +1,8 @@
 # APU hardware limits
 
-**In short:** An APU is a processor and a graphics chip on the same piece of silicon, and the two share one pool of memory. When the processor uses a lot of that memory, the graphics chip slows down, so VegaFlow limits background work. For example, the test machine's BIOS reports 512 MB of video memory, although its graphics chip can use up to 8192 MB, so VegaFlow tells the game engine to use the real amount.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** On an APU the processor and the graphics chip share one memory pool, so VegaFlow limits background work to keep the graphics chip from slowing down.
 
 ## 2. APU hardware and restrictions (AMD Ryzen 5 4600H + Radeon RX Vega 6)
 
@@ -29,9 +29,7 @@ For compatibility with legacy 32-bit software, AMD BIOSes and drivers often repo
   r.Streaming.Boost=1.5
   ```
   The pool is not one fixed number. It is the tier's safe pool (`evaluate_profile` in `device_profile.rs`), and `GenerateUnrealUmaBlock` in `src/optimize/steam/engine_presets.cpp` writes it only on integrated GPUs:
-  - Tier 1: 22% of RAM, kept between 1536 and 2048 MB.
-  - Tier 2: 4096 MB.
-  - Tier 3: 30% of RAM, kept between 4096 and 8192 MB.
+  - Tiers 1 to 3: the per-tier values are in the `safe_vram_pool_mb` row of [the classification table](./design-spec-classification.md).
   - Tier 4: no UMA block, because it is not integrated.
 
 ### 2.3. Missing GPL (`VK_EXT_graphics_pipeline_library`) in AMD GCN 5 / Vega drivers

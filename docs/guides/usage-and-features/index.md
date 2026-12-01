@@ -1,11 +1,8 @@
 # VegaFlow features and how to use the daemon
 
-**In short:** VegaFlow is a Windows program that tries to make games run more smoothly on AMD APUs, chips where the processor and the graphics share the same memory.
-It changes some Windows, driver and game settings, and it leaves games with anti-cheat alone.
-This section explains what each part does and how to run the program from the command line or from its window.
-For example, it can move browsers and other background programs to the last CPU cores, so the game keeps the fastest ones.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow makes games run more smoothly on AMD APUs by changing some Windows, driver and game settings, and it leaves anti-cheat games alone.
 
 ## 2. VegaFlow's main modules
 

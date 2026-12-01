@@ -1,8 +1,8 @@
 # Install and uninstall VegaFlow
 
-**In short:** VegaFlow comes as a `.zip` file with the program and two PowerShell scripts, `install.ps1` and `uninstall.ps1`. The installer first checks every file against a list of SHA-256 hashes (a fingerprint that changes if a file changes), then copies the program into a folder that only administrators can write. Uninstalling gives back the Windows settings that VegaFlow changed *before* it deletes anything. For example, `install.ps1` run as administrator puts VegaFlow in `C:\Program Files\VegaFlow` and does not start it with Windows; if you later run `uninstall.ps1`, the power plan goes back to its original value.
+**Reader:** people. Reviewed 2026-12-01.
 
-**Reader:** people
+**In short:** VegaFlow ships as a `.zip` with `install.ps1` and `uninstall.ps1`: the installer checks every file against SHA-256 hashes before copying, and the uninstaller restores the changed Windows settings before it deletes anything.
 
 ## Requirements
 
