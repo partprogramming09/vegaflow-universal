@@ -4,6 +4,9 @@
 
 **Lector:** personas
 
+![FPS medio y 1 % Low de Octopath en escena limpia y bajo 6 workers de Chromium, una captura por condición, sin repetir](img/octopath2-factorial.png)
+> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe; las tablas de abajo no cambian.
+
 ## 2.1 Contexto de Prueba y Protocolo en Escena Real
 
 Para validar el comportamiento en un escenario comercial complejo, se ejecutó una serie exhaustiva de mediciones sobre **Octopath Traveler II** (`Octopath_Traveler2-Win64-Shipping.exe`), un título desarrollado sobre **Unreal Engine 4** representativo de la arquitectura gráfica moderna de iluminación dinámica múltiple sobre geometría tridimensional estilizada (*HD-2D*).

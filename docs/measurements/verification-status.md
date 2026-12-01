@@ -2,6 +2,10 @@
 
 **In short:** not everything the code does has been measured. This page lists what was proven on the test laptop, what was not, and the known defects. For example, the UMA preset raises the average FPS of Octopath Traveler II's open world from 30.29 to 42.89 (+42%, interleaved, 2026-11-22), and all of that gain comes from its 18 visual-quality cuts, not from the streaming or AsyncCompute lines.
 
+![Octopath Traveler II average FPS, before and after each change: the Unreal preset gives +41.6 %; FSE values, the daemon without load and F5.1 are within noise; the +117 % under Chrome load is one capture, not repeated](img/octopath-summary.png)
+
+Per-report charts (Spanish): [regression](./img/regresion-octopath.png), [FSE](./img/fse-octopath.png), [F2.4](./img/octopath-f2-4.png), [factorial](./img/octopath2-factorial.png), [F5.1](./img/f5-reales.png). Regenerate with `python3 scripts/charts/measurement_charts.py`.
+
 **Reader:** people
 
 The earlier sections of the guides describe what the code does and the intent of each optimization. Not everything has been measured. Measurements were taken with `scripts/bench.ps1` (PresentMon, a tool that records each frame the game shows) and with interleaved A/B testing in ABBA order (the runs alternate A, B, B, A so that drift over time cancels out). Details are in [`2026-11-ab-daemon.md`](./2026-11-ab-daemon.md) and [`2026-11-base.md`](./2026-11-base.md).
