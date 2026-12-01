@@ -21,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VegaFlow'
 $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\VegaFlow.lnk'
-$desktopShortcut = Join-Path $env:PUBLIC 'Desktop\VegaFlow.lnk'
+$desktopShortcut = Join-Path $(if ($env:PUBLIC) { $env:PUBLIC } else { Join-Path $env:SystemDrive 'Users\Public' }) 'Desktop\VegaFlow.lnk'
 $taskName = 'VegaFlow'
 $say = if ($DryRun) { '[dry-run] ' } else { '' }
 function Step($text) { Write-Host "$say$text" }
@@ -88,9 +88,10 @@ if (Test-Path -LiteralPath $shortcut) {
         if (-not $DryRun) { Remove-Item -LiteralPath $shortcut -Force }
     }
 }
-if (Test-Path -LiteralPath $desktopShortcut) {
-    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($desktopShortcut).TargetPath
-    if ($target -ieq $exe) {
+# A leaf only (never a folder or a link) and only if it points at this exe; a damaged .lnk must not stop the cleanup.
+if (Test-Path -LiteralPath $desktopShortcut -PathType Leaf) {
+    $target = try { (New-Object -ComObject WScript.Shell).CreateShortcut($desktopShortcut).TargetPath } catch { $null }
+    if ($target -and $target -ieq $exe) {
         Step 'Quito el acceso del escritorio.'
         if (-not $DryRun) { Remove-Item -LiteralPath $desktopShortcut -Force }
     }

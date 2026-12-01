@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 
 $uninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VegaFlow'
 $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\VegaFlow.lnk'
-$desktopShortcut = Join-Path $env:PUBLIC 'Desktop\VegaFlow.lnk'
+$desktopShortcut = Join-Path $(if ($env:PUBLIC) { $env:PUBLIC } else { Join-Path $env:SystemDrive 'Users\Public' }) 'Desktop\VegaFlow.lnk'
 $taskName = 'VegaFlow'
 if ($Autostart -and $NoShell) { throw '-Autostart no se puede combinar con -NoShell.' }
 $say = if ($DryRun) { '[dry-run] ' } else { '' }
@@ -176,6 +176,12 @@ if (-not $NoShell) {
         # Same target on the public desktop (all users); the folder may be missing on a stripped-down system.
         $desktopDir = Split-Path $desktopShortcut -Parent
         if (-not (Test-Path -LiteralPath $desktopDir)) { New-Item -ItemType Directory -Path $desktopDir -Force | Out-Null }
+        # The public desktop is writable by any user: never save through a planted link or folder.
+        $planted = Get-Item -LiteralPath $desktopShortcut -Force -ErrorAction SilentlyContinue
+        if ($planted -and ($planted.PSIsContainer -or ($planted.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+            if ($planted.PSIsContainer -and -not ($planted.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Hay una carpeta en $desktopShortcut; bórrala y repite." }
+            Remove-Item -LiteralPath $desktopShortcut -Force
+        }
         $dlnk = $sh.CreateShortcut($desktopShortcut)
         $dlnk.TargetPath = $exe; $dlnk.Arguments = '--gui'; $dlnk.WorkingDirectory = $InstallDir
         $dlnk.Description = 'VegaFlow Universal'; $dlnk.Save()
