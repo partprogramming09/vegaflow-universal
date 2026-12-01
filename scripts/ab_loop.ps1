@@ -9,13 +9,21 @@
     When done it prints a table with one row per capture.
 .PARAMETER Api
     Label of the open game's API (d3d11 or d3d12); only used to name the captures.
+.PARAMETER CooldownSeconds
+    Seconds to wait between captures (never before the first one). Default 0 keeps the current behavior.
+.PARAMETER MaxForeignCpuPct
+    Maximum CPU percent used by everything except the game and vegaflow_daemon, sampled over 3 s before
+    each capture. Above it, the script waits and measures again for up to 60 s; if it stays high, it logs
+    the capture as noisy and captures anyway. Default 100 disables the check.
 #>
 param(
     [Parameter(Mandatory)][string]$Api,
     [int]$Reps = 5,
     [int]$Seconds = 30,
     [string]$WorkDir = 'C:\dev\vf-ab',
-    [string]$Process = 'drawstress.exe'
+    [string]$Process = 'drawstress.exe',
+    [int]$CooldownSeconds = 0,
+    [double]$MaxForeignCpuPct = 100
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,12 +44,28 @@ function Get-Drift {
     (& (Join-Path $WorkDir 'tweaks_state.ps1') 2>&1 | Where-Object { $_ -match '\S' -and $_ -notmatch ' ok$' -and $_ -notmatch '^(valor|AMD|  |UserGpu|integridad|admin)' }) -join '; '
 }
 
+# Returns the CPU percent used by everything except the game and the daemon, sampled over 3 s.
+function Get-ForeignCpuPct {
+    $gameBefore = Get-Process $procName -ErrorAction SilentlyContinue | Select-Object -First 1
+    $daemonBefore = Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Select-Object -First 1
+    $t0 = if ($gameBefore) { $gameBefore.TotalProcessorTime } else { [TimeSpan]::Zero }
+    $d0 = if ($daemonBefore) { $daemonBefore.TotalProcessorTime } else { [TimeSpan]::Zero }
+    $total = (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 3 -MaxSamples 1).CounterSamples[0].CookedValue
+    $gameAfter = Get-Process $procName -ErrorAction SilentlyContinue | Select-Object -First 1
+    $daemonAfter = Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Select-Object -First 1
+    $t1 = if ($gameAfter) { $gameAfter.TotalProcessorTime } else { $t0 }
+    $d1 = if ($daemonAfter) { $daemonAfter.TotalProcessorTime } else { $d0 }
+    $own = 100.0 * ([math]::Max(0.0, ($t1 - $t0).TotalSeconds) + [math]::Max(0.0, ($d1 - $d0).TotalSeconds)) / (3.0 * [Environment]::ProcessorCount)
+    [math]::Round([math]::Max(0.0, $total - $own), 1)
+}
+
 # Captures one condition: checks the game is still alive, logs the state and measures with PresentMon.
-function Invoke-Capture($cond, $i) {
+function Invoke-Capture($cond, $i, $noisy = $false) {
     if (-not (Get-Process $procName -ErrorAction SilentlyContinue)) { throw "$Process ya no esta corriendo." }
     $label = "$cond-$Api-$i"
     $daemon = (Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Measure-Object).Count
-    Write-Run ("captura label=$label daemon=$daemon desviado=[$(Get-Drift)]")
+    $suffix = if ($noisy) { ' ruidoso' } else { '' }
+    Write-Run ("captura label=$label daemon=$daemon desviado=[$(Get-Drift)]$suffix")
     & $bench -Process $Process -Label $label -Seconds $Seconds -WarmupSeconds 5 | Out-Null
 }
 
@@ -64,12 +88,28 @@ function Stop-Daemon {
 }
 
 Write-Run "inicio api=$Api reps=$Reps seconds=$Seconds"
+$firstCapture = $true
 for ($i = 1; $i -le $Reps; $i++) {
     $order = if ($i % 2 -eq 1) { @('off', 'on') } else { @('on', 'off') }
     foreach ($cond in $order) {
+        if (-not $firstCapture -and $CooldownSeconds -gt 0) { Start-Sleep -Seconds $CooldownSeconds }
         if ($cond -eq 'on') { Start-Daemon }
-        Invoke-Capture $cond $i
+        $noisy = $false
+        if ($MaxForeignCpuPct -lt 100) {
+            $foreign = Get-ForeignCpuPct
+            $deadline = (Get-Date).AddSeconds(60)
+            while ($foreign -gt $MaxForeignCpuPct -and (Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds ([int](1000 * [math]::Min(5, [math]::Max(1, ($deadline - (Get-Date)).TotalSeconds))))
+                $foreign = Get-ForeignCpuPct
+            }
+            if ($foreign -gt $MaxForeignCpuPct) {
+                $noisy = $true
+                Write-Run ("captura label=$cond-$Api-$i ruidoso cpu_ajena={0:N1}%" -f $foreign)
+            }
+        }
+        Invoke-Capture $cond $i $noisy
         if ($cond -eq 'on') { Stop-Daemon }
+        $firstCapture = $false
     }
 }
 Write-Run 'fin'

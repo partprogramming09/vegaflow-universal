@@ -6,14 +6,18 @@ Use: python3 vfregress.py BASELINE.json 'GLOB/*.csv'
      python3 vfregress.py --self-test
 
 --make stores, per scene, the median mean FPS, the pooled 1% Low and the noise measured between
-launches. The check fails when the mean FPS drops by more than max(1%, 4 x its noise) or the
-pooled 1% Low drops by more than max(3%, 4 x its noise), and warns when the presentation mode
-changes. The baseline keeps summaries, not frames, so the 1% Low has no confidence interval here:
-use `vfdev frames` to look into a failure. Use captures of 120 s or more (3 or more).
+launches. It also warns on stderr (prefix AVISO:, without failing) when the baseline has fewer
+than 5 launches or a noise above 1.5 %. The check fails when the mean FPS drops by more than
+max(1%, 4 x its noise) or the pooled 1% Low drops by more than max(3%, 4 x its noise), and warns
+when the presentation mode changes. The baseline keeps summaries, not frames, so the 1% Low has
+no confidence interval here: use `vfdev frames` to look into a failure. Use captures of 120 s or
+more (3 or more).
 """
 import collections
+import contextlib
 import csv
 import glob
+import io
 import importlib.util
 import json
 import os
@@ -56,6 +60,12 @@ def make(path, scene, patterns):
             "noise_avg_pct": spread([r[0] for r in runs]), "noise_low_pct": spread([r[1] for r in runs])}
     json.dump(base, open(path, "w"), indent=1)
     print(json.dumps(base))
+    if base["launches"] < 5:
+        print("AVISO: solo %d lanzamientos, se recomiendan 5 o mas para que la base sea estable" % base["launches"],
+              file=sys.stderr)
+    if base["noise_avg_pct"] > 1.5 or base["noise_low_pct"] > 1.5:
+        print("AVISO: ruido entre lanzamientos alto (FPS %.2f%%, 1%% Low %.2f%%), revisa que las capturas son comparables"
+              % (base["noise_avg_pct"], base["noise_low_pct"]), file=sys.stderr)
 
 
 def check(path, pattern):
@@ -74,7 +84,7 @@ def check(path, pattern):
 
 
 def self_test():
-    """Builds two tiny CSV sets (same and 10% slower), checks PASS for the same and FAIL for the slower one."""
+    """Builds tiny CSV sets, checks PASS/FAIL, the 1.4 % noise guard of check() and the warnings of make()."""
     d = tempfile.mkdtemp()
 
     def write(name, scale):
@@ -90,6 +100,22 @@ def self_test():
     make(base, "test", [os.path.join(d, "a1.csv"), os.path.join(d, "a2.csv")])
     assert check(base, os.path.join(d, "a1.csv")) is True
     assert check(base, os.path.join(d, "b1.csv")) is False
+
+    # With 1.4 % noise the limit is 5.6 %, so a capture 6 % slower must FAIL (guard of the rule).
+    write("c1.csv", 1.06)
+    noisy = dict(json.load(open(base)), noise_avg_pct=1.4, noise_low_pct=1.4)
+    noisy_path = os.path.join(d, "noisy.json")
+    json.dump(noisy, open(noisy_path, "w"), indent=1)
+    assert check(noisy_path, os.path.join(d, "c1.csv")) is False
+
+    # make() warns on stderr (without failing) with fewer than 5 launches and a noise above 1.5 %.
+    write("n1.csv", 1.0)
+    write("n2.csv", 1.02)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        make(os.path.join(d, "noisy2.json"), "test", [os.path.join(d, "n1.csv"), os.path.join(d, "n2.csv")])
+    text = err.getvalue()
+    assert "AVISO:" in text and "lanzamiento" in text and "ruido" in text, text
     print("ok")
 
 
