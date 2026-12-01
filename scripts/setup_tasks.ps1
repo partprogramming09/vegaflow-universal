@@ -26,7 +26,8 @@ if (Test-Path $configDst) {
 }
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-# Measured on Windows: `icacls /T` follows a junction and `/C` hides failures (exit 0), so refuse any link inside the folder first.
+. (Join-Path $PSScriptRoot 'package\protect_tree.ps1')
+# Measured on Windows: `icacls /T` follows a junction and `/C` hides failures (exit 0), so refuse any link inside the folder first (early, clear message; Protect-VegaTree below is the real guard).
 function Find-Link([string]$Path) {
     foreach ($item in @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)) {
         if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $item.FullName }
@@ -36,24 +37,10 @@ function Find-Link([string]$Path) {
 if ((Get-Item -LiteralPath $dir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw "$dir es un enlace. No se sigue." }
 $links = @(Find-Link $dir)
 if ($links.Count -gt 0) { throw "$dir contiene un enlace ($($links[0])). No se sigue." }
-# SIDs for SYSTEM, Administrators and Users: text names fail on Windows in another language.
-icacls $dir /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar los permisos de la carpeta protegida.' }
-icacls $dir /inheritance:r | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo quitar los permisos heredados de la carpeta protegida.' }
-# Owner first: an owner implicitly keeps WRITE_DAC, so a folder another account created must not stay theirs while the ACEs are trimmed.
-icacls $dir /setowner '*S-1-5-32-544' /T | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta protegida.' }
-# F3.5: /grant:r only replaces the three accounts; an ACE another account left before the install must go too.
-$acl = Get-Acl $dir
-foreach ($rule in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
-    if ($rule.IdentityReference.Value -notin @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-32-545')) {
-        [void]$acl.RemoveAccessRuleSpecific($rule)
-    }
-}
-Set-Acl -Path $dir -AclObject $acl
-icacls "$dir\*" /reset /T | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo restablecer los permisos de los archivos de la carpeta protegida.' }
+# Owner Administrators and a protected DACL (SYSTEM and Administrators full, Users read) on the folder, then the same owner and the
+# inherited DACL on everything below, all through open handles that never follow a link (`icacls /T` follows a junction another
+# account creates after the check above). This also drops any ACE a foreign account left (F3.5).
+Protect-VegaTree -Path $dir
 
 Copy-Item $source (Join-Path $dir 'tweaks_state.ps1') -Force
 Copy-Item (Join-Path $PSScriptRoot 'games_tweak.ps1') (Join-Path $dir 'games_tweak.ps1') -Force
@@ -72,8 +59,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $dir 'config'), (Join-Path 
 if (-not $keepConfig) { Copy-Item (Join-Path $PSScriptRoot '..\config\config.json') $configDst -Force }
 $hashDaemon = (Get-FileHash (Join-Path $dir 'vegaflow_daemon.exe') -Algorithm SHA256).Hash
 # Owner Administrators: the daemon only reads config.json when no other account owns or can write the folder.
-icacls $dir /setowner '*S-1-5-32-544' /T | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta protegida.' }
+Protect-VegaTree -Path $dir
 
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -RunLevel Highest -LogonType Interactive
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)

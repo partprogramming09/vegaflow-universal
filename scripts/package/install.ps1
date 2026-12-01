@@ -35,7 +35,7 @@ $listed = @{}
 foreach ($line in Get-Content $sums) {
     if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') { $listed[$Matches[2]] = $Matches[1].ToUpperInvariant() }
 }
-foreach ($name in @('vegaflow_daemon.exe', 'uninstall.ps1', 'config/config.json', 'VERSION')) {
+foreach ($name in @('vegaflow_daemon.exe', 'uninstall.ps1', 'config/config.json', 'VERSION', 'protect_tree.ps1')) {
     if (-not $listed.ContainsKey($name)) { throw "SHA256SUMS no lista $name." }
 }
 foreach ($name in $listed.Keys) {
@@ -45,6 +45,12 @@ foreach ($name in $listed.Keys) {
         throw "$name no coincide con SHA256SUMS: el paquete está dañado. No se instaló nada. (SHA256SUMS viaja dentro del zip: compara también el zip con su archivo .sha256, que viene por otro lado.)"
     }
 }
+# The helper that protects the install folder runs as administrator, and this folder is writable by whoever unzipped it:
+# run it from the very bytes that were just hashed, never from a second read of the file.
+$helperBytes = [System.IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'protect_tree.ps1'))
+$helperHash = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($helperBytes)) -replace '-', ''
+if ($helperHash -ne $listed['protect_tree.ps1']) { throw 'protect_tree.ps1 no coincide con SHA256SUMS: el paquete está dañado. No se instaló nada.' }
+. ([scriptblock]::Create([System.Text.Encoding]::UTF8.GetString($helperBytes).TrimStart([char]0xFEFF)))
 $version = (Get-Content (Join-Path $PSScriptRoot 'VERSION') -TotalCount 1).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION no es MAJOR.MINOR.PATCH: '$version'." }
 Step "Paquete $version verificado (SHA-256 de $($listed.Count) archivos)."
@@ -113,24 +119,10 @@ if (Test-Path -LiteralPath $configDst) {
 Step "Instalo en $InstallDir$(if ($keepConfig) { ' (conservo config.json)' })."
 if (-not $DryRun) {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    # SIDs for SYSTEM, Administrators and Users: the text names fail on a Windows in another language.
-    icacls $InstallDir /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar los permisos de la carpeta de instalación.' }
-    icacls $InstallDir /inheritance:r | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo quitar los permisos heredados de la carpeta de instalación.' }
-    # Owner first: an owner implicitly keeps WRITE_DAC, so a folder another account created must not stay theirs while the ACEs are trimmed.
-    icacls $InstallDir /setowner '*S-1-5-32-544' /T | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta de instalación.' }
-    # F3.5: /grant:r only replaces the three accounts; an ACE another account left before the install must go too.
-    $acl = Get-Acl -LiteralPath $InstallDir
-    foreach ($rule in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
-        if ($rule.IdentityReference.Value -notin @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-32-545')) {
-            [void]$acl.RemoveAccessRuleSpecific($rule)
-        }
-    }
-    Set-Acl -LiteralPath $InstallDir -AclObject $acl
-    icacls "$InstallDir\*" /reset /T | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo restablecer los permisos de los archivos de la carpeta de instalación.' }
+    # Owner Administrators and a protected DACL (SYSTEM and Administrators full, Users read) on the folder, then the same owner and the
+    # inherited DACL on everything below, all through open handles that never follow a link (protect_tree.ps1): `icacls /T` walks by path
+    # and follows a junction another account creates after Find-Link. This also drops any ACE a foreign account left (F3.5).
+    Protect-VegaTree -Path $InstallDir
     # The manifest goes first: from here on, a run that dies halfway leaves a folder that uninstall.ps1 accepts.
     $manifest = [ordered]@{
         version      = $version
@@ -144,8 +136,7 @@ if (-not $DryRun) {
     Copy-Item (Join-Path $PSScriptRoot 'VERSION') (Join-Path $InstallDir 'VERSION') -Force
     if (-not $keepConfig) { Copy-Item (Join-Path $PSScriptRoot 'config\config.json') $configDst -Force }
     # Owner Administrators: the daemon reads config.json only when no other account owns or can write the folder.
-    icacls $InstallDir /setowner '*S-1-5-32-544' /T | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta de instalación.' }
+    Protect-VegaTree -Path $InstallDir
 
     # The package folder is writable by whoever unzipped it: check the copies in the protected folder, which are the
     # ones that run as administrator, before the first one is executed.
