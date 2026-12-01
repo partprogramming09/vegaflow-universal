@@ -51,6 +51,15 @@ function Get-Lows([double[]]$sorted, [double]$fraction) {
     if ($mean -gt 0) { 1000.0 / $mean } else { 0.0 }
 }
 
+function Get-BusyMedianMs([object[]]$rows, [string]$column) {
+    # Median of a PresentMon 2.x busy column (MsGPUBusy/MsCPUBusy); 'NA' frames are skipped and
+    # fewer than 100 valid frames keeps the field null.
+    $v = [double[]]@($rows | Where-Object { $null -ne $_.$column -and $_.$column -ne 'NA' -and $_.$column -ne '' } |
+            ForEach-Object { [double]$_.$column })
+    if ($v.Count -ge 100) { return [Math]::Round(($v | Sort-Object)[[int][Math]::Floor($v.Count / 2)], 3) }
+    return $null
+}
+
 if ($PSCmdlet.ParameterSetName -eq 'Compare') {
     if ($Compare.Count -ne 2) { throw 'Compare necesita exactamente dos archivos JSON.' }
     $a = Get-Content (Resolve-Path $Compare[0]) -Raw | ConvertFrom-Json
@@ -118,6 +127,9 @@ if ($display.Count -ge 100) {
     $displayLate = [Math]::Round(100.0 * @($display | Where-Object { $_ -gt 1.5 * $dMedian }).Count / $display.Count, 3)
 }
 
+$gpuBusyMs = Get-BusyMedianMs $rows 'MsGPUBusy'
+$cpuBusyMs = Get-BusyMedianMs $rows 'MsCPUBusy'
+
 # Failure events during the capture: 4101 (graphics driver reset), 1000 and 1001 (application crash or error report), 141 and 117 (LiveKernelEvent).
 $errors = $null
 if ($captureStart) {
@@ -144,6 +156,8 @@ $result = [ordered]@{
     display_frames      = $display.Count
     display_stddev_ms   = $displayStd
     display_late_pct    = $displayLate
+    gpu_busy_ms_median  = $gpuBusyMs
+    cpu_busy_ms_median  = $cpuBusyMs
     errors              = $errors
     windows_build       = [Environment]::OSVersion.Version.ToString()
 }

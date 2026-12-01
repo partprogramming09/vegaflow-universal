@@ -16,9 +16,11 @@ The 0.1% Low is never used here: it needs captures of 5 minutes or more.
 import csv
 import glob
 import math
+import os
 import random
 import statistics
 import sys
+import tempfile
 
 
 def lows(frametimes, fraction):
@@ -41,6 +43,29 @@ def read_capture(path, warmup):
             if float(ms) > 0:
                 blocks.setdefault(int(t), []).append(float(ms))
     return blocks
+
+
+def busy_medians(path, warmup):
+    """Returns (gpu_ms, cpu_ms): median of MsGPUBusy and MsCPUBusy after the warmup, or None.
+
+    PresentMon 2.x writes 'NA' when a frame has no value. Fewer than 100 valid frames keeps
+    the field None and the median takes the upper middle value of the sorted column, the same
+    rules as bench.ps1.
+    """
+    cols = ([], [])
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            t = float(r["TimeInMs"]) / 1000.0 if r.get("TimeInMs") else float(r["TimeInSeconds"])
+            if t < warmup:
+                continue
+            for acc, name in zip(cols, ("MsGPUBusy", "MsCPUBusy")):
+                v = r.get(name, "NA")
+                if v not in (None, "NA", ""):
+                    acc.append(float(v))
+    out = []
+    for acc in cols:
+        out.append(round(sorted(acc)[len(acc) // 2], 3) if len(acc) >= 100 else None)
+    return out[0], out[1]
 
 
 def load(pattern, warmup):
@@ -102,6 +127,27 @@ def self_test():
     assert lo <= 0 <= hi, (lo, hi)
     lo, hi = bootstrap(a, slower, n=300)
     assert hi < 0, (lo, hi)
+    # Busy medians: columns present (with warmup frames and NA rows ignored) and columns absent.
+    with tempfile.TemporaryDirectory() as tmp:
+        full = os.path.join(tmp, "with-busy.csv")
+        with open(full, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["TimeInMs", "MsBetweenPresents", "MsGPUBusy", "MsCPUBusy"])
+            for i in range(125):
+                w.writerow([i, 16.0, 999.0, 999.0])  # warmup frames (i ms < 5 s): values ignored
+            for i in range(5, 125):
+                w.writerow([i * 1000, 16.0, i, 7.0])
+            w.writerow([125000, 16.0, "NA", ""])
+        gpu, cpu = busy_medians(full, 5.0)
+        assert gpu == 65.0, gpu  # 120 values 5..124, upper middle
+        assert cpu == 7.0, cpu
+        bare = os.path.join(tmp, "no-busy.csv")
+        with open(bare, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["TimeInMs", "MsBetweenPresents"])
+            for i in range(120):
+                w.writerow([i * 1000, 16.0])
+        assert busy_medians(bare, 5.0) == (None, None)
     print("ok")
 
 
