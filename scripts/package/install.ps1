@@ -82,6 +82,7 @@ function Find-Link([string]$Path) {
     }
 }
 if (Test-Path -LiteralPath $InstallDir) {
+    if ((Get-Item -LiteralPath $InstallDir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw "$InstallDir es un enlace. No se sigue: se rechaza la instalación." }
     $links = @(Find-Link $InstallDir)
     if ($links.Count -gt 0) { throw "$InstallDir contiene un enlace ($($links[0])). No se sigue: se rechaza la instalación." }
 }

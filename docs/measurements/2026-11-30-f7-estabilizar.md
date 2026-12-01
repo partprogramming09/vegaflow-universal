@@ -9,7 +9,7 @@ Banco: laptop Ryzen 5 4600H, Windows 11, sesión 1; binario de prueba de `main` 
 | Primer intento | `scripts/remote/vfdev package-test` | `62 PASSED, 1 FAILED` (`--elevate --observe ya elevado sí observa`) |
 | Causa | el mensaje de fallo ahora lista los procesos vivos | una ventana `--gui-local` que yo dejé abierta tenía el mutex del daemon; el segundo arranque salió con «ya está corriendo». No era del producto |
 | Arreglo | `kill-gui`, `gui-mem`, `gui-tray` y `gui` reconocen `--gui-local` | `63 PASSED, 0 FAILED` |
-| Prueba nueva 2b (junction) | ver abajo | en rojo antes del arreglo, `65 PASSED, 0 FAILED` después |
+| Prueba nueva 2b (junction dentro) y 2c (la propia carpeta es un junction) | ver abajo | ambas en rojo antes del arreglo; `67 PASSED, 0 FAILED` después |
 
 ## 2. Hallazgo: `icacls /T` sigue junctions y `/C` esconde fallos (medido)
 
@@ -23,7 +23,10 @@ Carpeta con `a.txt`, un junction `j` hacia otra carpeta con `secret.txt` y un ju
 
 Camino realista: una carpeta de instalación fuera de Program Files (`-AllowOutsideProgramFiles`) que otra cuenta dejó con un `install.json` falso y un junction; el instalador elevado reseteaba los permisos del destino. El instalador no tenía que volver a dar permisos a nada fuera de su carpeta.
 Prueba 2b (`tests/package/package_tests.ps1`): antes del arreglo, la instalación salía con código 0 y el `SDDL` del archivo destino cambiaba; después, la instalación se rechaza («contiene un enlace») y el `SDDL` queda igual.
-Arreglo: `scripts/package/install.ps1` y `scripts/setup_tasks.ps1` recorren la carpeta sin entrar en enlaces y rechazan cualquiera; `/C` fuera de los `/setowner` y `/reset` para que el control de `$LASTEXITCODE` funcione. `setup_tasks.ps1` solo se comprobó que parsea (toca las tareas del equipo de pruebas y no se ejecutó). `Riesgo: 2 y 5`, commit propio, revisor independiente.
+Segundo caso (prueba 2c, hallazgo del revisor reproducido): si la propia carpeta de instalación era un junction hacia otra con `install.json`, el instalador copiaba el daemon al destino del enlace (`código 0`); ahora se rechaza.
+Arreglo: `scripts/package/install.ps1` y `scripts/setup_tasks.ps1` recorren la carpeta sin entrar en enlaces y rechazan cualquiera; `/C` fuera de los `/setowner` y `/reset` para que el control de `$LASTEXITCODE` funcione. `setup_tasks.ps1` solo se comprobó que parsea (toca las tareas del equipo de pruebas y no se ejecutó). `Riesgo: 2 y 5`, commit propio, revisor independiente (Antigravity, 2 hallazgos: el de la raíz se reprodujo y arregló).
+
+**Riesgo residual declarado (no cerrado):** entre la comprobación de enlaces y la aplicación de permisos hay una ventana de milisegundos; un atacante local que ya controle la carpeta podría crear un junction en ese intervalo. Cerrarla del todo exige recorrer y fijar permisos sin seguir enlaces (rehacer el recorrido en PowerShell), y no se reprodujo. Mitigaciones que ya existen: instalar bajo Program Files (admin) y la lista de permisos recortada al tercer paso.
 
 ## 3. Sospecha descartada: excepciones C++ en callbacks de Rust
 

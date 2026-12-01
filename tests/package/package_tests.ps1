@@ -86,6 +86,18 @@ Check 'junction dentro de la carpeta: el destino no se toca' ($sddlBefore -eq $s
 $null = cmd /c rmdir (Join-Path $linkDir 'evil')
 Remove-Item $linkDir, $linkTarget -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host '2c. Si la propia carpeta de instalación es un junction, se rechaza y no se instala en su destino'
+$rootTarget = Join-Path $env:TEMP ('vf-roottarget-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$rootLink = Join-Path $env:ProgramData ('vf-rootlink-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $rootTarget | Out-Null
+'{}' | Set-Content -LiteralPath (Join-Path $rootTarget 'install.json')
+$null = cmd /c mklink /J $rootLink $rootTarget
+$r = Invoke-Pkg $install (@('-InstallDir', $rootLink) + $shellArg)
+Check 'carpeta raíz junction: la instalación se rechaza' ($r.Code -ne 0 -and $r.Output -match 'enlace') "código $($r.Code): $($r.Output)"
+Check 'carpeta raíz junction: nada se copió al destino' (-not (Test-Path -LiteralPath (Join-Path $rootTarget 'vegaflow_daemon.exe'))) 'el destino recibió el daemon'
+$null = cmd /c rmdir $rootLink
+Remove-Item $rootTarget -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host '3. Instalar'
 # F3.5: a folder another account prepared before the install (Everyone: Modify) must not keep that access.
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null

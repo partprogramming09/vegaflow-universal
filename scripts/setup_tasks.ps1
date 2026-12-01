@@ -33,6 +33,7 @@ function Find-Link([string]$Path) {
         elseif ($item.PSIsContainer) { Find-Link $item.FullName }
     }
 }
+if ((Get-Item -LiteralPath $dir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw "$dir es un enlace. No se sigue." }
 $links = @(Find-Link $dir)
 if ($links.Count -gt 0) { throw "$dir contiene un enlace ($($links[0])). No se sigue." }
 # SIDs for SYSTEM, Administrators and Users: text names fail on Windows in another language.
