@@ -636,6 +636,24 @@ try {
         [IO.File]::WriteAllText($path, ($cfg | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding($false)))
         Say "seeded $SeedExcluded excluded_game_exes in config.json"
     }
+    # Prerequisites made here, from files every Windows has, so the phases need no manual setup:
+    #  - Life/CtrlC: a harmless background load named like a throttled app (a csc-built busy loop named chrome.exe; it ignores the `-t 127.0.0.1` arguments the phase passes).
+    #  - Slow: a powershell.exe shim (compiled with the .NET Framework csc) that sleeps 6 s and exits 0, so a handler that waits for it stays busy.
+    if (($Phase -in @('Life', 'CtrlC')) -and -not (Test-Path (Join-Path $dir 'chrome.exe'))) {
+        # A busy loop (the daemon only isolates processes that use CPU; an idle ping.exe is left alone), named like a throttled app.
+        $bsrc = Join-Path $dir 'busy.cs'
+        'class P { static void Main() { while (true) { } } }' | Set-Content $bsrc -Encoding ASCII
+        $bexe = Join-Path $dir 'chrome.exe'
+        & (Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$bexe" $bsrc | Out-Null
+    }
+    if ($Phase -eq 'Slow' -and -not (Test-Path (Join-Path $slowbin 'powershell.exe'))) {
+        New-Item -ItemType Directory -Force -Path $slowbin | Out-Null
+        $src = Join-Path $slowbin 'shim.cs'
+        'class P { static int Main() { System.Threading.Thread.Sleep(6000); return 0; } }' | Set-Content $src -Encoding ASCII
+        $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+        $shimExe = Join-Path $slowbin 'powershell.exe'
+        & $csc /nologo /target:exe "/out:$shimExe" $src | Out-Null
+    }
     if ($Phase -eq 'Life' -or $Phase -eq 'CtrlC') { New-Item -ItemType Directory -Force -Path $stressDir | Out-Null; Copy-Item (Join-Path $dir 'chrome.exe') $stressPath -Force }
     if ($Phase -eq 'Slow') {
         if (-not (Test-Path (Join-Path $slowbin 'powershell.exe'))) { throw "missing $slowbin\powershell.exe (the slow-handler shim)" }

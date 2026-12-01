@@ -124,6 +124,11 @@ public static class E2E {
 
 function Say([string]$s) { $s | Tee-Object -FilePath $logFile -Append }
 function Result([string]$id, [string]$verdict, [string]$why) { Say ("RESULT {0} {1} - {2}" -f $id, $verdict, $why) }
+# ERROR_PIPE_BUSY (231) means the server had no free instance yet after the previous client; it says nothing about access, so retry up to 10 s.
+function OpenPipeRetry([string]$kind) {
+    for ($i = 0; $i -lt 20; $i++) { $e = [E2E]::OpenPipe($pipePath, $kind); if ($e -ne 231) { return $e }; Start-Sleep -Milliseconds 500 }
+    return $e
+}
 function Win32Text([int]$e) { if ($e -eq 0) { 'abrio (0)' } elseif ($e -eq 5) { 'ACCESS_DENIED (5)' } elseif ($e -eq 2) { 'FILE_NOT_FOUND (2, el pipe no existe)' } else { "error $e" } }
 function IsAdmin { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
 function TestProcs { @(Get-Process vegaflow_daemon -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
@@ -147,7 +152,7 @@ if ($Step -eq 'Impostor') { # internal: started by step C as an unelevated task 
     return
 }
 if ($Step -eq 'Probe') { # internal: runs as another user, no log, no directory side effects but the answer file
-    [E2E]::OpenPipe($pipePath, 'self') | Set-Content -Path $OutFile -Encoding ASCII
+    OpenPipeRetry 'self' | Set-Content -Path $OutFile -Encoding ASCII
     return
 }
 
@@ -225,7 +230,7 @@ function Step-A {
     Say ('daemon stdout (IPC/observe): ' + ((Get-Content $d.Out | Select-String -Pattern 'IPC|observe|OBSERVE' | ForEach-Object { $_.Line.Trim() }) -join ' | '))
     Say ('daemon stderr: ' + ((Get-Content $d.Err -ErrorAction SilentlyContinue) -join ' | '))
     $daemonElev = [E2E]::TokenFacts($dp.Id) -match 'elevated=True'
-    $ctl = [E2E]::OpenPipe($pipePath, 'self')
+    $ctl = OpenPipeRetry 'self'
     $serving = ($ctl -eq 0)  # stdout is block-buffered when redirected: the pipe existing and opening is the proof
     Say ("pipe $pipePath : abre desde el runner (control): " + (Win32Text $ctl))
     if ($daemonElev -and $serving) { Result 'A.daemon' 'OK' 'daemon elevado sirviendo el pipe' } else { Result 'A.daemon' 'FALLA' "elevado=$daemonElev sirviendo=$serving" }
@@ -368,14 +373,16 @@ function Step-C {
     Say '== C: rechazos =='
     $st = LoadState
     if (-not (Get-Process -Id $st.daemon -ErrorAction SilentlyContinue)) { Result 'C' 'NO PROBADO' 'corre el paso A antes (daemon ausente)'; return }
-    $self = [E2E]::OpenPipe($pipePath, 'self')
+    $self = OpenPipeRetry 'self'
     Say ("control (administrador, mismo usuario): " + (Win32Text $self))
-    $low = [E2E]::OpenPipe($pipePath, 'low')
+    $low = OpenPipeRetry 'low'
     Say ("integridad baja (token duplicado con S-1-16-4096): " + (Win32Text $low))
     if ($low -eq 5) { Result 'C.low' 'OK' 'integridad baja rechazada con ACCESS_DENIED' } else { Result 'C.low' 'FALLA' (Win32Text $low) }
-    $res = [E2E]::OpenPipe($pipePath, 'restricted')
+    $res = OpenPipeRetry 'restricted'
     Say ("token restringido (DISABLE_MAX_PRIVILEGE|LUA_TOKEN): " + (Win32Text $res))
-    Result 'C.restricted' $(if ($res -eq 5) { 'OK' } else { 'INFO' }) ("token restringido: " + (Win32Text $res))
+    # The pipe has ONE instance and the GUI of step A holds it, so a restricted client gets PIPE_BUSY (231); the daemon judges the token only after
+    # reading the first frame ("deny: restricted"), which this probe never sends. Covered by the unit test of ClientDenyReason, not seen live.
+    Result 'C.restricted' $(if ($res -eq 5) { 'OK' } else { 'INFO' }) ("token restringido: " + (Win32Text $res) + $(if ($res -eq 231) { ' (instancia unica ocupada por la GUI; rechazo posterior a la conexion no observado en vivo)' } else { '' }))
     # Another local user: a temporary account, removed at the end of this step.
     $other = 'no probado'
     try {
