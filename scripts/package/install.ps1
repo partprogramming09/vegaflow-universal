@@ -73,6 +73,18 @@ $foreign = @(Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction Silently
 if ((Test-Path -LiteralPath $InstallDir) -and -not $existing -and $foreign.Count -gt 0) {
     throw "$InstallDir existe, no está vacía y no es una instalación de VegaFlow. No se toca."
 }
+# Measured on Windows: `icacls /T` follows a junction and would reset or re-own files outside this folder. A folder that another account
+# prepared (for example under ProgramData, with a fake install.json) must hold no link at all: refuse before any permission is touched.
+function Find-Link([string]$Path) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)) {
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $item.FullName }
+        elseif ($item.PSIsContainer) { Find-Link $item.FullName }
+    }
+}
+if (Test-Path -LiteralPath $InstallDir) {
+    $links = @(Find-Link $InstallDir)
+    if ($links.Count -gt 0) { throw "$InstallDir contiene un enlace ($($links[0])). No se sigue: se rechaza la instalación." }
+}
 
 # --- 3. A previous install: stop it and hand the system back before replacing files -------------------------
 if ($existing -and (Test-Path -LiteralPath $exe)) {
@@ -106,7 +118,7 @@ if (-not $DryRun) {
     icacls $InstallDir /inheritance:r | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo quitar los permisos heredados de la carpeta de instalación.' }
     # Owner first: an owner implicitly keeps WRITE_DAC, so a folder another account created must not stay theirs while the ACEs are trimmed.
-    icacls $InstallDir /setowner '*S-1-5-32-544' /T /C | Out-Null
+    icacls $InstallDir /setowner '*S-1-5-32-544' /T | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta de instalación.' }
     # F3.5: /grant:r only replaces the three accounts; an ACE another account left before the install must go too.
     $acl = Get-Acl -LiteralPath $InstallDir
@@ -116,7 +128,7 @@ if (-not $DryRun) {
         }
     }
     Set-Acl -LiteralPath $InstallDir -AclObject $acl
-    icacls "$InstallDir\*" /reset /T /C | Out-Null
+    icacls "$InstallDir\*" /reset /T | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo restablecer los permisos de los archivos de la carpeta de instalación.' }
     # The manifest goes first: from here on, a run that dies halfway leaves a folder that uninstall.ps1 accepts.
     $manifest = [ordered]@{
@@ -131,7 +143,7 @@ if (-not $DryRun) {
     Copy-Item (Join-Path $PSScriptRoot 'VERSION') (Join-Path $InstallDir 'VERSION') -Force
     if (-not $keepConfig) { Copy-Item (Join-Path $PSScriptRoot 'config\config.json') $configDst -Force }
     # Owner Administrators: the daemon reads config.json only when no other account owns or can write the folder.
-    icacls $InstallDir /setowner '*S-1-5-32-544' /T /C | Out-Null
+    icacls $InstallDir /setowner '*S-1-5-32-544' /T | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta de instalación.' }
 
     # The package folder is writable by whoever unzipped it: check the copies in the protected folder, which are the

@@ -26,13 +26,22 @@ if (Test-Path $configDst) {
 }
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
+# Measured on Windows: `icacls /T` follows a junction and `/C` hides failures (exit 0), so refuse any link inside the folder first.
+function Find-Link([string]$Path) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)) {
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { $item.FullName }
+        elseif ($item.PSIsContainer) { Find-Link $item.FullName }
+    }
+}
+$links = @(Find-Link $dir)
+if ($links.Count -gt 0) { throw "$dir contiene un enlace ($($links[0])). No se sigue." }
 # SIDs for SYSTEM, Administrators and Users: text names fail on Windows in another language.
 icacls $dir /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar los permisos de la carpeta protegida.' }
 icacls $dir /inheritance:r | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo quitar los permisos heredados de la carpeta protegida.' }
 # Owner first: an owner implicitly keeps WRITE_DAC, so a folder another account created must not stay theirs while the ACEs are trimmed.
-icacls $dir /setowner '*S-1-5-32-544' /T /C | Out-Null
+icacls $dir /setowner '*S-1-5-32-544' /T | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta protegida.' }
 # F3.5: /grant:r only replaces the three accounts; an ACE another account left before the install must go too.
 $acl = Get-Acl $dir
@@ -42,7 +51,7 @@ foreach ($rule in @($acl.GetAccessRules($true, $true, [System.Security.Principal
     }
 }
 Set-Acl -Path $dir -AclObject $acl
-icacls "$dir\*" /reset /T /C | Out-Null
+icacls "$dir\*" /reset /T | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo restablecer los permisos de los archivos de la carpeta protegida.' }
 
 Copy-Item $source (Join-Path $dir 'tweaks_state.ps1') -Force
@@ -62,7 +71,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $dir 'config'), (Join-Path 
 if (-not $keepConfig) { Copy-Item (Join-Path $PSScriptRoot '..\config\config.json') $configDst -Force }
 $hashDaemon = (Get-FileHash (Join-Path $dir 'vegaflow_daemon.exe') -Algorithm SHA256).Hash
 # Owner Administrators: the daemon only reads config.json when no other account owns or can write the folder.
-icacls $dir /setowner '*S-1-5-32-544' /T /C | Out-Null
+icacls $dir /setowner '*S-1-5-32-544' /T | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'icacls no pudo fijar el propietario de la carpeta protegida.' }
 
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -RunLevel Highest -LogonType Interactive

@@ -68,6 +68,24 @@ Check 'exe modificado: la instalación falla' ($r.Code -ne 0)
 Check 'exe modificado: no se crea la carpeta' (-not (Test-Path $InstallDir))
 Remove-Item $tampered -Recurse -Force
 
+Write-Host '2b. Un junction dentro de una carpeta ya preparada por otra cuenta se rechaza y no se sigue'
+# Measured on Windows: `icacls /T` follows a junction and `/C` still exits 0 after failures, so the installer used to reset the ACLs of
+# the junction's target. The target here is a file whose ACL has no inherited entries: a followed `/reset` would give it the inherited ones.
+$linkDir = Join-Path $env:ProgramData ('vf-linktest-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$linkTarget = Join-Path $env:TEMP ('vf-linktarget-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $linkDir, $linkTarget | Out-Null
+'{}' | Set-Content -LiteralPath (Join-Path $linkDir 'install.json')
+'keep' | Set-Content -LiteralPath (Join-Path $linkTarget 'keep.txt')
+$null = icacls (Join-Path $linkTarget 'keep.txt') /inheritance:r /grant:r '*S-1-5-32-544:(F)'
+$null = cmd /c mklink /J (Join-Path $linkDir 'evil') $linkTarget
+$sddlBefore = (Get-Acl -LiteralPath (Join-Path $linkTarget 'keep.txt')).Sddl
+$r = Invoke-Pkg $install (@('-InstallDir', $linkDir) + $shellArg)
+$sddlAfter = (Get-Acl -LiteralPath (Join-Path $linkTarget 'keep.txt')).Sddl
+Check 'junction dentro de la carpeta: la instalación se rechaza' ($r.Code -ne 0 -and $r.Output -match 'enlace') "código $($r.Code): $($r.Output)"
+Check 'junction dentro de la carpeta: el destino no se toca' ($sddlBefore -eq $sddlAfter) "antes $sddlBefore después $sddlAfter"
+$null = cmd /c rmdir (Join-Path $linkDir 'evil')
+Remove-Item $linkDir, $linkTarget -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host '3. Instalar'
 # F3.5: a folder another account prepared before the install (Everyone: Modify) must not keep that access.
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
