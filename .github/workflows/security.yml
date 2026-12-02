@@ -1,8 +1,10 @@
-# Secret scan of the whole history on every pull request. Uses the gitleaks CLI (MIT, no licence key needed)
+# Secret scan of the whole history on every pull request and every push to main. Uses the gitleaks CLI (MIT, no licence key needed)
 # instead of gitleaks-action, which asks for GITLEAKS_LICENSE on organization accounts.
 name: Security
 
 on:
+  push:
+    branches: [main]
   pull_request:
 
 permissions:
