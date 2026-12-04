@@ -69,7 +69,7 @@ remote_ps() {
         enc="$(printf '%s' "\$m = New-Object IO.MemoryStream (,[Convert]::FromBase64String('$gz')); \$r = New-Object IO.StreamReader (New-Object IO.Compression.GzipStream (\$m, [IO.Compression.CompressionMode]::Decompress)), [Text.Encoding]::UTF8; Invoke-Expression \$r.ReadToEnd()" | iconv -f UTF-8 -t UTF-16LE | base64 | LC_ALL=C tr -d '\n')"
     fi
     remote "powershell -NoProfile -EncodedCommand $enc" 2>&1 | LC_ALL=C tr -d '\r' | LC_ALL=C grep -v '^<\|CLIXML\|^$' |
-        LC_ALL=C sed 's#Users\\[^\\]*#Users\\<usuario>#g'
+        LC_ALL=C sed -e 's#Users\\[^\\]*#Users\\<usuario>#g' -e 's#Users/[^/]*#Users/<usuario>#g'
     return "${PIPESTATUS[0]}"
 }
 
@@ -158,6 +158,8 @@ EOF
 tour_stop_daemon() {
     local script
     IFS= read -r -d '' script <<'EOF' || true
+# Always drop the one-shot task, even if tour_start_daemon failed or was interrupted before it unregistered it.
+Unregister-ScheduledTask -TaskName 'VegaFlowTour-Daemon' -Confirm:$false -ErrorAction SilentlyContinue
 if (@(L).Count -gt 0) {
     $ev = $null
     if ([Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { [void]$ev.Set(); $ev.Dispose() }
@@ -169,8 +171,31 @@ if (@(L).Count -gt 0) {
 EOF
     remote_ps "\$exe = '$TEST_EXE'; $PS_PROCS_OF_EXE; $script"
 }
+# Deletes the saved ACL only when icacls /restore succeeded; otherwise keeps the copy, says so and returns non-zero.
 tour_restore_acl() {
-    remote_ps "\$work = Split-Path (Split-Path '$TEST_EXE'); \$f = 'C:\\dev\\vf-tour-build.acl'; if (Test-Path \$f) { \$null = icacls \$work /restore \$f /c 2>&1; Remove-Item \$f -ErrorAction SilentlyContinue; 'ACL de build\\ del test restaurada' } else { 'sin ACL guardada' }"
+    remote_ps "\$work = Split-Path (Split-Path '$TEST_EXE'); \$f = 'C:\\dev\\vf-tour-build.acl'; if (Test-Path \$f) { \$null = icacls \$work /restore \$f /c 2>&1; if (\$LASTEXITCODE -eq 0) { Remove-Item \$f -ErrorAction SilentlyContinue; 'ACL de build\\ del test restaurada' } else { 'acl: falla al restaurar (copia en C:\\dev\\vf-tour-build.acl)'; exit 1 } } else { 'sin ACL guardada' }"
+}
+# Pixel comparison of two screenshots already on the laptop (screens\tour-A.png vs tour-B.png): a 96x54 grid over the window zone
+# (x 13-87%, y 6-88% of the screen); a sample differs when any RGB channel moves by more than 24. Prints the % of samples that differ.
+tour_diff() {
+    local script
+    IFS= read -r -d '' script <<'EOF' || true
+Add-Type -AssemblyName System.Drawing
+$dir = 'C:\ProgramData\VegaFlow\screens'
+$a = [Drawing.Bitmap]::FromFile("$dir\tour-$A.png"); $b = [Drawing.Bitmap]::FromFile("$dir\tour-$B.png")
+try {
+    $w = [Math]::Min($a.Width, $b.Width); $h = [Math]::Min($a.Height, $b.Height)
+    $x0 = [int]($w * 0.13); $zw = [int]($w * 0.74); $y0 = [int]($h * 0.06); $zh = [int]($h * 0.82)
+    $n = 0; $diff = 0
+    for ($gy = 0; $gy -lt 54; $gy++) { for ($gx = 0; $gx -lt 96; $gx++) {
+        $x = $x0 + [int](($gx + 0.5) * $zw / 96); $y = $y0 + [int](($gy + 0.5) * $zh / 54)
+        $p = $a.GetPixel($x, $y); $q = $b.GetPixel($x, $y); $n++
+        if ([Math]::Abs($p.R - $q.R) -gt 24 -or [Math]::Abs($p.G - $q.G) -gt 24 -or [Math]::Abs($p.B - $q.B) -gt 24) { $diff++ }
+    } }
+    [string]::Format([Globalization.CultureInfo]::InvariantCulture, 'pct={0:F1}', 100.0 * $diff / $n)
+} finally { $a.Dispose(); $b.Dispose() }
+EOF
+    remote_ps "\$A = '$1'; \$B = '$2'; $script" | sed -n 's/^pct=//p' | tail -1
 }
 TOUR_OK=0 TOUR_STATE=''
 tour_cleanup() {
@@ -190,7 +215,7 @@ tour_cleanup() {
     exit 1
 }
 gui_tour() {
-    local dest="$1" n out size prev=0
+    local dest="$1" n out size pct prev=''
     mkdir -p "$dest" || exit 1
     "$0" cross-test || { echo "tour: cross-test fallo; no se abre la GUI"; exit 1; }
     trap tour_cleanup EXIT
@@ -204,6 +229,16 @@ gui_tour() {
         "$WB" jobs run gui-keys 'Keys={ESC}' >/dev/null 2>&1
         sleep 1
     done
+    # tour-0 is the starting state that screen 1 is compared against. The GUI opens on page 1, so first go to page 8 (Ctrl+8): otherwise Ctrl+1
+    # changes nothing and screen 1 would always look unchanged.
+    "$WB" jobs run gui-keys 'Keys=^8' >/dev/null 2>&1
+    sleep 2
+    rm -f "$dest/tour-0.png"
+    if out="$("$WB" jobs run screenshot "Name=tour-0" 2>&1)" && scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/VegaFlow/screens/tour-0.png" "$dest/" && [ -s "$dest/tour-0.png" ]; then
+        prev=0
+    else
+        echo "tour-0: no se pudo capturar el estado de partida (la pantalla 1 no tendra con que compararse)"
+    fi
     for n in 1 2 3 4 5 6 7 8; do
         rm -f "$dest/tour-$n.png"
         out="$("$WB" jobs run gui-keys "Keys=^$n" 2>&1)" || { echo "pantalla $n: falla (teclas: $(printf '%s\n' "$out" | tail -1))"; continue; }
@@ -211,13 +246,21 @@ gui_tour() {
         out="$("$WB" jobs run screenshot "Name=tour-$n" 2>&1)" || { echo "pantalla $n: falla (captura: $(printf '%s\n' "$out" | tail -1))"; continue; }
         case "$out" in *black=True*) echo "pantalla $n: falla (captura negra)"; continue ;; esac
         scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/VegaFlow/screens/tour-$n.png" "$dest/" && [ -s "$dest/tour-$n.png" ] || { echo "pantalla $n: falla (no se trajo el PNG)"; continue; }
-        # Ctrl+N must change the page: a capture within 0.5% of the previous size means a modal notice (or a dead GUI) is on top.
         size="$(wc -c <"$dest/tour-$n.png" | tr -d ' ')"
-        if [ "$prev" -gt 0 ] && [ $((size > prev ? size - prev : prev - size)) -lt $((prev / 200)) ]; then
-            echo "pantalla $n: falla (igual a la anterior: un aviso o la GUI parada tapa la pantalla)"; prev="$size"; continue
+        # Ctrl+N must change the page: compare pixels with the last good capture (tour-$prev); under 2% of changed samples means a modal notice
+        # (or a dead GUI) is on top. Sizes are no use: two different pages can weigh within 0.5% of each other.
+        if [ -z "$prev" ]; then
+            echo "pantalla $n: falla (sin captura anterior con la que comparar; $dest/tour-$n.png, $size bytes)"; prev="$n"; continue
         fi
-        prev="$size"
-        echo "pantalla $n: ok ($dest/tour-$n.png, $size bytes)"
+        pct="$(tour_diff "$prev" "$n")"
+        if [ -z "$pct" ]; then
+            echo "pantalla $n: falla (no se pudo comparar con tour-$prev)"; prev="$n"; continue
+        fi
+        if [ "${pct%.*}" -lt 2 ]; then
+            echo "pantalla $n: falla (cambia ${pct}% frente a tour-$prev: un aviso o la GUI parada tapa la pantalla)"; prev="$n"; continue
+        fi
+        echo "pantalla $n: ok (cambia ${pct}% frente a tour-$prev; $dest/tour-$n.png, $size bytes)"
+        prev="$n"
         TOUR_OK=$((TOUR_OK + 1))
     done
 }
