@@ -18,7 +18,12 @@
       keep      leaves Engine.ini as it is
       fullres85 / fullres75  full + r.ScreenPercentage=85/75 + r.TemporalAA.Upsampling=1, with AntiAliasing=2 (TAA) instead of 1
       fullres85fxaa          full + r.ScreenPercentage=85, FXAA kept, no temporal upsampling
-    The fullres* scene check accepts up to 59.5 FPS (above that the 60 cap hides any gain, so the block stops).
+      daemon0 / daemon85fxaa  the daemon on (auto_engine_presets, internal resolution 0 or 85 with FXAA): a priming launch
+        lets it write its [VegaFlowUMA] block into Engine.ini, the job checks the block, kills the game and measures the
+        next launch, because the game only reads Engine.ini when it starts. The config the job found is saved to
+        C:\ProgramData\VegaFlow\octo\config.orig.json and octo_close.ps1 stops the daemon and puts it back; daemon* does
+        not mix with the other conditions, and -Leave 1 keeps the daemon on with that config on purpose.
+    The fullres* and daemon85fxaa scene checks accept up to 59.5 FPS (above that the 60 cap hides any gain, so the block stops).
     -WarmLaunch 1 adds a first launch of the first condition that only takes a wl-... capture (not counted): the cold
     first launch raised the noise from 0.2 % to 1.7 % on 2026-12-04.
     The Engine.ini the job found is saved to C:\ProgramData\VegaFlow\octo\Engine.orig.ini and put back by octo_close.ps1
@@ -29,7 +34,7 @@
     open. Run the octo-close job to put both back.
 #>
 param(
-    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa)(,(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa)){0,19}$')][string]$Conditions,
+    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)(,(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)){0,19}$')][string]$Conditions,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]{1,20}$')][string]$Prefix,
     [ValidateRange(0, 5)][int]$Captures = 1,
     [ValidateRange(10, 300)][int]$Seconds = 120,
@@ -39,9 +44,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# The daemon rewrites Engine.ini and config.json on its own: mixing it with the preset conditions would measure two things.
+$conds = @($Conditions -split ',')
+$daemonConds = @($conds | Where-Object { $_ -like 'daemon*' })
+if ($daemonConds.Count -and $daemonConds.Count -ne $conds.Count) { throw "Las condiciones daemon* no se mezclan con otras: $Conditions." }
+$hasDaemon = $daemonConds.Count -gt 0
 $exe = 'Octopath_Traveler2-Win64-Shipping'
 $ini = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Octopath_Traveler2\Saved\Config\WindowsNoEditor\Engine.ini'
 $snap = 'C:\ProgramData\VegaFlow\octo\Engine.orig.ini'
+$cfg = 'C:\ProgramData\VegaFlow\config\config.json'
+$cfgOrig = 'C:\ProgramData\VegaFlow\octo\config.orig.json'
 $bench = Join-Path $PSScriptRoot 'bench.ps1'
 $results = Join-Path (Split-Path $PSScriptRoot) 'bench\results'
 $dll = 'C:\Program Files (x86)\Steam\steamapps\common\Octopath_Traveler2\Octopath_Traveler2\Binaries\Win64\d3d11.dll'
@@ -73,6 +85,30 @@ Add-Type -Namespace VF -Name Octo -MemberDefinition @'
 $script:tag = "$Prefix-b00"
 $script:presetLines = $allLines
 function Get-FgPid { $p = [uint32]0; [void][VF.Octo]::GetWindowThreadProcessId([VF.Octo]::GetForegroundWindow(), [ref]$p); [int]$p }
+# The daemon and the GUI are both vegaflow_daemon.exe: tell them apart by the command line (the task runs `--daemon`).
+function Get-VfDaemon { Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.CommandLine -match '(^|\s|")--daemon(\s|"|$)' } | Select-Object -First 1 }
+
+# The daemon writes this marker first; the block ends with '; [VegaFlowUMA_End]'.
+function Test-UmaStart { @(Get-Content -LiteralPath $ini -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() }) -contains '; [VegaFlowUMA_Start]' }
+# Returns the non-empty lines of the block the daemon writes into Engine.ini, or nothing when the block is not there.
+function Get-UmaLines {
+    $l = @(Get-Content -LiteralPath $ini -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() })
+    $s = [array]::IndexOf($l, '; [VegaFlowUMA_Start]')
+    $e = [array]::IndexOf($l, '; [VegaFlowUMA_End]')
+    if ($s -lt 0 -or $e -le $s + 1) { return }
+    @($l[($s + 1)..($e - 1)] | Where-Object { $_ })
+}
+
+# Writes config.json from the job's copy with this block's preset (the daemon reads config.json only when it starts).
+function Set-DaemonConfig($cond) {
+    $c = Get-Content -LiteralPath $cfgOrig -Raw | ConvertFrom-Json
+    $pct = if ($cond -eq 'daemon0') { 0 } else { 85 }
+    $c | Add-Member -NotePropertyName 'auto_engine_presets' -NotePropertyValue $true -Force
+    $c | Add-Member -NotePropertyName 'unreal_internal_resolution' -NotePropertyValue $pct -Force
+    $c | Add-Member -NotePropertyName 'unreal_resolution_upscaler' -NotePropertyValue 'fxaa' -Force
+    [IO.File]::WriteAllText($cfg, ($c | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding $false))
+    $c
+}
 
 # Saves a dda screenshot and returns its summary line; ok means Desktop Duplication saw a non-black screen.
 function Save-Screen($name) {
@@ -161,19 +197,59 @@ try {
     $script:orig = [IO.File]::ReadAllText($snap)
     if ($script:orig -match '(?m)^\[SystemSettings\]') { throw 'El Engine.ini guardado ya tiene [SystemSettings]: no se sabe cual es el de fabrica.' }
     "engine_ini_original sha256=$((Get-FileHash -LiteralPath $snap).Hash)"
+    if ($hasDaemon) {
+        if (-not (Test-Path -LiteralPath $cfgOrig)) {
+            if (-not (Test-Path -LiteralPath $cfg)) { throw 'No hay config.json del daemon: no se mide sin config.' }
+            New-Item -ItemType Directory -Force -Path (Split-Path $cfgOrig) | Out-Null
+            Copy-Item -LiteralPath $cfg -Destination $cfgOrig
+        }
+        "config_original sha256=$((Get-FileHash -LiteralPath $cfgOrig).Hash)"
+        try { $null = Get-Content -LiteralPath $cfgOrig -Raw | ConvertFrom-Json } catch { throw "La copia config.orig.json no es JSON valido: $($_.Exception.Message)" }
+    }
 
     $i = 0
-    $plan = @($Conditions -split ',')
+    $plan = @($conds)
     if ($WarmLaunch -eq '1') { $plan = @("wl:$($plan[0])") + $plan }
     foreach ($entry in $plan) {
         $warmOnly = $entry.StartsWith('wl:')
         $cond = $entry -replace '^wl:', ''
         $i++
         $script:tag = '{0}-b{1:D2}' -f $Prefix, $i
-        Close-Game
-        Start-Sleep -Seconds 10
-        $written = Set-EngineIni $cond
-        $game = Start-Game
+        if ($cond -like 'daemon*') {
+            Close-Game
+            if (Get-VfDaemon) { & (Join-Path $PSScriptRoot 'daemon_stop.ps1') }
+            $null = Set-EngineIni 'factory'
+            $bak = $ini + '.vegaflow.bak'
+            if (Test-Path -LiteralPath $bak) {
+                if ((Get-FileHash -LiteralPath $bak).Hash -eq (Get-FileHash -LiteralPath $snap).Hash) { Remove-Item -LiteralPath $bak -Force }
+                else { Stop-Block 'el .vegaflow.bak no es el Engine.ini original' }
+            }
+            $c = Set-DaemonConfig $cond
+            "daemon_config cond=$cond auto_engine_presets=$($c.auto_engine_presets) unreal_internal_resolution=$($c.unreal_internal_resolution) unreal_resolution_upscaler=$($c.unreal_resolution_upscaler)"
+            & (Join-Path $PSScriptRoot 'daemon_start.ps1')
+            $game = Start-Game
+            $deadline = (Get-Date).AddSeconds(60)
+            while (-not (Test-UmaStart) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+            if (-not (Test-UmaStart)) { Stop-Block 'el daemon no escribio el bloque [VegaFlowUMA] en 60 s' }
+            $uma = @(Get-UmaLines)
+            if (-not $uma.Count) { Stop-Block 'el bloque [VegaFlowUMA] del daemon esta incompleto o vacio' }
+            if ($cond -eq 'daemon85fxaa') {
+                if ($uma -notcontains 'r.ScreenPercentage=85') { Stop-Block "el bloque del daemon no trae r.ScreenPercentage=85: $($uma -join '; ')" }
+                if (@($uma | Where-Object { $_ -match '^r\.TemporalAA\.Upsampling' }).Count) { Stop-Block 'el bloque del daemon trae r.TemporalAA.Upsampling y se pidio FXAA' }
+            } elseif (@($uma | Where-Object { $_ -match '^r\.ScreenPercentage' }).Count) { Stop-Block "el bloque del daemon trae r.ScreenPercentage con la resolucion interna en 0: $($uma -join '; ')" }
+            $script:presetLines = @($uma)
+            $written = $uma.Count
+            "daemon_cebado cond=$cond lineas=$written | $($uma -join ' ')"
+            Close-Game
+            if (-not (Test-UmaStart)) { Stop-Block 'el marcador [VegaFlowUMA_Start] desaparecio de Engine.ini al cerrar el juego' }
+            Start-Sleep -Seconds 10
+            $game = Start-Game
+        } else {
+            Close-Game
+            Start-Sleep -Seconds 10
+            $written = Set-EngineIni $cond
+            $game = Start-Game
+        }
         Start-Sleep -Seconds 45
         $title = Save-Screen "$script:tag-title"
         if (-not $title.ok) { Stop-Block "titulo: la captura no es dda o sale negra" }
@@ -182,7 +258,7 @@ try {
         if (-not $loaded.ok) { Stop-Block 'tras cargar: la captura no es dda o sale negra' }
         if ((Get-FgPid) -ne $game.Id) { Stop-Block "tras cargar: la ventana en primer plano no es el juego (pid $(Get-FgPid))" }
         $chk = Measure-Bench "chk-$script:tag-$cond" 20
-        $maxFps = if ($cond -like 'fullres*') { 59.5 } else { 55 }
+        $maxFps = if ($cond -like 'fullres*' -or $cond -eq 'daemon85fxaa') { 59.5 } else { 55 }
         if ($chk.avg_fps -lt 15 -or $chk.avg_fps -gt $maxFps) { Stop-Block "tras cargar: $($chk.avg_fps) FPS no es la escena o toca el tope de 60 (15-$maxFps; titulo y menus van a 60)" }
         "bloque=$i cond=$cond pid=$($game.Id) lineas_escritas=$written lineas_tras_arranque=$(Get-IniPresetCount) check_fps=$($chk.avg_fps) modo=$($chk.present_mode) | $($title.text) | $($loaded.text)"
         if ($warmOnly) { $null = Measure-Bench "wl-$script:tag-$cond" ($Seconds + 5); continue }
