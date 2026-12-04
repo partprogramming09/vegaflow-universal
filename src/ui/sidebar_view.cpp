@@ -1,6 +1,7 @@
 #include "ui/sidebar_view.hpp"
 
 #include <algorithm>
+#include <string>
 
 #include "session/sidebar_nav.hpp"
 #include "session/window_fit.hpp"
@@ -18,6 +19,49 @@ constexpr int kTabMinStep = 30;
 // Room the block under the tabs needs (divider, badge, tray button, two text lines), as painted in gui_window.cpp.
 constexpr int kBottomBlock = 145 + 8;
 
+// Glyph of each sidebar entry, in the same order as text::kSidebarTabs. Segoe Fluent Icons and Segoe MDL2 Assets share these codes.
+constexpr wchar_t kTabGlyphs[session::kSidebarEntries] = {
+    0xE80F, // Inicio
+    0xE713, // Ajustes del sistema
+    0xE950, // Memoria UMA & Núcleos CPU
+    0xE7FC, // Juegos
+    0xE81C, // Historial
+    0xE115, // Configuración
+    0xE71D, // Programas
+    0xE7F8, // Tu equipo
+};
+constexpr int kGlyphLeft = 14;
+constexpr int kGlyphWidth = 18;
+constexpr int kTextLeftWithGlyph = 40;
+
+// Icon font created once with the sidebar; null when neither icon font is installed (the tabs then show text only).
+HFONT g_icon_font = nullptr;
+
+int CALLBACK FontFoundProc(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM found) {
+    *reinterpret_cast<bool*>(found) = true;
+    return 0; // one match is enough
+}
+
+// CreateFont always returns some font, so the face is looked up in the installed list first.
+bool FontInstalled(HDC hdc, const wchar_t* face) {
+    LOGFONTW lf{};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcsncpy_s(lf.lfFaceName, LF_FACESIZE, face, _TRUNCATE);
+    bool found = false;
+    EnumFontFamiliesExW(hdc, &lf, FontFoundProc, reinterpret_cast<LPARAM>(&found), 0);
+    return found;
+}
+
+HFONT CreateIconFont() {
+    HDC hdc = GetDC(nullptr);
+    if (!hdc) return nullptr;
+    const wchar_t* face = FontInstalled(hdc, L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : (FontInstalled(hdc, L"Segoe MDL2 Assets") ? L"Segoe MDL2 Assets" : nullptr);
+    ReleaseDC(nullptr, hdc);
+    if (!face) return nullptr;
+    return CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                       DEFAULT_PITCH | FF_DONTCARE, face);
+}
+
 int EntryOfId(int id) { return id >= ID_TAB_0 && id < ID_TAB_0 + session::kSidebarEntries ? id - ID_TAB_0 : -1; }
 
 int EntryOfWindow(const GuiWindowState* st, HWND h) {
@@ -34,6 +78,7 @@ bool SidebarViewOwnsId(int id) { return EntryOfId(id) >= 0 || id == ID_ACT_MINIM
 void SidebarViewCreate(HWND hwnd, GuiWindowState* st) {
     if (!st->sidebar_controls.empty()) return;
     st->hwnd = hwnd;
+    if (!g_icon_font) g_icon_font = CreateIconFont();
     for (int i = 0; i < session::kSidebarEntries; ++i) st->sidebar_controls.push_back(MakeOwnerButton(hwnd, ID_TAB_0 + i, text::kSidebarTabs[i]));
     st->sidebar_controls.push_back(MakeOwnerButton(hwnd, ID_ACT_MINIMIZE_TRAY, text::kSidebarTray));
     SidebarViewRelayout(st);
@@ -65,6 +110,10 @@ void SidebarViewDestroy(GuiWindowState* st) {
         if (h) DestroyWindow(h);
     }
     st->sidebar_controls.clear();
+    if (g_icon_font) {
+        DeleteObject(g_icon_font);
+        g_icon_font = nullptr;
+    }
 }
 
 void SidebarViewDrawItem(const DRAWITEMSTRUCT* d, GuiWindowState* st) {
@@ -87,9 +136,15 @@ void SidebarViewDrawItem(const DRAWITEMSTRUCT* d, GuiWindowState* st) {
             FillRect(d->hDC, &ind, hb);
             DeleteObject(hb);
         }
-        const RECT tr = {d->rcItem.left + 16, d->rcItem.top, d->rcItem.right - 8, d->rcItem.bottom};
-        DrawTextRect(d->hDC, tr, entry >= 0 ? text::kSidebarTabs[entry] : L"", active ? CLR_TEXT_TITLE : CLR_TEXT_BODY, active ? st->hFontBold : st->hFontRegular,
-                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        const COLORREF color = active ? CLR_TEXT_TITLE : CLR_TEXT_BODY;
+        const bool glyph = g_icon_font && entry >= 0;
+        if (glyph) {
+            const RECT gr = {d->rcItem.left + kGlyphLeft, d->rcItem.top, d->rcItem.left + kGlyphLeft + kGlyphWidth, d->rcItem.bottom};
+            DrawTextRect(d->hDC, gr, std::wstring(1, kTabGlyphs[entry]), color, g_icon_font, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
+        const RECT tr = {d->rcItem.left + (glyph ? kTextLeftWithGlyph : 16), d->rcItem.top, d->rcItem.right - 6, d->rcItem.bottom};
+        DrawTextRect(d->hDC, tr, entry >= 0 ? text::kSidebarTabs[entry] : L"", color, active ? st->hFontBold : st->hFontRegular,
+                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     }
     if (d->itemState & ODS_FOCUS) DrawFocusRing(d->hDC, d->rcItem);
 }

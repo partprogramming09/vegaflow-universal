@@ -162,8 +162,8 @@ inline constexpr const wchar_t* kMemRestore = L"Restaurar Afinidad de CPU";
 inline constexpr const wchar_t* kMemGridName = L"Mapa de hilos del procesador. ";
 
 // Barra lateral
-inline constexpr const wchar_t* kSidebarTabs[8] = {L"1. Inicio",   L"2. Ajustes del sistema", L"3. Memoria UMA & Núcleos CPU", L"4. Juegos",
-                                                   L"5. Historial", L"6. Configuración",       L"7. Programas",                L"8. Tu equipo"};
+inline constexpr const wchar_t* kSidebarTabs[8] = {L"Inicio",   L"Ajustes del sistema", L"Memoria UMA & Núcleos CPU", L"Juegos",
+                                                   L"Historial", L"Configuración",       L"Programas",                L"Tu equipo"};
 inline constexpr const wchar_t* kSidebarTray = L"Minimizar a Bandeja";
 
 } // namespace vegaflow::ui::text
