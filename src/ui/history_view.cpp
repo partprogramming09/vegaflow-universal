@@ -12,6 +12,8 @@ namespace {
 constexpr int kRowH = 76;
 constexpr int kBtnH = 36;
 constexpr int kBtnW = 132;
+constexpr int kEmptyPadY = 20; // top and bottom padding of the "no changes yet" card
+constexpr int kEmptyPadX = 24;
 
 struct Layout {
     int title_y = 0;
@@ -30,7 +32,13 @@ Layout BuildLayout(const GuiWindowState* st, const RECT& content) {
     l.restore_all = {content.right - 250, top, content.right, top + kBtnH};
     int y = top + 70;
     const int n = static_cast<int>(st->history_model.rows.size());
-    const int card_h = n == 0 ? 110 : n * kRowH;
+    int card_h = n * kRowH;
+    if (n == 0) { // the empty card is as tall as its sentence, not a fixed block
+        HDC dc = GetDC(st->hwnd);
+        const int text_h = TextHeight(dc, st->hFontRegular, Utf8ToWide(st->history_model.empty_text), static_cast<int>(content.right - content.left) - 2 * kEmptyPadX);
+        ReleaseDC(st->hwnd, dc);
+        card_h = kEmptyPadY + text_h + kEmptyPadY;
+    }
     l.card = {content.left, y, content.right, y + card_h};
     for (int i = 0; i < n; ++i) l.rows.push_back({content.left, y + i * kRowH, content.right, y + (i + 1) * kRowH});
     l.total = (y + card_h + 16) - top;
@@ -133,7 +141,7 @@ void HistoryViewPaint(HDC hdc, GuiWindowState* st, const RECT& content) {
     DrawRoundedCard(hdc, l.card, CLR_CARD_BG, CLR_CARD_BORDER, 8);
 
     if (st->history_model.rows.empty()) {
-        RECT r = {l.card.left + 24, l.card.top + 20, l.card.right - 24, l.card.bottom - 10};
+        RECT r = {l.card.left + kEmptyPadX, l.card.top + kEmptyPadY, l.card.right - kEmptyPadX, l.card.bottom - kEmptyPadY};
         DrawTextRect(hdc, r, Utf8ToWide(st->history_model.empty_text), CLR_TEXT_BODY, st->hFontRegular, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     }
     for (size_t i = 0; i < l.rows.size(); ++i) {
