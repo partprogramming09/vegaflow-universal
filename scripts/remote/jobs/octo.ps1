@@ -71,7 +71,7 @@ Add-Type -Namespace VF -Name Octo -MemberDefinition @'
 '@
 
 $script:tag = "$Prefix-b00"
-$script:written = $allLines
+$script:presetLines = $allLines
 function Get-FgPid { $p = [uint32]0; [void][VF.Octo]::GetWindowThreadProcessId([VF.Octo]::GetForegroundWindow(), [ref]$p); [int]$p }
 
 # Saves a dda screenshot and returns its summary line; ok means Desktop Duplication saw a non-black screen.
@@ -105,7 +105,7 @@ function Set-EngineIni($cond) {
         'factory' { @() } 'full' { $allLines } 'fullres85' { Get-ResLines 85 $true } 'fullres75' { Get-ResLines 75 $true }
         'fullres85fxaa' { Get-ResLines 85 $false } default { $groups[$cond] }
     }
-    $script:written = @($lines)
+    $script:presetLines = @($lines)
     $text = $script:orig
     if ($lines.Count) { $text = $script:orig.TrimEnd("`r", "`n") + "`r`n`r`n[SystemSettings]`r`n" + ($lines -join "`r`n") + "`r`n" }
     [IO.File]::WriteAllText($ini, $text, (New-Object Text.UTF8Encoding $false))
@@ -113,7 +113,7 @@ function Set-EngineIni($cond) {
 }
 
 # Counts the preset lines present in Engine.ini (to see whether the game kept them when it rewrote the file at start).
-function Get-IniPresetCount { @(Get-Content -LiteralPath $ini | Where-Object { $script:written -contains $_.Trim() }).Count }
+function Get-IniPresetCount { @(Get-Content -LiteralPath $ini | Where-Object { $script:presetLines -contains $_.Trim() }).Count }
 
 function Start-Game {
     Start-Process explorer.exe 'steam://rungameid/1971650' | Out-Null
