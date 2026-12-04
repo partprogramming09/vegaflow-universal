@@ -36,7 +36,7 @@ namespace {
 constexpr int kAppIconResourceId = 1;
 
 HICON LoadAppIcon(int width, int height) {
-    HANDLE icon = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kAppIconResourceId), IMAGE_ICON, width, height, LR_DEFAULTCOLOR);
+    HANDLE icon = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kAppIconResourceId), IMAGE_ICON, width, height, LR_DEFAULTCOLOR | LR_SHARED);
     if (icon) return static_cast<HICON>(icon);
     return LoadIconW(nullptr, MAKEINTRESOURCEW(32512)); // IDI_APPLICATION
 }
