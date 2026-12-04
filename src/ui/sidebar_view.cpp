@@ -26,7 +26,7 @@ constexpr wchar_t kTabGlyphs[session::kSidebarEntries] = {
     0xE950, // Memoria UMA & Núcleos CPU
     0xE7FC, // Juegos
     0xE81C, // Historial
-    0xE115, // Configuración
+    0xE9E9, // Configuración (sliders, apart from the system-settings gear)
     0xE71D, // Programas
     0xE7F8, // Tu equipo
 };
