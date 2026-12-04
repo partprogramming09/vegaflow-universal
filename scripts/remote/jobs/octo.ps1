@@ -229,7 +229,7 @@ try {
             & (Join-Path $PSScriptRoot 'daemon_start.ps1')
             $game = Start-Game
             $deadline = (Get-Date).AddSeconds(60)
-            while (-not (Test-UmaStart) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+            while (-not @(Get-UmaLines).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
             if (-not (Test-UmaStart)) { Stop-Block 'el daemon no escribio el bloque [VegaFlowUMA] en 60 s' }
             $uma = @(Get-UmaLines)
             if (-not $uma.Count) { Stop-Block 'el bloque [VegaFlowUMA] del daemon esta incompleto o vacio' }
