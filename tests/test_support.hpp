@@ -217,6 +217,7 @@ void Test205();  // F6 last-fix: idle VRAM sample cache is per adapter (pure)
 void Test204();  // F6 last-fix: --gui/--gui-local/one-shot usage errors (pure)
 void Test206();  // the isolation status counts EcoQoS and secondary-core processes separately (pure)
 void Test207();  // G2 every order the GUI builds reaches the daemon, and the GUI covers all 27 (pure)
+void Test208();  // a background process whose EcoQoS was refused is not counted as saving
 void Test203();  // F6.5 a stored status proves the link: no "Conectando" banner over data (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 

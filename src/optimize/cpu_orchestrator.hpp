@@ -35,6 +35,8 @@ struct TrackedBackgroundProcess {
     uint32_t pid = 0;
     uint64_t creation_time = 0;
     ProcessAction action = ProcessAction::Throttle;
+    // Windows accepted EcoQoS; false when only memory or I/O priority was lowered.
+    bool eco_applied = true;
 };
 
 class CpuOrchestrator {
@@ -79,7 +81,14 @@ public:
         }
         return count;
     }
-    uint32_t GetThrottledBackgroundCount() const noexcept { return static_cast<uint32_t>(modified_background_.size()); }
+    // Processes in EcoQoS now (the GUI's "en modo ahorro"); one that refused it does not count.
+    uint32_t GetThrottledBackgroundCount() const noexcept {
+        uint32_t count = 0;
+        for (const auto& e : modified_background_) {
+            if (e.eco_applied) ++count;
+        }
+        return count;
+    }
 
     bool IsBackgroundConfined() const noexcept { return bg_confine_active_; }
     uint32_t ActiveGamePid() const noexcept { return last_optimized_game_pid_; }

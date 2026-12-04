@@ -247,6 +247,7 @@ int main() {
         {203, vftest::Test203},  // F6.5 stored status proves the link (pure)
         {206, vftest::Test206},  // isolation status counts EcoQoS and secondary cores apart (pure)
         {207, vftest::Test207},  // G2 every order the GUI builds reaches the daemon (pure)
+        {208, vftest::Test208},  // refused EcoQoS is not counted as saving
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors

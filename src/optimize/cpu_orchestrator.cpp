@@ -303,7 +303,7 @@ CpuOptimizationResult CpuOrchestrator::ApplyOptimizations(
             }
 
             if (existing != modified_background_.end() && existing->action == target.action) {
-                result.background_processes_throttled++;
+                if (existing->eco_applied) result.background_processes_throttled++;
                 if (target.action == ProcessAction::Throttle) {
                     result.background_io_deprioritized = true;
                     result.background_memory_deprioritized = true;
@@ -361,7 +361,7 @@ CpuOptimizationResult CpuOrchestrator::ApplyOptimizations(
 
             if (!dry_run) {
                 if (out.modified) {
-                    modified_background_.push_back({target.pid, eff_ct, target.action});
+                    modified_background_.push_back({target.pid, eff_ct, target.action, out.power_throttling_applied});
                 } else if (eff_ct != 0) {
                     refused_background_.push_back({target.pid, eff_ct, target.action});
                 }

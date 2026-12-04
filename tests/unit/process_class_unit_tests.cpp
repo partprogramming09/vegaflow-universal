@@ -78,6 +78,7 @@ struct FakeProc {
     uint64_t creation_time = 0;
     bool alive = true;
     bool bg_refuse = false; // ApplyBackgroundPolicy answers modified=false (a protected service)
+    bool eco_refuse = false; // EcoQoS and CPU sets are refused, memory and I/O priority are accepted
     bool restore_fails = false; // alive, but the restore calls are refused (access denied)
     uint32_t priority_class = NORMAL_PRIORITY_CLASS;
     bool ecoqos = false;
@@ -187,16 +188,17 @@ public:
             return out;
         }
         if (it->second.bg_refuse) return out;
-        out.modified = true;
-        out.power_throttling_applied = true;
-        if (!dry_run) {
-            it->second.bg_apply_calls++;
-            it->second.ecoqos = true;
+        if (!dry_run) it->second.bg_apply_calls++;
+        if (!it->second.eco_refuse) {
+            out.modified = true;
+            out.power_throttling_applied = true;
+            if (!dry_run) it->second.ecoqos = true;
         }
         if (action == vegaflow::ProcessAction::Throttle) {
+            out.modified = true;
             out.memory_deprioritized = true;
             out.io_deprioritized = true;
-            out.cpu_sets_applied = !bg_cpu_sets.empty();
+            out.cpu_sets_applied = !bg_cpu_sets.empty() && !it->second.eco_refuse;
             if (!dry_run) {
                 it->second.mem_deprioritized = true;
                 it->second.io_deprioritized = true;
@@ -538,6 +540,28 @@ void Test125() {
                  "Test 125: a refused process restore stays pending in the journal, an exited process is closed (F1.4)",
                  std::string("RestoredCloses=") + (restored_closes ? "1" : "0") + ", RefusalStaysPending=" + (refusal_stays ? "1" : "0") +
                      ", ExitedCloses=" + (exit_closes ? "1" : "0"));
+}
+
+void Test208() {
+    // A background process whose EcoQoS was refused (only memory and I/O applied) is not counted as saving, in any cycle.
+    FakeProcessControl pc;
+    pc.procs[100].creation_time = 1001; // game
+    pc.procs[300].creation_time = 3001; // accepts everything
+    pc.procs[500].creation_time = 5001; // refuses EcoQoS and CPU sets
+    pc.procs[500].eco_refuse = true;
+    const std::vector<vegaflow::BackgroundProcessTarget> targets = {
+        {300, 3001, L"discord.exe", L"C:\\Discord\\Discord.exe", vegaflow::ProcessClass::Unknown, vegaflow::ProcessAction::Throttle},
+        {500, 5001, L"updater.exe", L"C:\\Updater\\updater.exe", vegaflow::ProcessClass::Unknown, vegaflow::ProcessAction::Throttle},
+    };
+    vegaflow::CpuOrchestrator orch(pc);
+    const auto first = orch.ApplyOptimizations(100, 1001, 0, false, {0, 1}, {2, 3}, targets, false);
+    const auto second = orch.ApplyOptimizations(100, 1001, 0, false, {0, 1}, {2, 3}, targets, false);
+    const uint32_t gui_count = orch.GetThrottledBackgroundCount();
+    orch.RestoreAll(false);
+    const bool ok = first.background_processes_throttled == 1 && second.background_processes_throttled == 1 && gui_count == 1;
+    RecordResult(ok, "Test 208: a background process whose EcoQoS was refused is not counted as saving",
+                 "Throttled=" + std::to_string(first.background_processes_throttled) + "/" + std::to_string(second.background_processes_throttled) +
+                     ", GuiCount=" + std::to_string(gui_count) + " (want 1 everywhere)");
 }
 
 } // namespace vftest
