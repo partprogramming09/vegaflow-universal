@@ -2,6 +2,7 @@
 // Real SettingsActions, ConfigActions and GameActions run on fakes (system, files, game files, clock), so each row
 // checks the effect a person would see. Runs on the host: no pipe, no Windows.
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -10,6 +11,7 @@
 #include "model/ipc_protocol.hpp"
 #include "ports/game_files.hpp"
 #include "session/control_surface.hpp"
+#include "session/remote_lifecycle.hpp"
 #include "fake_file_system.hpp"
 #include "fake_tweak_controls.hpp"
 #include "../test_support.hpp"
@@ -552,6 +554,143 @@ void Test197() {
     r.clock.Advance(milliseconds(200));
     const bool below = Ok(r.Do(Op::ExcludeGame, ipc::AppArgs{1})) && r.config.process_policy.excluded_game_exes.size() == 256;
     RecordResult(refused && below, "Test 197.2: ExcludeGame is capped at 256 excluded games");
+}
+
+// G2: every button of the remote GUI builds an order the pipe accepts and the daemon answers, and together they cover
+// the 27 orders of the closed protocol with no orphan. The builders are the exact ones app/gui_remote_mode.cpp submits.
+void Test207() {
+    using ipc::Op;
+    namespace R = vegaflow::session::remote;
+
+    // One row per callback of app/gui_remote_mode.cpp (or start-up notice): the order that callback submits and the
+    // daemon state it needs first (a game excluded to include it, an entry added to change or remove it).
+    struct GuiRow {
+        const char* name;
+        R::OrderBuild order;
+        std::function<void(Rig&)> setup;
+    };
+    const vegaflow::StatusSnapshot idle; // every feature off: each old toggle asks to turn its own feature on
+    auto give_back_order = [] {
+        const auto orders = R::CloseOrders(gs::CloseMode::GiveBackAndShutdown);
+        return orders.empty() ? R::OrderBuild{} : orders.front();
+    };
+    const std::vector<GuiRow> rows = {
+        {"on_PurgeNow", R::BuildNoArgs(Op::PurgeMemory), nullptr},
+        {"on_IsolateBackgroundNow", R::BuildNoArgs(Op::IsolateBackground), nullptr},
+        {"on_RestoreCpuAffinity", R::BuildNoArgs(Op::RestoreAffinity), nullptr},
+        {"on_RestoreAllDefaults", R::BuildNoArgs(Op::GiveBackAll), nullptr},
+        {"on_ToggleMpo", R::BuildToggleFromStatus(ipc::SettingId::MpoDisabled, idle), nullptr},
+        {"on_ToggleMemCompression", R::BuildToggleFromStatus(ipc::SettingId::MemoryCompressionOff, idle), nullptr},
+        {"on_ToggleShaderCache", R::BuildToggleFromStatus(ipc::SettingId::AmdDriverProfile, idle), nullptr},
+        {"on_ToggleVramOverride", R::BuildToggleFromStatus(ipc::SettingId::VramReporting, idle), nullptr},
+        {"on_ToggleMmcssGaming", R::BuildToggleFromStatus(ipc::SettingId::MmcssGaming, idle), nullptr},
+        {"on_ToggleApuPowerMode", R::BuildToggleFromStatus(ipc::SettingId::PowerProfile, idle), nullptr},
+        {"on_SetSetting", R::BuildSetSetting("mpo_disabled", true), nullptr},
+        {"on_UndoChange", R::BuildUndoOne(7), nullptr},
+        {"on_SetConfigNumber", R::BuildConfigNumber("poll_interval", "1,5"), nullptr},
+        {"on_SetConfigToggle", R::BuildConfigToggle("restrict_cpu_sets", true), nullptr},
+        {"on_ResetConfig", R::BuildNoArgs(Op::FactoryResetConfig), [](Rig& r) { r.config_actions->SetNumber("poll_interval", "5"); }},
+        {"on_SetCategoryAction", R::BuildCategoryAction("music", 2), nullptr},
+        {"on_AddException", R::BuildException("Telegram.exe", ipc::Action::DoNotTouch, false), nullptr},
+        {"on_SetExceptionAction", R::BuildException("Telegram.exe", ipc::Action::Throttle, false),
+         [](Rig& r) { r.config.process_policy.exceptions.push_back({L"Telegram.exe", vegaflow::ProcessAction::DoNotTouch}); }},
+        {"on_RemoveException", R::BuildException("Telegram.exe", ipc::Action::DoNotTouch, true),
+         [](Rig& r) { r.config.process_policy.exceptions.push_back({L"Telegram.exe", vegaflow::ProcessAction::DoNotTouch}); }},
+        {"on_AddManualGame", R::BuildManualGame("Mine.exe", false), nullptr},
+        {"on_RemoveManualGame", R::BuildManualGame("Mine.exe", true), [](Rig& r) { r.config.user_custom_game_exes.push_back(L"Mine.exe"); }},
+        {"on_RescanSteamLibrary", R::BuildNoArgs(Op::RescanGames), nullptr},
+        {"on_ApplyGameEnginePreset", R::BuildGameOrder(Op::ApplyEnginePreset, 1), nullptr},
+        {"on_RestoreGameEngineConfig", R::BuildGameOrder(Op::RestoreGame, 1), nullptr},
+        {"on_ExcludeGame", R::BuildGameOrder(Op::ExcludeGame, 1), nullptr},
+        {"on_IncludeGame", R::BuildGameOrder(Op::IncludeGame, 1), [](Rig& r) { r.game_actions->Exclude(1); }},
+        {"on_ToggleGameDxvk", R::BuildGameOrder(Op::RemoveDxvk, 4), nullptr},
+        {"on_AnswerStartupNotice (journal)", R::BuildPendingJournalChoice(ipc::JournalChoice::Discard), nullptr},
+        {"on_AnswerStartupNotice (restore point)", R::BuildRestorePointAnswer(true), nullptr},
+        {"Close: give back and shutdown", give_back_order(), nullptr},
+    };
+
+    // 1. Each row builds a request (never an error), its bytes decode back to the same request, and a fresh daemon
+    //    (a new Rig) answers it Ok with no body. CloseOrders(Keep) sends nothing; the give-back order is BuildShutdown.
+    {
+        size_t bad = 0;
+        std::string first_bad;
+        auto fail = [&](const std::string& name) {
+            if (++bad == 1) first_bad = name;
+        };
+        {
+            const auto keep = R::CloseOrders(gs::CloseMode::Keep);
+            const auto give = R::CloseOrders(gs::CloseMode::GiveBackAndShutdown);
+            const auto shutdown = R::BuildShutdown(true);
+            const bool close_ok = keep.empty() && give.size() == 1 && shutdown.request && give.front().request &&
+                                  give.front().request == *shutdown.request;
+            if (!close_ok) fail("CloseOrders");
+        }
+        for (const GuiRow& row : rows) {
+            bool good = row.order.request.has_value() && row.order.error.empty();
+            if (good) {
+                const auto bytes = ipc::EncodeRequest(*row.order.request);
+                good = bytes.has_value();
+                if (good) {
+                    const auto decoded = ipc::DecodeRequest(bytes->data(), bytes->size());
+                    good = decoded.reason == ipc::Reject::None && decoded.request == *row.order.request;
+                }
+            }
+            if (good) {
+                Rig r;
+                if (row.setup) row.setup(r);
+                const ipc::Response rsp = r.Do(row.order.request->op, row.order.request->payload, 207);
+                good = Ok(rsp) && rsp.request_id == 207 && rsp.op == row.order.request->op;
+            }
+            if (!good) fail(row.name);
+        }
+        RecordResult(rows.size() == 30 && bad == 0,
+                     "Test 207.1: every GUI callback builds an order the pipe round-trips and the daemon answers Ok (30 rows)", first_bad);
+    }
+
+    // 2. The six reads: ReadOp of each Snap encodes, decodes and answers OkRead with its snapshot body.
+    {
+        size_t bad = 0;
+        std::string first_bad;
+        for (uint8_t i = 0; i < R::kSnapCount; ++i) {
+            const R::Snap snap = static_cast<R::Snap>(i);
+            ipc::Request req;
+            req.request_id = 208;
+            req.op = R::ReadOp(snap);
+            req.payload = req.op == Op::GetHistory ? ipc::Payload{ipc::HistoryArgs{0}} : ipc::Payload{ipc::Empty{}};
+            bool good = false;
+            if (const auto bytes = ipc::EncodeRequest(req)) {
+                const auto decoded = ipc::DecodeRequest(bytes->data(), bytes->size());
+                good = decoded.reason == ipc::Reject::None && decoded.request == req;
+                if (good) {
+                    Rig r;
+                    const ipc::Response rsp = r.Do(req.op, req.payload, 208);
+                    good = OkRead(rsp) && rsp.request_id == 208 && rsp.op == req.op;
+                }
+            }
+            if (!good && ++bad == 1) first_bad = "snap " + std::to_string(static_cast<unsigned>(snap));
+        }
+        RecordResult(R::kSnapCount == 6 && bad == 0,
+                     "Test 207.2: the six ReadOp snapshots encode, decode and answer OkRead", first_bad);
+    }
+
+    // 3. Coverage: the ops built by 1 and 2 are exactly the 27 of the closed list; a missing one is named by number.
+    {
+        std::vector<ipc::Op> seen;
+        auto add = [&seen](ipc::Op op) {
+            if (std::find(seen.begin(), seen.end(), op) == seen.end()) seen.push_back(op);
+        };
+        for (const GuiRow& row : rows)
+            if (row.order.request) add(row.order.request->op);
+        for (uint8_t i = 0; i < R::kSnapCount; ++i) add(R::ReadOp(static_cast<R::Snap>(i)));
+        std::string missing;
+        for (ipc::Op op : ipc::kAllOps) {
+            if (std::find(seen.begin(), seen.end(), op) != seen.end()) continue;
+            if (!missing.empty()) missing += ",";
+            missing += std::to_string(static_cast<unsigned>(op));
+        }
+        RecordResult(ipc::kAllOps.size() == 27 && seen.size() == ipc::kAllOps.size() && missing.empty(),
+                     "Test 207.3: the GUI covers all 27 orders of kAllOps with no orphan", missing.empty() ? "" : "missing op " + missing);
+    }
 }
 
 } // namespace vftest
