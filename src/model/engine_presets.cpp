@@ -16,6 +16,16 @@ const std::vector<std::pair<std::string, std::string>>& UnityBootConfigKeys() {
     return keys;
 }
 
+namespace {
+// Internal resolution lines, written only when the user set a percentage (0 keeps the block unchanged).
+std::string ResolutionLines(const ApuOptimizationPolicy& policy) {
+    if (policy.ue_screen_percentage == 0) return "";
+    std::string lines = "r.ScreenPercentage=" + std::to_string(policy.ue_screen_percentage) + "\n";
+    if (policy.ue_temporal_upsampling) lines += "r.TemporalAA.Upsampling=1\n";
+    return lines;
+}
+} // namespace
+
 std::string GenerateUnrealUmaBlock(const ApuOptimizationPolicy& policy, uint32_t vram_pool_mb_override) {
     std::string umaBlock;
     umaBlock += "\n\n; [VegaFlowUMA_Start]\n";
@@ -27,6 +37,7 @@ std::string GenerateUnrealUmaBlock(const ApuOptimizationPolicy& policy, uint32_t
             umaBlock += "r.Streaming.AmortizeCPUToGPUCopy=1\n";
             umaBlock += "r.Streaming.MaxNumTexturesToStreamPerFrame=40\n";
         }
+        umaBlock += ResolutionLines(policy);
         umaBlock += "; [VegaFlowUMA_End]\n";
         return umaBlock;
     }
@@ -64,10 +75,12 @@ std::string GenerateUnrealUmaBlock(const ApuOptimizationPolicy& policy, uint32_t
     umaBlock += "r.SSR.Quality=0\n";
     umaBlock += "r.AmbientOcclusionLevels=0\n";
     umaBlock += "r.AOQuality=0\n";
-    umaBlock += "r.DefaultFeature.AntiAliasing=1\n";
+    const bool taau = policy.ue_screen_percentage > 0 && policy.ue_temporal_upsampling;
+    umaBlock += std::string("r.DefaultFeature.AntiAliasing=") + (taau ? "2" : "1") + "\n";
     umaBlock += "r.MaxAnisotropy=" + std::to_string(policy.max_anisotropy) + "\n";
     umaBlock += "r.RDG.AsyncCompute=" + std::string(policy.disable_dx12_async_compute ? "0" : "1") + "\n";
     umaBlock += "D3D12.AsyncCompute=" + std::string(policy.disable_dx12_async_compute ? "0" : "1") + "\n";
+    umaBlock += ResolutionLines(policy);
     umaBlock += "; [VegaFlowUMA_End]\n";
     return umaBlock;
 }

@@ -33,6 +33,7 @@ public:
     int dvr_calls = 0;
     int power_calls = 0;
     int preset_calls = 0;
+    vegaflow::ApuOptimizationPolicy preset_policy{}; // what the last preset call got
     bool unreal = false; // the game folder holds an Unreal Engine game
 
     std::optional<vegaflow::DetectedGameProcess> DetectActiveGame(const vegaflow::ProcessPolicyConfig&) override { return active_game; }
@@ -50,7 +51,10 @@ public:
         if (unreal) e.engine = vegaflow::GameEngineType::UnrealEngine4_5;
         return e;
     }
-    void ApplyEngineUmaPreset(const vegaflow::SteamGameEntry&, const vegaflow::ApuOptimizationPolicy&, uint32_t) override { ++preset_calls; }
+    void ApplyEngineUmaPreset(const vegaflow::SteamGameEntry&, const vegaflow::ApuOptimizationPolicy& policy, uint32_t) override {
+        ++preset_calls;
+        preset_policy = policy;
+    }
     void ApplyCpuOptimizations(uint32_t, uint64_t, uint32_t, bool, const std::vector<ULONG>&, const std::vector<ULONG>&,
                                const std::vector<vegaflow::BackgroundProcessTarget>&, uint32_t& out_throttled) override { out_throttled = 0; }
     void RestoreCpuAll() override {}
@@ -265,6 +269,50 @@ void Test111() {
     RecordResult(preset_spec && preset_spec->experimental && preset_spec->user_switch && preset_spec->config_key &&
                      !preset_spec->applied_by_default && off_ok && on_ok && p_hidden == nullptr,
                  "Test 111.11: the engine_presets row is experimental, mirrors the config key and its text does not promise a registry restore");
+
+    // I1 step 1. The internal resolution: off by default, read from config.json, carried to the preset policy only with
+    // auto_engine_presets, rejected like any key when out of its rule, and saved back.
+    FakeFileSystem fs_res;
+    fs_res.files[kPath] = "{\n  \"version\": 1,\n  \"auto_engine_presets\": true,\n  \"unreal_internal_resolution\": 85,\n"
+                          "  \"unreal_resolution_upscaler\": \"taau\"\n}\n";
+    ConfigStore store_res(fs_res, kPath, true);
+    const AppConfig res_cfg = store_res.Load();
+    AppConfig res_without_presets = res_cfg;
+    res_without_presets.auto_engine_presets = false;
+    AppConfig res_default = on_cfg; // auto_engine_presets on, the resolution keys absent
+    const RecordingEnv res_on = RunOneGame(res_cfg, vegaflow::RenderApi::DirectX12, true);
+    const RecordingEnv res_off_presets = RunOneGame(res_without_presets, vegaflow::RenderApi::DirectX12, true);
+    const RecordingEnv res_absent = RunOneGame(res_default, vegaflow::RenderApi::DirectX12, true);
+    FakeFileSystem fs_res_bad;
+    fs_res_bad.files[kPath] = "{\n  \"version\": 1,\n  \"unreal_internal_resolution\": 101,\n  \"unreal_resolution_upscaler\": \"dlss\"\n}\n";
+    ConfigStore store_res_bad(fs_res_bad, kPath, true);
+    const AppConfig res_bad = store_res_bad.Load();
+    const std::string res_warning = store_res_bad.Report().Warning();
+    AppConfig res_edit = store_none.Load();
+    res_edit.unreal_internal_resolution = 75;
+    res_edit.unreal_resolution_taau = false;
+    FakeFileSystem fs_res_save;
+    fs_res_save.files[kPath] = "{\n  \"version\": 1\n}\n";
+    ConfigStore store_res_save(fs_res_save, kPath, true);
+    const bool res_saved = store_res_save.Save(res_edit);
+    ConfigStore store_res_back(fs_res_save, kPath, true);
+    const AppConfig res_back = store_res_back.Load();
+    RecordResult(res_cfg.unreal_internal_resolution == 85 && res_cfg.unreal_resolution_taau &&
+                     none_cfg.unreal_internal_resolution == 0 && !none_cfg.unreal_resolution_taau &&
+                     res_on.preset_calls == 1 && res_on.preset_policy.ue_screen_percentage == 85 &&
+                     res_on.preset_policy.ue_temporal_upsampling &&
+                     res_off_presets.preset_calls == 0 &&
+                     res_absent.preset_calls == 1 && res_absent.preset_policy.ue_screen_percentage == 0 &&
+                     !res_absent.preset_policy.ue_temporal_upsampling &&
+                     res_bad.unreal_internal_resolution == 0 && !res_bad.unreal_resolution_taau &&
+                     (store_res_bad.Report().rejected_keys & VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION) != 0 &&
+                     (store_res_bad.Report().rejected_keys & VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER) != 0 &&
+                     !store_res_bad.Report().CanSave() &&
+                     res_warning.find("unreal_internal_resolution") != std::string::npos &&
+                     res_warning.find("unreal_resolution_upscaler") != std::string::npos &&
+                     res_saved && res_back.unreal_internal_resolution == 75 && !res_back.unreal_resolution_taau &&
+                     fs_res_save.files[kPath].find("\"unreal_resolution_upscaler\": \"fxaa\"") != std::string::npos,
+                 "Test 111.12: unreal_internal_resolution/upscaler default to off and fxaa, reach the preset only with auto_engine_presets, bad values are rejected with a warning, and they save back");
 
     // 10 (plan #10). In safe mode nothing is applied: the startup and session code stays behind `!safe_mode`, unchanged.
     // Checked on the laptop (daemon started with --safe-mode); there is no seam to run RunDaemon here.

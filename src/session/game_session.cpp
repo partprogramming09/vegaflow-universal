@@ -325,7 +325,11 @@ void RunGameSessionCycle(
                 }
                 // F2.3: the preset edits the game's Engine.ini and was never measured, so it is opt-in (auto_engine_presets).
                 if (config.auto_engine_presets && !inspected.engine_preset_applied) {
-                    env.ApplyEngineUmaPreset(inspected, static_policy, pool_mb);
+                    // The user's resolution option rides on a policy copy; the detected policy stays untouched.
+                    ApuOptimizationPolicy preset_policy = static_policy;
+                    preset_policy.ue_screen_percentage = config.unreal_internal_resolution;
+                    preset_policy.ue_temporal_upsampling = config.unreal_resolution_taau;
+                    env.ApplyEngineUmaPreset(inspected, preset_policy, pool_mb);
                 }
                 if (audit_cb) {
                     audit_cb(config.auto_engine_presets

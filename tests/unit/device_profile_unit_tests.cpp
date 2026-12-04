@@ -287,6 +287,37 @@ void Test51() {
         egpu_ini.find("r.Streaming.MaxNumTexturesToStreamPerFrame=40") != std::string::npos &&
         egpu_ini.find("r.AOQuality") == std::string::npos;
 
+    // I1 step 1: the internal resolution lands in both branches, before the end marker; 0 leaves the block as it was.
+    const auto has = [](const std::string& text, const char* piece) { return text.find(piece) != std::string::npos; };
+    const auto before_end = [](const std::string& text, const char* piece) {
+        const size_t at = text.find(piece);
+        return at != std::string::npos && at < text.find("; [VegaFlowUMA_End]");
+    };
+    vegaflow::ApuOptimizationPolicy res_fxaa = integrated_pol;
+    res_fxaa.ue_screen_percentage = 85;
+    vegaflow::ApuOptimizationPolicy res_taau = integrated_pol;
+    res_taau.ue_screen_percentage = 75;
+    res_taau.ue_temporal_upsampling = true;
+    vegaflow::ApuOptimizationPolicy res_nocut_fxaa = egpu_pol;
+    res_nocut_fxaa.ue_screen_percentage = 85;
+    vegaflow::ApuOptimizationPolicy res_nocut_taau = egpu_pol;
+    res_nocut_taau.ue_screen_percentage = 75;
+    res_nocut_taau.ue_temporal_upsampling = true;
+    const std::string fxaa_ini = vegaflow::SteamEngineOptimizer::GenerateUnrealUmaBlock(res_fxaa);
+    const std::string taau_ini = vegaflow::SteamEngineOptimizer::GenerateUnrealUmaBlock(res_taau);
+    const std::string nocut_fxaa_ini = vegaflow::SteamEngineOptimizer::GenerateUnrealUmaBlock(res_nocut_fxaa);
+    const std::string nocut_taau_ini = vegaflow::SteamEngineOptimizer::GenerateUnrealUmaBlock(res_nocut_taau);
+    const bool res_ini_ok =
+        !has(uma_ini, "ScreenPercentage") && !has(uma_ini, "TemporalAA") && !has(egpu_ini, "ScreenPercentage") &&
+        before_end(fxaa_ini, "r.ScreenPercentage=85\n") && has(fxaa_ini, "r.DefaultFeature.AntiAliasing=1\n") &&
+        !has(fxaa_ini, "TemporalAA") &&
+        before_end(taau_ini, "r.ScreenPercentage=75\n") && before_end(taau_ini, "r.TemporalAA.Upsampling=1\n") &&
+        has(taau_ini, "r.DefaultFeature.AntiAliasing=2\n") && !has(taau_ini, "r.DefaultFeature.AntiAliasing=1") &&
+        before_end(nocut_fxaa_ini, "r.ScreenPercentage=85\n") && !has(nocut_fxaa_ini, "TemporalAA") &&
+        !has(nocut_fxaa_ini, "AntiAliasing") &&
+        before_end(nocut_taau_ini, "r.ScreenPercentage=75\n") && before_end(nocut_taau_ini, "r.TemporalAA.Upsampling=1\n") &&
+        !has(nocut_taau_ini, "AntiAliasing");
+
     // 3. Simulated unreadable probe fields -> "No se pudo leer" + prudent gates.
     vegaflow::RawDeviceSnapshot failed_snap{};
     failed_snap.gpu_probe_ok = false;
@@ -396,7 +427,7 @@ void Test51() {
         !env.unreal_preset_policy.apply_visual_cuts &&
         !env.uma_guard_evaluated;
 
-    const bool passed = vectors_ok && uma_ini_ok && dgpu_ini_ok && egpu_ini_ok &&
+    const bool passed = vectors_ok && uma_ini_ok && dgpu_ini_ok && egpu_ini_ok && res_ini_ok &&
                         unreadable_ok && static_vs_live_ok && hotplug_and_battery_ok;
 
     RecordResult(
@@ -404,7 +435,7 @@ void Test51() {
         "Test 51: Universal device profile vectors, no-cut Engine.ini, unreadable fallbacks, hot-plug & static vs live session cycle",
         std::to_string(total_vectors) + " vectors (" + std::to_string(vector_mismatches) + " mismatches" +
         (first_mismatch.empty() ? "" : ": " + first_mismatch) + "), Engine.ini: " +
-        (uma_ini_ok && dgpu_ini_ok && egpu_ini_ok ? "PASS" : "FAIL") + ", Unreadable: " +
+        (uma_ini_ok && dgpu_ini_ok && egpu_ini_ok && res_ini_ok ? "PASS" : "FAIL") + ", Unreadable: " +
         (unreadable_ok ? "PASS" : "FAIL") + ", StaticVsLive: " +
         (static_vs_live_ok ? "PASS" : "FAIL") + ", HotPlug+Battery: " +
         (hotplug_and_battery_ok ? "PASS" : "FAIL"));

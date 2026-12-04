@@ -29,6 +29,8 @@ struct AppConfig {
     bool auto_game_dvr_off = false;
     bool auto_power_profile = false;
     bool auto_engine_presets = false; // F2.3: the 28 Unreal Engine values of Engine.ini (a game file), same rule
+    uint32_t unreal_internal_resolution = 0; // 0 = off, else 50..100: r.ScreenPercentage in the Unreal preset
+    bool unreal_resolution_taau = false;     // false = fxaa (factory), true = taau upsampling
     vegaflow::MemoryPurgeConfig memory{};
     vegaflow::ProcessPolicyConfig process_policy{};
     std::vector<std::wstring> custom_game_exes;
