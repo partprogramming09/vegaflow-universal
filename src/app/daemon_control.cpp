@@ -9,6 +9,7 @@
 
 #include "bridge/rust_bridge.h"
 #include "detect/process_detector.hpp"
+#include "optimize/cpu_status_message.hpp"
 #include "optimize/dxvk_manager.hpp"
 #include "optimize/game_files_adapter.hpp"
 #include "optimize/steam/steam_engine_optimizer.hpp"
@@ -227,8 +228,7 @@ void DaemonControl::Impl::Isolate() {
     auto res = d.cpu_orchestrator.ApplyOptimizations(d.active_game_pid, 0, false, empty_game_sets,
                                                      d.hw.cpu_topology.background_cpu_set_ids, noisy, false);
     isolated_count = res.background_processes_isolated;
-    last_status = "Aislamiento de procesos de fondo ejecutado: " + std::to_string(res.background_processes_isolated) +
-                  " procesos confinados en núcleos secundarios";
+    last_status = DescribeBackgroundIsolation(res.background_processes_throttled, res.background_processes_isolated);
     Audit(last_status);
 }
 

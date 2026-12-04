@@ -12,6 +12,7 @@
 #include "optimize/graphics/graphics_optimizer.hpp"
 #include "optimize/memory_manager.hpp"
 #include "optimize/cpu_orchestrator.hpp"
+#include "optimize/cpu_status_message.hpp"
 #include "ui/gui_window.hpp"
 #include "optimize/steam/steam_engine_optimizer.hpp"
 #include "optimize/dxvk_manager.hpp"
@@ -436,7 +437,7 @@ int RunGuiMode(
             noisy,
             false);
         last_isolated_count = res.background_processes_isolated;
-        std::string msg = "Aislamiento de procesos de fondo ejecutado: " + std::to_string(res.background_processes_isolated) + " procesos confinados en núcleos secundarios";
+        std::string msg = vegaflow::DescribeBackgroundIsolation(res.background_processes_throttled, res.background_processes_isolated);
         last_gui_status = msg;
         AddAuditLog(msg);
         return msg;

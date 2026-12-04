@@ -16,6 +16,7 @@
 # "test", run the script and read the error.
 
 src src/optimize/cpu_orchestrator.cpp
+src src/optimize/cpu_status_message.cpp
 src src/optimize/graphics/amd_driver_tweaks.cpp
 src src/optimize/graphics/display_tweaks.cpp
 src src/optimize/graphics/dxgi_flip.cpp
@@ -94,6 +95,7 @@ test tests/unit/ipc_pipe_client_policy_unit_tests.cpp
 test tests/unit/steam_path_policy_unit_tests.cpp
 test tests/unit/daemon_launch_dir_unit_tests.cpp
 test tests/unit/cli_daemon_flag_unit_tests.cpp
+test tests/unit/cpu_status_message_unit_tests.cpp
 test tests/unit/control_surface_unit_tests.cpp
 test tests/unit/snapshot_codec_unit_tests.cpp
 test tests/unit/snapshots_unit_tests.cpp

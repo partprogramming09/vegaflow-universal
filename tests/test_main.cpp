@@ -245,6 +245,7 @@ int main() {
         {205, vftest::Test205},  // F6 last-fix: idle VRAM cache per adapter (pure)
         {204, vftest::Test204},  // F6 last-fix: --gui/--gui-local/one-shot usage errors (pure)
         {203, vftest::Test203},  // F6.5 stored status proves the link (pure)
+        {206, vftest::Test206},  // isolation status counts EcoQoS and secondary cores apart (pure)
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors
