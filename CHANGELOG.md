@@ -3,6 +3,23 @@
 All notable changes to VegaFlow Universal. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-04
+
+The window gets its own icon, a dark title bar and a glyph beside each menu entry, and the saving count no longer counts processes that Windows refused.
+
+### Added
+- Window: VegaFlow application icon, a dark title bar, and an icon glyph beside each sidebar entry (Segoe Fluent Icons, falling back to Segoe MDL2 Assets); Configuración has its own sliders glyph, apart from the system-settings gear.
+- Benchmarks: `bench.ps1` reports median GPU and CPU busy milliseconds per frame; the A/B loop adds a cooldown and a guard against foreign CPU load, and warns on noisy baselines.
+- Dev scripts: `vfdev ps`, `vfdev gui-tour` (screens of every page compared by pixels) and a guard that stops the installed VegaFlow before tests.
+
+### Fixed
+- A background process counts as "saving" only when Windows accepted EcoQoS; one where only memory or I/O priority was lowered is no longer counted, in the daemon or in the window. The isolation status reports EcoQoS and secondary-core counts apart.
+- Window: the title shows in the title bar and taskbar, the footer replaces the connecting banner once the link is up, the empty History card fits its sentence, and the waiting card says "Modo seguro" once.
+- A/B loop: CPU load is read from raw CIM counters, so it works on localized Windows.
+
+### Changed
+- CI: the secret scan also runs on every push to `main`. A test proves every window order reaches the daemon and covers all 27.
+
 ## [0.3.2] - 2026-12-01
 
 ### Added
