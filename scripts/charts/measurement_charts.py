@@ -229,6 +229,28 @@ def chart_base_m():
            "vfregress --make: ruido FPS 1.66 % con los 5 lanzamientos, 0.21 % sin el primero.")
 
 
+# --- 2026-12-04: I1 resolución interna ----------------------------------------
+def chart_i1():
+    # (FPS medio, 1 % Low) de las 4 capturas por condición; copiado de 2026-12-04-i1-resolucion.md
+    caps = [("100 % (preset full)", GRAY, [(43.05, 36.61), (43.10, 39.13), (42.50, 36.20), (42.78, 39.06)]),
+            ("85 % + TAAU", BLUE, [(46.24, 39.41), (46.49, 42.03), (46.20, 39.32), (46.18, 41.89)]),
+            ("75 % + TAAU", BLUE, [(52.60, 44.53), (52.76, 47.30), (52.18, 44.37), (52.39, 47.12)]),
+            ("85 % + FXAA", BLUE, [(53.13, 42.89), (53.32, 47.81), (52.75, 45.25), (53.00, 47.73)])]
+
+    def rows(i):
+        return [row(lb, statistics.mean(v), min(v), max(v), c)
+                for lb, c, cs in caps for v in [[x[i] for x in cs]]]
+    fig, ((a1, a2),) = make_fig("Bajar la resolución interna sube los FPS: +8 % al 85 % con TAAU y +22 a +24 % "
+                                "al 75 % con TAAU o al 85 % con FXAA", 4.5, ncols=2)
+    panel(a1, rows(0), "FPS medio (4 × 125 s; bigote: rango)")
+    panel(a2, rows(1), "1 % Low")
+    hide_ylabels(a2)
+    finish(fig, "i1-resolucion.png",
+           "2026-12-04 · Octopath Traveler II, preset full, D3D11, daemon apagado, ABCDDCBA con un lanzamiento de "
+           "calentamiento que no cuenta · fuente: 2026-12-04-i1-resolucion.md. Menos resolución = imagen menos nítida.")
+
+
 if __name__ == "__main__":
-    for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m):
+    for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
+              chart_i1):
         f()
