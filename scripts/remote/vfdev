@@ -17,10 +17,13 @@
 #   vfdev fetch PREFIX [DEST]         fetches from the laptop the JSON and frame CSVs of captures whose label starts with PREFIX
 #   vfdev frames GLOB_A GLOB_B        compares two conditions using the frame CSVs: grouped frames and confidence interval
 #   vfdev regress BASE.json GLOB      regression gate: compares new captures with a scene's baseline (baselines/); --make creates it
+#   vfdev ps 'POWERSHELL'             runs that PowerShell text on the laptop (-EncodedCommand), without CLIXML noise and with user paths masked; exits with ssh's code
+#   vfdev gui-tour [DEST]             cross-test, test daemon (--daemon --observe) + test GUI, Ctrl+1..8 with a screenshot each (to DEST, build/gui-tour by default), then closes, restores and prints the state; exit 0 only with 8/8 and a clean state
 # Variables: VFJOB_HOST (user@ip), VFJOB_KEY (SSH key), VFJOB_RUNNER_SHA256 (deploy: sha256 of runner.ps1 from the WinBridge source repo) or VFJOB_WINBRIDGE_SRC (that repo's folder: deploy computes the hash itself), WINBRIDGE_BIN (winbridge client, `winbridge` by default),
 #   VFJOB_REPO (repository on the laptop), VFJOB_MINGW (g++ bin folder), VFJOB_BASE (bundle base branch, main),
 #   VFJOB_QUEUE=1 (build-test even if jobs are running), VFJOB_PKG_ZIP (package-test: zip to use, skips package.sh),
-#   VFJOB_PKG_OUT (package-test: folder for the output, build/package-test by default)
+#   VFJOB_PKG_OUT (package-test: folder for the output, build/package-test by default),
+#   VFJOB_STOP_INSTALLED=1 (build-test, cross-test, gui-tour: instead of refusing while the INSTALLED VegaFlow runs, close it cleanly and run --recover)
 set -u
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -54,6 +57,165 @@ require_idle() {
     esac
 }
 
+# Runs PowerShell text on the laptop: -NoProfile -EncodedCommand (UTF-16LE base64, so no quoting problems), drops the
+# CLIXML noise and CRs, and masks user names in paths. Returns ssh's exit code (not the filters').
+remote_ps() {
+    local enc
+    enc="$(printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 | LC_ALL=C tr -d '\n')"
+    if [ "${#enc}" -gt 7000 ]; then
+        # The Windows command line caps at ~8191 chars: ship long scripts gzip+base64 inside a short bootstrap (still -EncodedCommand).
+        local gz
+        gz="$(printf '%s' "$1" | gzip -9 | base64 | LC_ALL=C tr -d '\n')"
+        enc="$(printf '%s' "\$m = New-Object IO.MemoryStream (,[Convert]::FromBase64String('$gz')); \$r = New-Object IO.StreamReader (New-Object IO.Compression.GzipStream (\$m, [IO.Compression.CompressionMode]::Decompress)), [Text.Encoding]::UTF8; Invoke-Expression \$r.ReadToEnd()" | iconv -f UTF-8 -t UTF-16LE | base64 | LC_ALL=C tr -d '\n')"
+    fi
+    remote "powershell -NoProfile -EncodedCommand $enc" 2>&1 | LC_ALL=C tr -d '\r' | LC_ALL=C grep -v '^<\|CLIXML\|^$' |
+        LC_ALL=C sed 's#Users\\[^\\]*#Users\\<usuario>#g'
+    return "${PIPESTATUS[0]}"
+}
+
+# Refuses to run while the INSTALLED VegaFlow (C:\Program Files\VegaFlow) is running on the laptop: the suite changes the
+# registry and the two daemons would fight over Global\VegaFlowStop. VFJOB_STOP_INSTALLED=1 closes it cleanly instead.
+INSTALLED_EXE='C:\Program Files\VegaFlow\vegaflow_daemon.exe'
+# PowerShell: $exe (set by the caller) and L, the vegaflow_daemon.exe processes started from exactly that path.
+PS_PROCS_OF_EXE="function L { @(Get-CimInstance Win32_Process -Filter \"Name='vegaflow_daemon.exe'\" | Where-Object { \$_.ExecutablePath -eq \$exe }) }"
+require_no_installed() {
+    local out script pre="\$exe = '$INSTALLED_EXE'; $PS_PROCS_OF_EXE;"
+    out="$(remote_ps "$pre 'instalado=' + @(L).Count")" || true
+    case "$out" in *instalado=*) ;; *) sleep 3; out="$(remote_ps "$pre 'instalado=' + @(L).Count")" || true ;; esac   # one retry: ssh sometimes answers nothing the first time
+    case "$out" in
+    *instalado=0*) return 0 ;;
+    *instalado=*) ;;
+    *) echo "no pude comprobar si el VegaFlow instalado corre en el laptop: ${out:-sin respuesta}"; exit 1 ;;
+    esac
+    if [ "${VFJOB_STOP_INSTALLED:-0}" != 1 ]; then
+        echo "el VegaFlow INSTALADO corre en el laptop ($INSTALLED_EXE): la prueba cambiaria el registro y chocaria con su daemon."
+        echo "Cierralo tu, o corre de nuevo con VFJOB_STOP_INSTALLED=1 (lo cierra con el evento de parada, mata lo que quede y corre --recover)."
+        exit 3
+    fi
+    echo "VFJOB_STOP_INSTALLED=1: cierro el VegaFlow instalado y corro --recover"
+    IFS= read -r -d '' script <<'EOF' || true
+$ev = $null
+if ([Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { [void]$ev.Set(); $ev.Dispose() }
+$t = (Get-Date).AddSeconds(20)
+while (@(L).Count -gt 0 -and (Get-Date) -lt $t) { Start-Sleep -Milliseconds 500 }
+L | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 1
+& $exe --recover 2>&1 | ForEach-Object { "$_" }
+'recover=' + $LASTEXITCODE + ' quedan=' + @(L).Count
+EOF
+    out="$(remote_ps "$pre $script")"
+    printf '%s\n' "$out"
+    case "$out" in
+    *"recover=0 quedan=0"*) ;;
+    *) echo "no se pudo cerrar el instalado o --recover fallo; no se prueba"; exit 3 ;;
+    esac
+}
+
+# gui-tour helpers. The test daemon is the one cross-test sent to C:\dev\vf-run (never the installed one).
+TEST_EXE='C:\dev\vf-run\build\vegaflow_daemon.exe'
+tour_start_daemon() {
+    local script
+    IFS= read -r -d '' script <<'EOF' || true
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'la sesion SSH no es de administrador' }
+if (-not (Test-Path $exe)) { throw "no existe $exe (cross-test lo envia)" }
+$ev = $null
+if ([Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { $ev.Dispose(); throw 'Global\VegaFlowStop ya existe: hay otro daemon y no se prueba' }
+$work = Split-Path (Split-Path $exe)
+$j = Join-Path $work 'build\config\change_journal.vfj'
+if (Test-Path $j) { Move-Item $j ($j + '.stale-' + (Get-Date -Format 'yyyyMMddHHmmss')) -Force }
+# The daemon refuses to save config.json in a folder that users can write, and the GUI then shows a modal notice that hides every screen.
+# Lock the test build\ (and build\config\) to Administrators/SYSTEM for the tour; the original ACL is saved outside it and restored at the end.
+$buildDir = Join-Path $work 'build'; $cfgDir = Join-Path $buildDir 'config'
+$aclFile = 'C:\dev\vf-tour-build.acl'
+if (-not (Test-Path $aclFile)) { $null = icacls $buildDir /save $aclFile /t /c 2>&1 }
+$null = icacls $buildDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' 2>&1
+$null = icacls $cfgDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' 2>&1
+# The pipe is named per session (VegaFlow-ipc-<session>): the daemon must live in the GUI's session (the desktop, 1), not in this SSH session (0).
+# A one-shot elevated task in the interactive session starts it hidden, and is removed right away.
+$task = 'VegaFlowTour-Daemon'
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$inner = "Start-Process -FilePath '$exe' -ArgumentList '--daemon','--observe' -WorkingDirectory '$work' -WindowStyle Hidden"
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -Command "' + $inner + '"')
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Settings $settings | Out-Null
+Start-ScheduledTask -TaskName $task
+$t = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $t -and -not [Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { Start-Sleep -Milliseconds 300 }
+if ($ev) { $ev.Dispose() }
+Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+$d = @(L)
+if ($d.Count -eq 0) { throw 'el daemon de prueba no arranco' }
+$sess = (Get-Process -Id $d[0].ProcessId).SessionId
+'daemon de prueba pid=' + $d[0].ProcessId + ' sesion=' + $sess
+EOF
+    remote_ps "\$exe = '$TEST_EXE'; $PS_PROCS_OF_EXE; \$ErrorActionPreference = 'Stop'; $script"
+}
+# Clean stop through the event first (only the test daemon runs: require_no_installed ran), then kills what is left of THAT path.
+tour_stop_daemon() {
+    local script
+    IFS= read -r -d '' script <<'EOF' || true
+if (@(L).Count -gt 0) {
+    $ev = $null
+    if ([Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { [void]$ev.Set(); $ev.Dispose() }
+    $t = (Get-Date).AddSeconds(20)
+    while (@(L).Count -gt 0 -and (Get-Date) -lt $t) { Start-Sleep -Milliseconds 500 }
+    L | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+'daemon de prueba parado; quedan=' + @(L).Count
+EOF
+    remote_ps "\$exe = '$TEST_EXE'; $PS_PROCS_OF_EXE; $script"
+}
+tour_restore_acl() {
+    remote_ps "\$work = Split-Path (Split-Path '$TEST_EXE'); \$f = 'C:\\dev\\vf-tour-build.acl'; if (Test-Path \$f) { \$null = icacls \$work /restore \$f /c 2>&1; Remove-Item \$f -ErrorAction SilentlyContinue; 'ACL de build\\ del test restaurada' } else { 'sin ACL guardada' }"
+}
+TOUR_OK=0 TOUR_STATE=''
+tour_cleanup() {
+    trap - EXIT INT TERM
+    local rc=0 out
+    echo "-- cierre: GUI, daemon de prueba, restore, state"
+    "$WB" jobs run kill-gui 2>&1 | grep 'gui cerradas'
+    tour_stop_daemon || rc=1
+    tour_restore_acl || rc=1
+    out="$("$WB" jobs run restore 2>&1)" || { rc=1; echo "restore fallo:"; printf '%s\n' "$out" | tail -8; }
+    TOUR_STATE="$("$WB" jobs run state 2>&1)" || rc=1
+    # Rows are "ok" or "DIFERENTE (solo informe)" (informational); a DIFERENTE without that note is a failure.
+    if printf '%s\n' "$TOUR_STATE" | grep 'DIFERENTE' | grep -qv 'solo informe'; then rc=1; fi
+    echo "tour: $TOUR_OK/8 ok"
+    printf '%s\n' "$TOUR_STATE"
+    [ "$TOUR_OK" -eq 8 ] && [ "$rc" -eq 0 ] && exit 0
+    exit 1
+}
+gui_tour() {
+    local dest="$1" n out size prev=0
+    mkdir -p "$dest" || exit 1
+    "$0" cross-test || { echo "tour: cross-test fallo; no se abre la GUI"; exit 1; }
+    trap tour_cleanup EXIT
+    trap 'exit 130' INT TERM
+    "$WB" jobs run kill-gui 2>&1 | grep 'gui cerradas'
+    tour_start_daemon || { echo "tour: el daemon de prueba no arranco"; exit 1; }
+    out="$("$WB" jobs run gui 2>&1)" || { echo "tour: la GUI no abrio:"; printf '%s\n' "$out" | tail -4; exit 1; }
+    printf '%s\n' "$out" | grep '^gui pid='
+    for n in 1 2 3 4 5 6 7 8; do
+        rm -f "$dest/tour-$n.png"
+        out="$("$WB" jobs run gui-keys "Keys=^$n" 2>&1)" || { echo "pantalla $n: falla (teclas: $(printf '%s\n' "$out" | tail -1))"; continue; }
+        sleep 2
+        out="$("$WB" jobs run screenshot "Name=tour-$n" 2>&1)" || { echo "pantalla $n: falla (captura: $(printf '%s\n' "$out" | tail -1))"; continue; }
+        case "$out" in *black=True*) echo "pantalla $n: falla (captura negra)"; continue ;; esac
+        scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/VegaFlow/screens/tour-$n.png" "$dest/" && [ -s "$dest/tour-$n.png" ] || { echo "pantalla $n: falla (no se trajo el PNG)"; continue; }
+        # Ctrl+N must change the page: a capture within 0.5% of the previous size means a modal notice (or a dead GUI) is on top.
+        size="$(wc -c <"$dest/tour-$n.png" | tr -d ' ')"
+        if [ "$prev" -gt 0 ] && [ $((size > prev ? size - prev : prev - size)) -lt $((prev / 200)) ]; then
+            echo "pantalla $n: falla (igual a la anterior: un aviso o la GUI parada tapa la pantalla)"; prev="$size"; continue
+        fi
+        prev="$size"
+        echo "pantalla $n: ok ($dest/tour-$n.png, $size bytes)"
+        TOUR_OK=$((TOUR_OK + 1))
+    done
+}
+
 case "${1:-}" in
 run | submit | wait | status | cancel | busy | list)
     exec "$WB" jobs "$@"
@@ -63,7 +225,7 @@ stats)
     exec python3 -I "$HERE/vfstats.py" "$@"
     ;;
 fetch)
-    [ -n "${2:-}" ] || { sed -n '2,21p' "$0"; exit 1; }
+    [ -n "${2:-}" ] || { sed -n '2,26p' "$0"; exit 1; }
     mkdir -p "${3:-.}"
     exec scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/WinBridgeJobs/bench/results/${2}*" "${3:-.}/"
     ;;
@@ -115,17 +277,18 @@ sync)
     ;;
 build-test)
     require_idle
+    require_no_installed
     # The log is redirected by cmd (process level): redirecting inside PowerShell turns cargo's stderr into a
     # terminating error because build.ps1 sets $ErrorActionPreference = "Stop".
     script="\$env:Path = '$MINGW;' + \$env:Path; Set-Location '$LAPTOP_REPO'; cmd /c \"powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\build\\build.ps1 -RunTests > \$env:TEMP\\vf-build-test.log 2>&1\"; 'exit=' + \$LASTEXITCODE; Select-String 'FAILED|PASSED|error' \$env:TEMP\\vf-build-test.log | Select-Object -Last 6 | ForEach-Object { \$_.Line }"
-    enc="$(printf '%s' "$script" | iconv -f UTF-8 -t UTF-16LE | base64 | LC_ALL=C tr -d '\n')"
-    out="$(remote "powershell -NoProfile -EncodedCommand $enc" 2>&1 | LC_ALL=C tr -d '\r' | grep -v '^<\|CLIXML\|^$')"
+    out="$(remote_ps "$script")"
     printf '%s\n' "$out"
     printf '%s' "$out" | grep -q 'exit=0' && ! printf '%s' "$out" | grep -qE '[1-9][0-9]* FAILED'
     ;;
 cross-test)
     # Build on the Mac, copy only the executables and the data files the suite reads, and just run them on the laptop.
     require_idle
+    require_no_installed
     "$REPO/scripts/build/build-cross.sh" || exit 1
     RUN_DIR="${VFJOB_RUN_DIR:-C:\\dev\\vf-run}"
     COPYFILE_DISABLE=1 tar -C "$REPO" -czf - build/vegaflow_tests.exe build/vegaflow_daemon.exe config tests/vectors assets 2>/dev/null |
@@ -178,8 +341,19 @@ octo)
     fi
     exit $rc
     ;;
+ps)
+    [ -n "${2:-}" ] || { echo "uso: vfdev ps 'POWERSHELL'"; exit 1; }
+    remote_ps "$2"
+    exit $?
+    ;;
+gui-tour)
+    # Ctrl+1..8 on the test GUI, one screenshot each. Closes, restores and prints the state at the end (trap), whatever happens.
+    require_idle
+    require_no_installed
+    gui_tour "${2:-$REPO/build/gui-tour}"
+    ;;
 *)
-    sed -n "2,21p" "$0"
+    sed -n "2,26p" "$0"
     exit 1
     ;;
 esac
