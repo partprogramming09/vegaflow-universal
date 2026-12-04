@@ -44,7 +44,7 @@ HomeScreenModel BuildHomeScreen(const HomeInputs& in, const EquipmentScreenModel
         m.game_title = "En espera";
         m.game_name = in.automatic ? "Abre un juego y VegaFlow lo detecta solo" : "Modo seguro: VegaFlow no detecta juegos";
         m.waiting_text = in.automatic ? "VegaFlow no frena programas por su cuenta mientras no haya un juego abierto."
-                                      : "Modo seguro: VegaFlow no cambia nada por su cuenta.";
+                                      : "Tampoco cambia nada en el equipo por su cuenta.";
     }
 
     if (!eq.cpu_line.empty()) m.equipment.push_back({"Procesador", eq.cpu_line});

@@ -107,7 +107,7 @@ void Test70() {
     hs::HomeInputs safe;
     safe.automatic = false;
     const auto sm = hs::BuildHomeScreen(safe, Equipment(), programs);
-    RecordResult(!sm.game_active && sm.game_name.find("Modo seguro") == 0 && sm.game_name.find("solo") == std::string::npos && sm.waiting_text.find("Modo seguro") == 0,
+    RecordResult(!sm.game_active && sm.game_name.find("Modo seguro") == 0 && sm.game_name.find("solo") == std::string::npos && sm.waiting_text.find("Modo seguro") == std::string::npos && !sm.waiting_text.empty(),
                  "Test 70.8: in safe mode the waiting card says VegaFlow changes nothing by itself and does not promise detection");
 
     // 6. The machine in three lines; the untouched kinds of program come from the user's choices.
