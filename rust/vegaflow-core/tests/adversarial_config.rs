@@ -1051,6 +1051,26 @@ fn ffi_malformed_name_buffers_fail_closed() {
 }
 
 #[test]
+fn ffi_save_rejects_any_resolution_outside_zero_or_50_to_100() {
+    let base = ffi_defaults();
+    for value in [1u32, 49, 101, 255, 4_294_967_295] {
+        let mut s = base;
+        s.unreal_internal_resolution = value;
+        assert_eq!(ffi_save(b"{}", &s, b""), (VF_CONFIG_SAVE_INVALID, vec![]), "resolution {value}");
+    }
+    for value in [0u32, 50, 100] {
+        let mut s = base;
+        s.unreal_internal_resolution = value;
+        assert_eq!(ffi_save(b"{}", &s, b"").0, VF_CONFIG_SAVE_OK, "resolution {value}");
+    }
+    for value in [2u8, 255] {
+        let mut s = base;
+        s.unreal_resolution_upscaler = value;
+        assert_eq!(ffi_save(b"{}", &s, b""), (VF_CONFIG_SAVE_INVALID, vec![]), "upscaler {value}");
+    }
+}
+
+#[test]
 fn ffi_zero_length_with_a_dangling_pointer_is_not_read() {
     let dangling = std::ptr::NonNull::<u8>::dangling().as_ptr();
     let mut out = VfConfigLoad::default();

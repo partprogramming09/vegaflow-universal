@@ -39,6 +39,52 @@ pub const VF_CONFIG_KEY_AUTO_GAME_DVR_OFF: u32 = 1 << 15;
 pub const VF_CONFIG_KEY_AUTO_POWER_PROFILE: u32 = 1 << 16;
 // F2.3: the 28 Unreal Engine values written to a game's Engine.ini; opt-in too.
 pub const VF_CONFIG_KEY_AUTO_ENGINE_PRESETS: u32 = 1 << 17;
+// I1: the internal resolution (percent) and the upscaler that go with the Unreal preset.
+pub const VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION: u32 = 1 << 18;
+pub const VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER: u32 = 1 << 19;
+
+const INTERNAL_RESOLUTION_KEY: &str = "unreal_internal_resolution";
+const RESOLUTION_UPSCALER_KEY: &str = "unreal_resolution_upscaler";
+// Off is 0 (factory); otherwise the percent must stay in this rule. Below 50 the picture is not worth the gain.
+const INTERNAL_RESOLUTION: NumberRule =
+    NumberRule { key: INTERNAL_RESOLUTION_KEY, in_memory: false, min: 50, max: 100, default: 0, applies_live: false };
+
+/// The value of `unreal_internal_resolution` when `text` is 0 (off) or a plain integer in 50..=100.
+fn internal_resolution_in_range(text: &str) -> Option<u32> {
+    if text == "0" {
+        return Some(0);
+    }
+    rules::number_in_range(&INTERNAL_RESOLUTION, text).and_then(|n| u32::try_from(n).ok())
+}
+
+fn internal_resolution_is_valid(percent: u32) -> bool {
+    percent == 0 || (INTERNAL_RESOLUTION.min..=INTERNAL_RESOLUTION.max).contains(&u64::from(percent))
+}
+
+/// Which anti-aliasing the Unreal preset pairs with the internal resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ResolutionUpscaler {
+    #[default]
+    Fxaa,
+    Taau,
+}
+
+impl ResolutionUpscaler {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            ResolutionUpscaler::Fxaa => "fxaa",
+            ResolutionUpscaler::Taau => "taau",
+        }
+    }
+
+    fn from_text(text: &str) -> Option<Self> {
+        match text {
+            "fxaa" => Some(ResolutionUpscaler::Fxaa),
+            "taau" => Some(ResolutionUpscaler::Taau),
+            _ => None,
+        }
+    }
+}
 
 pub const CURRENT_VERSION: u64 = 1;
 pub const MAX_PROCESS_EXCEPTIONS: usize = 256;
@@ -63,6 +109,9 @@ pub struct Settings {
     pub auto_game_dvr_off: bool,
     pub auto_power_profile: bool,
     pub auto_engine_presets: bool,
+    // 0 = off; otherwise 50..=100 percent, written to Engine.ini only with `auto_engine_presets`.
+    pub unreal_internal_resolution: u32,
+    pub unreal_resolution_upscaler: ResolutionUpscaler,
 }
 
 impl Default for Settings {
@@ -84,6 +133,8 @@ impl Default for Settings {
             auto_game_dvr_off: false,
             auto_power_profile: false,
             auto_engine_presets: false,
+            unreal_internal_resolution: 0,
+            unreal_resolution_upscaler: ResolutionUpscaler::Fxaa,
         }
     }
 }
@@ -291,6 +342,23 @@ pub fn load(bytes: &[u8]) -> Loaded {
         }
     }
 
+    match root.get(INTERNAL_RESOLUTION_KEY) {
+        None => {}
+        Some(Value::Number(t)) => match internal_resolution_in_range(t) {
+            Some(n) => out.settings.unreal_internal_resolution = n,
+            None => rejected |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION,
+        },
+        Some(_) => rejected |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION,
+    }
+    match root.get(RESOLUTION_UPSCALER_KEY) {
+        None => {}
+        Some(Value::String(t)) => match ResolutionUpscaler::from_text(t) {
+            Some(u) => out.settings.unreal_resolution_upscaler = u,
+            None => rejected |= VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER,
+        },
+        Some(_) => rejected |= VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER,
+    }
+
     match root.get(HEAVY_WORK_KEY) {
         None => {}
         Some(Value::Bool(b)) => out.settings.heavy_work_as_game = *b,
@@ -380,6 +448,9 @@ fn invalid_settings(s: &Settings) -> u32 {
             bits |= bit;
         }
     }
+    if !internal_resolution_is_valid(s.unreal_internal_resolution) {
+        bits |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION;
+    }
     if !s.process_category_actions.are_valid() {
         bits |= VF_CONFIG_KEY_PROCESS_CATEGORY_ACTIONS;
     }
@@ -449,6 +520,8 @@ pub fn save(original: &[u8], settings: &Settings) -> Result<String, SaveRefused>
     for BoolKey { key, get, .. } in BOOL_KEYS {
         set_member(&mut root, key, Value::Bool(get(settings)));
     }
+    set_member(&mut root, INTERNAL_RESOLUTION_KEY, Value::Number(settings.unreal_internal_resolution.to_string()));
+    set_member(&mut root, RESOLUTION_UPSCALER_KEY, Value::String(settings.unreal_resolution_upscaler.as_text().to_string()));
 
     let names = settings.custom_game_exes.iter().cloned().map(Value::String).collect();
     set_member(&mut root, GAME_EXES_KEY, Value::Array(names));
@@ -752,6 +825,65 @@ mod tests {
         assert!(factory.contains("\"auto_game_dvr_off\": false") && factory.contains("\"auto_engine_presets\": false"));
     }
 
+    #[test]
+    fn the_internal_resolution_is_off_and_fxaa_unless_the_file_says_otherwise() {
+        for text in ["", "{}", "{\"version\": 1}"] {
+            let s = load(text.as_bytes()).settings;
+            assert_eq!((s.unreal_internal_resolution, s.unreal_resolution_upscaler), (0, ResolutionUpscaler::Fxaa), "{text:?}");
+        }
+        for (raw, want) in [("0", 0), ("50", 50), ("85", 85), ("100", 100)] {
+            let l = load(format!("{{\"version\": 1, \"unreal_internal_resolution\": {raw}}}").as_bytes());
+            assert_eq!((l.settings.unreal_internal_resolution, l.status, l.rejected_keys), (want, 0, 0), "{raw}");
+        }
+        for (raw, want) in [("\"fxaa\"", ResolutionUpscaler::Fxaa), ("\"taau\"", ResolutionUpscaler::Taau)] {
+            let l = load(format!("{{\"version\": 1, \"unreal_resolution_upscaler\": {raw}}}").as_bytes());
+            assert_eq!((l.settings.unreal_resolution_upscaler, l.status, l.rejected_keys), (want, 0, 0), "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_bad_internal_resolution_or_upscaler_is_rejected_with_its_own_bit() {
+        for bad in ["49", "101", "-1", "85.5", "\"85\"", "true", "null", "1e2", "4294967396"] {
+            let l = load(format!("{{\"version\": 1, \"unreal_internal_resolution\": {bad}}}").as_bytes());
+            assert_eq!(l.rejected_keys, VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION, "{bad}");
+            assert_ne!(l.status & VF_CONFIG_BLOCKS_SAVE, 0, "{bad}");
+            assert_eq!(l.settings, Settings::default(), "{bad}");
+        }
+        for bad in ["\"dlss\"", "\"TAAU\"", "\"\"", "3", "true", "null", "[\"taau\"]"] {
+            let l = load(format!("{{\"version\": 1, \"unreal_resolution_upscaler\": {bad}}}").as_bytes());
+            assert_eq!(l.rejected_keys, VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER, "{bad}");
+            assert_ne!(l.status & VF_CONFIG_BLOCKS_SAVE, 0, "{bad}");
+            assert_eq!(l.settings, Settings::default(), "{bad}");
+        }
+        assert_eq!(VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION, 1 << 18);
+        assert_eq!(VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER, 1 << 19);
+    }
+
+    #[test]
+    fn the_internal_resolution_roundtrips_and_a_factory_save_writes_both_keys() {
+        let mut s = defaults();
+        s.auto_engine_presets = true;
+        s.unreal_internal_resolution = 85;
+        s.unreal_resolution_upscaler = ResolutionUpscaler::Taau;
+        let saved = save(b"{\"note\": \"keep\"}", &s).unwrap();
+        assert!(saved.contains("\"unreal_internal_resolution\": 85") && saved.contains("\"unreal_resolution_upscaler\": \"taau\""));
+        assert!(saved.contains("\"note\""));
+        assert_eq!(load(saved.as_bytes()).settings, s);
+        assert_eq!(save(saved.as_bytes(), &s).unwrap(), saved);
+
+        let factory = save(b"", &defaults()).unwrap();
+        assert!(factory.contains("\"unreal_internal_resolution\": 0") && factory.contains("\"unreal_resolution_upscaler\": \"fxaa\""));
+    }
+
+    #[test]
+    fn saving_refuses_an_internal_resolution_outside_zero_or_50_to_100() {
+        for bad in [1u32, 49, 101, u32::MAX] {
+            let mut s = defaults();
+            s.unreal_internal_resolution = bad;
+            assert_eq!(save(b"", &s), Err(SaveRefused::InvalidSetting(VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION)), "{bad}");
+        }
+    }
+
     /// Reads `tests/vectors/config_rules.tsv`: one file per row, holding only that key.
     #[test]
     fn values_match_the_shared_vectors() {
@@ -767,7 +899,7 @@ mod tests {
             assert_eq!(accepted, expected == "accepted", "{id}: {key} = {value}");
             checked += 1;
         }
-        assert!(checked >= 60, "expected at least 60 vectors, found {checked}");
+        assert!(checked >= 90, "expected at least 90 vectors, found {checked}");
     }
 
     fn vector_file(key: &str, value: &str) -> String {

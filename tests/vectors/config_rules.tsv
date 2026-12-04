@@ -5,6 +5,7 @@
 # Ranges (factory value in brackets): poll_interval_ms 250..60000 [1500],
 # min_free_ram_mb and min_standby_mb 128..1048576 [1200, 1500], cooldown_seconds 10..3600 [90],
 # max_game_disk_read_mb_s 1..100000 [15]. They keep the daemon working; they are not tuning advice.
+# unreal_internal_resolution 0 (off) or 50..100 [0], an integer; unreal_resolution_upscaler "fxaa" or "taau" ["fxaa"].
 p01	poll_interval_ms	1500	accepted
 p02	poll_interval_ms	250	accepted
 p03	poll_interval_ms	60000	accepted
@@ -74,3 +75,24 @@ g31	game_exe	"wmpnetwk.exe"	rejected
 g32	game_exe	"LogonUI.exe"	rejected
 g33	game_exe	"Console.exe"	accepted
 g34	game_exe	"COM10.exe"	accepted
+r01	unreal_internal_resolution	0	accepted
+r02	unreal_internal_resolution	50	accepted
+r03	unreal_internal_resolution	85	accepted
+r04	unreal_internal_resolution	100	accepted
+r05	unreal_internal_resolution	49	rejected
+r06	unreal_internal_resolution	101	rejected
+r07	unreal_internal_resolution	-1	rejected
+r08	unreal_internal_resolution	85.5	rejected
+r09	unreal_internal_resolution	"85"	rejected
+r10	unreal_internal_resolution	true	rejected
+r11	unreal_internal_resolution	null	rejected
+r12	unreal_internal_resolution	1e2	rejected
+u01	unreal_resolution_upscaler	"fxaa"	accepted
+u02	unreal_resolution_upscaler	"taau"	accepted
+u03	unreal_resolution_upscaler	"dlss"	rejected
+u04	unreal_resolution_upscaler	"TAAU"	rejected
+u05	unreal_resolution_upscaler	""	rejected
+u06	unreal_resolution_upscaler	3	rejected
+u07	unreal_resolution_upscaler	true	rejected
+u08	unreal_resolution_upscaler	null	rejected
+u09	unreal_resolution_upscaler	["taau"]	rejected

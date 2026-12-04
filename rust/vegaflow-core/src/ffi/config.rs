@@ -3,7 +3,7 @@
 use std::os::raw::c_void;
 
 use super::{bytes_or_empty, ffi_guard};
-use crate::policy::config_file::{self, SaveRefused, Settings};
+use crate::policy::config_file::{self, ResolutionUpscaler, SaveRefused, Settings};
 use crate::policy::process_class::VfProcessCategoryActions;
 
 /// Called once per string handed back to C++: UTF-8, not NUL-terminated, valid only during the call.
@@ -25,6 +25,10 @@ pub struct VfConfigSettings {
     pub auto_game_dvr_off: bool,
     pub auto_power_profile: bool,
     pub auto_engine_presets: bool,
+    // I1: 0 = off, else 50..=100 percent.
+    pub unreal_internal_resolution: u32,
+    // 0 = fxaa, 1 = taau; any other byte is refused on save.
+    pub unreal_resolution_upscaler: u8,
 }
 
 #[repr(C)]
@@ -56,6 +60,20 @@ fn to_ffi(s: &Settings) -> VfConfigSettings {
         auto_game_dvr_off: s.auto_game_dvr_off,
         auto_power_profile: s.auto_power_profile,
         auto_engine_presets: s.auto_engine_presets,
+        unreal_internal_resolution: s.unreal_internal_resolution,
+        unreal_resolution_upscaler: match s.unreal_resolution_upscaler {
+            ResolutionUpscaler::Fxaa => 0,
+            ResolutionUpscaler::Taau => 1,
+        },
+    }
+}
+
+/// The upscaler for a byte of `VfConfigSettings`; None for a byte that names none.
+fn upscaler_from_ffi(byte: u8) -> Option<ResolutionUpscaler> {
+    match byte {
+        0 => Some(ResolutionUpscaler::Fxaa),
+        1 => Some(ResolutionUpscaler::Taau),
+        _ => None,
     }
 }
 
@@ -121,6 +139,9 @@ pub extern "C" fn vf_rust_config_save(
             return VF_CONFIG_SAVE_INVALID;
         };
         let s = unsafe { &*settings };
+        let Some(unreal_resolution_upscaler) = upscaler_from_ffi(s.unreal_resolution_upscaler) else {
+            return VF_CONFIG_SAVE_INVALID;
+        };
         let settings = Settings {
             poll_interval_ms: s.poll_interval_ms,
             restrict_game_cpu_sets: s.restrict_game_cpu_sets,
@@ -134,6 +155,8 @@ pub extern "C" fn vf_rust_config_save(
             auto_game_dvr_off: s.auto_game_dvr_off,
             auto_power_profile: s.auto_power_profile,
             auto_engine_presets: s.auto_engine_presets,
+            unreal_internal_resolution: s.unreal_internal_resolution,
+            unreal_resolution_upscaler,
             ..Settings::default()
         };
         match config_file::save(original, &settings) {
@@ -267,6 +290,9 @@ pub extern "C" fn vf_rust_config_save_ex(
         }
         let s = unsafe { &*settings };
         let p = unsafe { &*policy };
+        let Some(unreal_resolution_upscaler) = upscaler_from_ffi(s.unreal_resolution_upscaler) else {
+            return VF_CONFIG_SAVE_INVALID;
+        };
         let settings = Settings {
             poll_interval_ms: s.poll_interval_ms,
             restrict_game_cpu_sets: s.restrict_game_cpu_sets,
@@ -284,6 +310,8 @@ pub extern "C" fn vf_rust_config_save_ex(
             auto_game_dvr_off: s.auto_game_dvr_off,
             auto_power_profile: s.auto_power_profile,
             auto_engine_presets: s.auto_engine_presets,
+            unreal_internal_resolution: s.unreal_internal_resolution,
+            unreal_resolution_upscaler,
         };
         match config_file::save(original, &settings) {
             Ok(text) => {

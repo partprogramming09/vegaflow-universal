@@ -87,6 +87,36 @@ fn save_refuses_a_blocked_file_or_bad_input_without_calling_back() {
 }
 
 #[test]
+fn internal_resolution_roundtrips_through_the_bridge() {
+    let (_, factory, _) = load(b"{}");
+    assert_eq!((factory.settings.unreal_internal_resolution, factory.settings.unreal_resolution_upscaler), (0, 0));
+    let (_, loaded, _) = load(br#"{"version": 1, "unreal_internal_resolution": 85, "unreal_resolution_upscaler": "taau"}"#);
+    assert_eq!(loaded.status, 0);
+    assert_eq!((loaded.settings.unreal_internal_resolution, loaded.settings.unreal_resolution_upscaler), (85, 1));
+    let (r, texts) = save(b"{}", &loaded.settings, b"");
+    assert_eq!(r, VF_CONFIG_SAVE_OK);
+    let (_, again, _) = load(texts[0].as_bytes());
+    assert_eq!((again.settings.unreal_internal_resolution, again.settings.unreal_resolution_upscaler), (85, 1));
+}
+
+#[test]
+fn internal_resolution_rejections_use_their_own_bits_and_block_saving() {
+    let (_, out, _) = load(br#"{"version": 1, "unreal_internal_resolution": 101}"#);
+    assert_eq!(out.rejected_keys & (1 << 18), 1 << 18);
+    assert_eq!(out.settings.unreal_internal_resolution, 0);
+    let (_, out, _) = load(br#"{"version": 1, "unreal_resolution_upscaler": "dlss"}"#);
+    assert_eq!(out.rejected_keys & (1 << 19), 1 << 19);
+    assert_eq!(out.settings.unreal_resolution_upscaler, 0);
+    let (_, loaded, _) = load(b"{}");
+    let mut bad = loaded.settings;
+    bad.unreal_internal_resolution = 49;
+    assert_eq!(save(b"{}", &bad, b""), (VF_CONFIG_SAVE_INVALID, vec![]));
+    let mut bad = loaded.settings;
+    bad.unreal_resolution_upscaler = 2;
+    assert_eq!(save(b"{}", &bad, b""), (VF_CONFIG_SAVE_INVALID, vec![]));
+}
+
+#[test]
 fn folder_trust_through_the_bridge() {
     let admins_full = VfAceEntry { mask: 0x001F_01FF, sid_kind: VF_SID_ADMINISTRATORS, allows: true, inherit_only: false };
     let users_write = VfAceEntry { mask: 0x2, sid_kind: 0, allows: true, inherit_only: false };

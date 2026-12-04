@@ -214,6 +214,8 @@ uint32_t vf_rust_gog_install_dir(
 #define VF_CONFIG_KEY_AUTO_GAME_DVR_OFF        (1u << 15)
 #define VF_CONFIG_KEY_AUTO_POWER_PROFILE       (1u << 16)
 #define VF_CONFIG_KEY_AUTO_ENGINE_PRESETS      (1u << 17) /* F2.3 */
+#define VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION (1u << 18)
+#define VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER (1u << 19)
 /* Results of vf_rust_config_save. */
 #define VF_CONFIG_SAVE_OK       0u
 #define VF_CONFIG_SAVE_BLOCKED  1u /* the current file has a VF_CONFIG_BLOCKS_SAVE status */
@@ -296,6 +298,8 @@ typedef struct VfConfigSettings {
     bool auto_game_dvr_off;
     bool auto_power_profile;
     bool auto_engine_presets;        /* F2.3: the Unreal Engine preset written to Engine.ini */
+    uint32_t unreal_internal_resolution; /* 0 = off, else 50..100 (r.ScreenPercentage in the Unreal preset) */
+    uint8_t unreal_resolution_upscaler;  /* 0 = fxaa, 1 = taau */
 } VfConfigSettings;
 
 typedef struct VfConfigLoad {
