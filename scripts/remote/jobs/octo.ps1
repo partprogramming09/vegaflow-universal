@@ -16,6 +16,11 @@
       async     r.RDG.AsyncCompute and D3D12.AsyncCompute (lines 190-191)
       full      all 29 lines, as the GUI wrote them on 2026-11-15 (the batch that passed the regression gate)
       keep      leaves Engine.ini as it is
+      fullres85 / fullres75  full + r.ScreenPercentage=85/75 + r.TemporalAA.Upsampling=1, with AntiAliasing=2 (TAA) instead of 1
+      fullres85fxaa          full + r.ScreenPercentage=85, FXAA kept, no temporal upsampling
+    The fullres* scene check accepts up to 59.5 FPS (above that the 60 cap hides any gain, so the block stops).
+    -WarmLaunch 1 adds a first launch of the first condition that only takes a wl-... capture (not counted): the cold
+    first launch raised the noise from 0.2 % to 1.7 % on 2026-12-04.
     The Engine.ini the job found is saved to C:\ProgramData\VegaFlow\octo\Engine.orig.ini and put back by octo_close.ps1
     at the end, or by the octo-close job when -Leave 1 keeps the game open for another job (ab).
     Labels: <Prefix>-<cond>-bNN[cK] counted captures; wu-<Prefix>-... warm-up and chk-<Prefix>-... load check (not counted).
@@ -24,12 +29,13 @@
     open. Run the octo-close job to put both back.
 #>
 param(
-    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|async|full|keep)(,(factory|streaming|visual|async|full|keep)){0,19}$')][string]$Conditions,
+    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa)(,(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa)){0,19}$')][string]$Conditions,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]{1,20}$')][string]$Prefix,
     [ValidateRange(0, 5)][int]$Captures = 1,
     [ValidateRange(10, 300)][int]$Seconds = 120,
     [ValidateSet('0', '1')][string]$Warmup = '1',
-    [ValidateSet('0', '1')][string]$Leave = '0'
+    [ValidateSet('0', '1')][string]$Leave = '0',
+    [ValidateSet('0', '1')][string]$WarmLaunch = '0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,6 +58,11 @@ $groups = [ordered]@{
 }
 $allLines = @($groups.Values | ForEach-Object { $_ })
 if ($allLines.Count -ne 29) { throw "El preset debe tener 29 lineas y tiene $($allLines.Count)." }
+# Internal resolution (I1 step 0): full with fewer pixels; TAAU rebuilds the image with temporal AA (AntiAliasing=2).
+function Get-ResLines($pct, $taau) {
+    $base = if ($taau) { $allLines | ForEach-Object { if ($_ -eq 'r.DefaultFeature.AntiAliasing=1') { 'r.DefaultFeature.AntiAliasing=2' } else { $_ } } } else { $allLines }
+    @($base) + "r.ScreenPercentage=$pct" + $(if ($taau) { @('r.TemporalAA.Upsampling=1') } else { @() })
+}
 
 Add-Type -Namespace VF -Name Octo -MemberDefinition @'
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -60,6 +71,7 @@ Add-Type -Namespace VF -Name Octo -MemberDefinition @'
 '@
 
 $script:tag = "$Prefix-b00"
+$script:written = $allLines
 function Get-FgPid { $p = [uint32]0; [void][VF.Octo]::GetWindowThreadProcessId([VF.Octo]::GetForegroundWindow(), [ref]$p); [int]$p }
 
 # Saves a dda screenshot and returns its summary line; ok means Desktop Duplication saw a non-black screen.
@@ -89,7 +101,11 @@ function Close-Game {
 # Writes the condition's Engine.ini from the saved original; returns how many preset lines it carries.
 function Set-EngineIni($cond) {
     if ($cond -eq 'keep') { return -1 }
-    $lines = switch ($cond) { 'factory' { @() } 'full' { $allLines } default { $groups[$cond] } }
+    $lines = switch ($cond) {
+        'factory' { @() } 'full' { $allLines } 'fullres85' { Get-ResLines 85 $true } 'fullres75' { Get-ResLines 75 $true }
+        'fullres85fxaa' { Get-ResLines 85 $false } default { $groups[$cond] }
+    }
+    $script:written = @($lines)
     $text = $script:orig
     if ($lines.Count) { $text = $script:orig.TrimEnd("`r", "`n") + "`r`n`r`n[SystemSettings]`r`n" + ($lines -join "`r`n") + "`r`n" }
     [IO.File]::WriteAllText($ini, $text, (New-Object Text.UTF8Encoding $false))
@@ -97,7 +113,7 @@ function Set-EngineIni($cond) {
 }
 
 # Counts the preset lines present in Engine.ini (to see whether the game kept them when it rewrote the file at start).
-function Get-IniPresetCount { @(Get-Content -LiteralPath $ini | Where-Object { $allLines -contains $_.Trim() }).Count }
+function Get-IniPresetCount { @(Get-Content -LiteralPath $ini | Where-Object { $script:written -contains $_.Trim() }).Count }
 
 function Start-Game {
     Start-Process explorer.exe 'steam://rungameid/1971650' | Out-Null
@@ -147,7 +163,11 @@ try {
     "engine_ini_original sha256=$((Get-FileHash -LiteralPath $snap).Hash)"
 
     $i = 0
-    foreach ($cond in $Conditions -split ',') {
+    $plan = @($Conditions -split ',')
+    if ($WarmLaunch -eq '1') { $plan = @("wl:$($plan[0])") + $plan }
+    foreach ($entry in $plan) {
+        $warmOnly = $entry.StartsWith('wl:')
+        $cond = $entry -replace '^wl:', ''
         $i++
         $script:tag = '{0}-b{1:D2}' -f $Prefix, $i
         Close-Game
@@ -162,8 +182,10 @@ try {
         if (-not $loaded.ok) { Stop-Block 'tras cargar: la captura no es dda o sale negra' }
         if ((Get-FgPid) -ne $game.Id) { Stop-Block "tras cargar: la ventana en primer plano no es el juego (pid $(Get-FgPid))" }
         $chk = Measure-Bench "chk-$script:tag-$cond" 20
-        if ($chk.avg_fps -lt 15 -or $chk.avg_fps -gt 55) { Stop-Block "tras cargar: $($chk.avg_fps) FPS no es la escena (15-55; titulo y menus van a 60)" }
+        $maxFps = if ($cond -like 'fullres*') { 59.5 } else { 55 }
+        if ($chk.avg_fps -lt 15 -or $chk.avg_fps -gt $maxFps) { Stop-Block "tras cargar: $($chk.avg_fps) FPS no es la escena o toca el tope de 60 (15-$maxFps; titulo y menus van a 60)" }
         "bloque=$i cond=$cond pid=$($game.Id) lineas_escritas=$written lineas_tras_arranque=$(Get-IniPresetCount) check_fps=$($chk.avg_fps) modo=$($chk.present_mode) | $($title.text) | $($loaded.text)"
+        if ($warmOnly) { $null = Measure-Bench "wl-$script:tag-$cond" ($Seconds + 5); continue }
         if ($Warmup -eq '1') { $null = Measure-Bench "wu-$script:tag-$cond" ($Seconds + 5) }
         for ($k = 1; $k -le $Captures; $k++) {
             $label = if ($Captures -eq 1) { '{0}-{1}-b{2:D2}' -f $Prefix, $cond, $i } else { '{0}-{1}-b{2:D2}c{3}' -f $Prefix, $cond, $i, $k }

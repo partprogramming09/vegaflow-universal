@@ -169,12 +169,13 @@
       "session": 1,
       "description": "Open Octopath Traveler II through Steam, load the autosave, check the scene by screenshot and FPS, and measure one block per launch with an Engine.ini variant (daemon off)",
       "params": {
-        "Conditions": "^(factory|streaming|visual|async|full|keep)(,(factory|streaming|visual|async|full|keep)){0,19}$",
+        "Conditions": "^(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa)(,(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa)){0,19}$",
         "Prefix": "^[a-z0-9]{1,20}$",
         "Captures": "^[0-5]$",
         "Seconds": "^[0-9]{2,3}$",
         "Warmup": "^(0|1)$",
-        "Leave": "^(0|1)$"
+        "Leave": "^(0|1)$",
+        "WarmLaunch": "^(0|1)$"
       }
     },
     "octo-close": {
