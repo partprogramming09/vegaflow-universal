@@ -540,6 +540,14 @@ void Test203() {
     RecordResult(waiting.find("Conectando") != std::string::npos && line.find("Conectando") == std::string::npos &&
                      c.Banner().empty() && c.LinkUp() && line == "daemon dice",
                  "Test 203: a stored status marks the link up; no 'Conectando' banner over data (still shown before any data)");
+    // A status with nothing to say (empty last action) must not leave the first-poll banner as the footer: the GUI keeps the previous
+    // text when a new one comes back empty, so the line needs its own words once the link is up.
+    RemoteCache quiet;
+    const std::string down = quiet.StatusLine(0);
+    quiet.StoreRead(Snap::Status, StatusBody(""), 5);
+    const std::string up = quiet.StatusLine(6);
+    RecordResult(down.find("Conectando") != std::string::npos && quiet.LinkUp() && up == "Conectado con el daemon",
+                 "Test 203b: link down = banner; link up with an empty last action = 'Conectado con el daemon', never the banner");
 }
 
 } // namespace vftest

@@ -9,6 +9,10 @@ namespace vegaflow::session::remote {
 
 namespace {
 
+// Footer words of the remote window: before the first answer, and once the link is up with nothing else to say.
+constexpr char kConnectingText[] = "Conectando con el daemon…";
+constexpr char kConnectedText[] = "Conectado con el daemon";
+
 // ---- id tables (the screens' text ids <-> the closed enums of the wire) ------------------------------------------------
 struct SettingName { const char* text; ipc::SettingId id; };
 constexpr SettingName kSettingNames[] = {
@@ -307,7 +311,7 @@ std::optional<LinkFailure> RemoteCache::LinkDownReason() const {
 size_t RemoteCache::QueuedOrders() const { std::lock_guard<std::mutex> l(m_); return queue_.size(); }
 
 std::string RemoteCache::BannerLocked() const {
-    std::string text = ever_failed_ ? BannerText(failure_) : std::string("Conectando con el daemon…");
+    std::string text = ever_failed_ ? BannerText(failure_) : std::string(kConnectingText);
     if (dropped_orders_ > 0) text += " (" + std::to_string(dropped_orders_) + (dropped_orders_ == 1 ? " orden no se envió)" : " órdenes no se enviaron)");
     return text;
 }
@@ -346,7 +350,9 @@ std::string RemoteCache::StatusLine(uint64_t now_ms) const {
     if (!link_up_) return uncertain_.empty() ? BannerLocked() : uncertain_ + " · " + BannerLocked();
     if (!uncertain_.empty()) return uncertain_;
     if (!notice_.empty() && now_ms < notice_until_ms_) return notice_;
-    return has_status_ ? status_.last_action_status : std::string();
+    // The window keeps its previous footer text when a new one is empty, so an empty line would leave the first-poll banner there for good.
+    if (has_status_ && !status_.last_action_status.empty()) return status_.last_action_status;
+    return kConnectedText;
 }
 
 RemoteCache::SubmitResult RemoteCache::Submit(const OrderBuild& order, uint64_t now_ms) {
