@@ -122,7 +122,8 @@ $ev = $null
 if ([Threading.EventWaitHandle]::TryOpenExisting('Global\VegaFlowStop', [ref]$ev)) { $ev.Dispose(); throw 'Global\VegaFlowStop ya existe: hay otro daemon y no se prueba' }
 $work = Split-Path (Split-Path $exe)
 $j = Join-Path $work 'build\config\change_journal.vfj'
-if (Test-Path $j) { Move-Item $j ($j + '.stale-' + (Get-Date -Format 'yyyyMMddHHmmss')) -Force }
+# Test folder only: drop the old journal and every .stale-* copy (nothing to keep; they pile up otherwise).
+Remove-Item ($j + '*') -Force -ErrorAction SilentlyContinue
 # The daemon refuses to save config.json in a folder that users can write, and the GUI then shows a modal notice that hides every screen.
 # Lock the test build\ (and build\config\) to Administrators/SYSTEM for the tour; the original ACL is saved outside it and restored at the end.
 $buildDir = Join-Path $work 'build'; $cfgDir = Join-Path $buildDir 'config'
@@ -198,6 +199,11 @@ gui_tour() {
     tour_start_daemon || { echo "tour: el daemon de prueba no arranco"; exit 1; }
     out="$("$WB" jobs run gui 2>&1)" || { echo "tour: la GUI no abrio:"; printf '%s\n' "$out" | tail -4; exit 1; }
     printf '%s\n' "$out" | grep '^gui pid='
+    # --observe always opens startup notices (Safe Mode, ...): ESC closes each one with its cancel choice, which never sends an order to the daemon.
+    for n in 1 2 3; do
+        "$WB" jobs run gui-keys 'Keys={ESC}' >/dev/null 2>&1
+        sleep 1
+    done
     for n in 1 2 3 4 5 6 7 8; do
         rm -f "$dest/tour-$n.png"
         out="$("$WB" jobs run gui-keys "Keys=^$n" 2>&1)" || { echo "pantalla $n: falla (teclas: $(printf '%s\n' "$out" | tail -1))"; continue; }
