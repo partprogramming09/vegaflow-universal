@@ -26,6 +26,7 @@ Write-Host "=====================================================" -ForegroundCo
 
 # 1. Detect the g++ and cargo compilers
 $gpp = $null
+$windres = $null
 
 if (Get-Command "g++" -ErrorAction SilentlyContinue) {
     $gpp = (Get-Command "g++").Source
@@ -35,6 +36,17 @@ if (Get-Command "g++" -ErrorAction SilentlyContinue) {
     $gpp = "C:\msys64\mingw64\bin\g++.exe"
 } else {
     Write-Error "No se encontro el compilador g++. Asegurese de tener MinGW instalado en PATH o via Scoop."
+    exit 1
+}
+
+# windres sits next to g++ (override with VF_WINDRES); it compiles the application icon resource.
+if ($env:VF_WINDRES) {
+    $windres = $env:VF_WINDRES
+} else {
+    $windres = Join-Path (Split-Path $gpp -Parent) "windres.exe"
+}
+if (-not (Test-Path $windres) -and -not (Get-Command $windres -ErrorAction SilentlyContinue)) {
+    Write-Error "No se encontro windres ($windres). Instale MinGW completo o defina VF_WINDRES."
     exit 1
 }
 
@@ -142,9 +154,16 @@ $BaseFlags = @(
 
 # 5. Build vegaflow_daemon.exe
 Write-Host "`n[*] Compilando vegaflow_daemon.exe..." -ForegroundColor Yellow
+# The application icon is a resource object linked only into the daemon (the test suite has no icon).
+$IconObject = "build/vegaflow_res.o"
+& $windres -I assets assets/vegaflow.rc -O coff -o $IconObject
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Fallo windres al compilar el icono (Codigo de salida: $LASTEXITCODE)"
+    exit $LASTEXITCODE
+}
 $DaemonSources = $CommonSources + $AppSources
 $DaemonOutput = "build/vegaflow_daemon.exe"
-$DaemonArgs = $BaseFlags + $IncludeFlags + $DaemonSources + @($RustLib, "-o", $DaemonOutput) + $Libs
+$DaemonArgs = $BaseFlags + $IncludeFlags + $DaemonSources + @($IconObject, $RustLib, "-o", $DaemonOutput) + $Libs
 
 & $gpp @DaemonArgs
 if ($LASTEXITCODE -ne 0) {

@@ -30,6 +30,19 @@ namespace vegaflow {
 
 namespace {
 
+// Resource id of the application icon (assets/vegaflow.rc). Only vegaflow_daemon.exe carries it; the test suite does not,
+// so a missing resource falls back to the stock application icon.
+constexpr int kAppIconResourceId = 1;
+
+HICON LoadAppIcon(int width, int height) {
+    HANDLE icon = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kAppIconResourceId), IMAGE_ICON, width, height, LR_DEFAULTCOLOR);
+    if (icon) return static_cast<HICON>(icon);
+    return LoadIconW(nullptr, MAKEINTRESOURCEW(32512)); // IDI_APPLICATION
+}
+
+HICON LoadSmallAppIcon() { return LoadAppIcon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)); }
+HICON LoadLargeAppIcon() { return LoadAppIcon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON)); }
+
 // Design size of the client area and the smallest size the person may drag the window to (outer, frame included).
 constexpr int kDesignClientWidth = 1120;
 constexpr int kDesignClientHeight = 740;
@@ -459,7 +472,7 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             state->nid.uID = ID_TRAY_ICON;
             state->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
             state->nid.uCallbackMessage = WM_APP_TRAYICON;
-            state->nid.hIcon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+            state->nid.hIcon = LoadSmallAppIcon();
             wcscpy_s(state->nid.szTip, ui::kTrayTip);
             state->tray_registered = (Shell_NotifyIconW(NIM_ADD, &state->nid) == TRUE);
 
@@ -978,12 +991,12 @@ int GuiWindow::RunGuiLoop(const GuiCallbacks& callbacks) {
     wc.cbClsExtra    = 0;
     wc.cbWndExtra    = 0;
     wc.hInstance     = hInstance;
-    wc.hIcon         = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+    wc.hIcon         = LoadLargeAppIcon();
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
     wc.lpszMenuName  = nullptr;
     wc.lpszClassName = CLASS_NAME;
-    wc.hIconSm       = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+    wc.hIconSm       = LoadSmallAppIcon();
 
     RegisterClassExW(&wc);
 

@@ -1,0 +1,2 @@
+// Application icon of vegaflow_daemon.exe (linked only into the daemon, not into the test suite).
+1 ICON "vegaflow.ico"
