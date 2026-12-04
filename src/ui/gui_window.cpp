@@ -430,7 +430,8 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case WM_NCCREATE: {
             auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
-            return TRUE;
+            // DefWindowProc copies the title from the CREATESTRUCT; returning TRUE here left the title bar and taskbar entry empty.
+            return DefWindowProcW(hwnd, uMsg, wParam, lParam);
         }
 
         case WM_CREATE: {
