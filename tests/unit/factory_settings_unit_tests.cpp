@@ -294,6 +294,7 @@ void Test111() {
     FakeFileSystem fs_res_save;
     fs_res_save.files[kPath] = "{\n  \"version\": 1\n}\n";
     ConfigStore store_res_save(fs_res_save, kPath, true);
+    store_res_save.Load(); // Save refuses a file it has not read
     const bool res_saved = store_res_save.Save(res_edit);
     ConfigStore store_res_back(fs_res_save, kPath, true);
     const AppConfig res_back = store_res_back.Load();

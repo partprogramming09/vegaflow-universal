@@ -17,9 +17,14 @@ const std::vector<std::pair<std::string, std::string>>& UnityBootConfigKeys() {
 }
 
 namespace {
+// config.json only lets 0 or 50..=100 through; anything else here writes nothing rather than a broken percentage.
+bool ResolutionSet(const ApuOptimizationPolicy& policy) {
+    return policy.ue_screen_percentage >= 50 && policy.ue_screen_percentage <= 100;
+}
+
 // Internal resolution lines, written only when the user set a percentage (0 keeps the block unchanged).
 std::string ResolutionLines(const ApuOptimizationPolicy& policy) {
-    if (policy.ue_screen_percentage == 0) return "";
+    if (!ResolutionSet(policy)) return "";
     std::string lines = "r.ScreenPercentage=" + std::to_string(policy.ue_screen_percentage) + "\n";
     if (policy.ue_temporal_upsampling) lines += "r.TemporalAA.Upsampling=1\n";
     return lines;
@@ -38,6 +43,8 @@ std::string GenerateUnrealUmaBlock(const ApuOptimizationPolicy& policy, uint32_t
             umaBlock += "r.Streaming.MaxNumTexturesToStreamPerFrame=40\n";
         }
         umaBlock += ResolutionLines(policy);
+        // Upsampling only runs under TAA: the user chose taau, so the game's own AA method gives way here.
+        if (ResolutionSet(policy) && policy.ue_temporal_upsampling) umaBlock += "r.DefaultFeature.AntiAliasing=2\n";
         umaBlock += "; [VegaFlowUMA_End]\n";
         return umaBlock;
     }
@@ -75,7 +82,7 @@ std::string GenerateUnrealUmaBlock(const ApuOptimizationPolicy& policy, uint32_t
     umaBlock += "r.SSR.Quality=0\n";
     umaBlock += "r.AmbientOcclusionLevels=0\n";
     umaBlock += "r.AOQuality=0\n";
-    const bool taau = policy.ue_screen_percentage > 0 && policy.ue_temporal_upsampling;
+    const bool taau = ResolutionSet(policy) && policy.ue_temporal_upsampling;
     umaBlock += std::string("r.DefaultFeature.AntiAliasing=") + (taau ? "2" : "1") + "\n";
     umaBlock += "r.MaxAnisotropy=" + std::to_string(policy.max_anisotropy) + "\n";
     umaBlock += "r.RDG.AsyncCompute=" + std::string(policy.disable_dx12_async_compute ? "0" : "1") + "\n";
