@@ -206,6 +206,29 @@ def chart_summary():
            "* one 20 s capture per condition, never repeated. Same FPS axis in every chart.")
 
 
+# --- 2026-12-04: base M -------------------------------------------------------
+def chart_base_m():
+    # (FPS medio c1, c2), (1 % Low c1, c2) por lanzamiento; copiado de 2026-12-04-base-m.md
+    caps = [((42.42, 42.39), (38.18, 38.46)), ((43.01, 43.03), (38.92, 39.51)), ((43.11, 43.08), (39.34, 39.88)),
+            ((43.05, 43.04), (39.35, 39.75)), ((43.11, 43.12), (38.81, 39.66))]
+
+    def rows(i):
+        out = []
+        for n, c in enumerate(caps, 1):
+            v = c[i]
+            out.append(row(f"Lanzamiento {n}" + (" (frío)" if n == 1 else ""), statistics.mean(v), min(v), max(v),
+                           GRAY if n == 1 else BLUE))
+        return out
+    fig, ((a1, a2),) = make_fig("El primer lanzamiento en frío va 0.6 FPS más bajo y sube el ruido de 0.2 % a 1.7 %", 5,
+                                ncols=2)
+    panel(a1, rows(0), "FPS medio (2 × 125 s; bigote: rango)")
+    panel(a2, rows(1), "1 % Low")
+    hide_ylabels(a2)
+    finish(fig, "base-m.png",
+           "2026-12-04 · Octopath Traveler II, preset full, D3D11, daemon apagado · fuente: 2026-12-04-base-m.md; "
+           "vfregress --make: ruido FPS 1.66 % con los 5 lanzamientos, 0.21 % sin el primero.")
+
+
 if __name__ == "__main__":
-    for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary):
+    for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m):
         f()

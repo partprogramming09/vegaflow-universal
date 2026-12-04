@@ -1,0 +1,9 @@
+{
+ "scene": "Octopath Traveler II, mundo (autoguardado), D3D11, preset full (29 lineas), daemon apagado, SCSKiller activo (2026-12-04; 5 lanzamientos de 2 capturas de 125 s con vfdev octo; el primero en frio)",
+ "launches": 5,
+ "present_mode": "Hardware: Legacy Flip",
+ "avg_fps": 43.04432514435506,
+ "low1": 39.22772380151949,
+ "noise_avg_pct": 1.658056268432474,
+ "noise_low_pct": 3.3835776201185586
+}
