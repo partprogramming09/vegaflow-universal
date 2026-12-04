@@ -18,6 +18,7 @@
 #include "session/wake_loop.hpp"
 #include "session/window_fit.hpp"
 
+#include <dwmapi.h>
 #include <psapi.h>
 #include <shellapi.h>
 
@@ -1034,6 +1035,8 @@ int GuiWindow::RunGuiLoop(const GuiCallbacks& callbacks) {
         UnregisterClassW(CLASS_NAME, hInstance);
         return -1;
     }
+    const BOOL dark_title = TRUE; // DWMWA_USE_IMMERSIVE_DARK_MODE (20): the title bar follows the palette; ignored where unsupported
+    DwmSetWindowAttribute(hwnd, 20, &dark_title, sizeof(dark_title));
 
     ui::SettingsViewRefresh(hwnd, &state);
     ui::SettingsViewShow(&state, false);
