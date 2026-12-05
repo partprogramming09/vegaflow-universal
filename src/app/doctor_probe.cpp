@@ -22,6 +22,7 @@
 #include "windows/privileges.hpp"
 #include "windows/registry.hpp"
 #include "windows/safe_file_system.hpp"
+#include "windows/power_mode.hpp"
 #include "windows/system_counters.hpp"
 
 namespace vegaflow::app {
@@ -247,6 +248,9 @@ DoctorMachine WindowsDoctorProbe::ProbeMachine() {
     } catch (...) {}
     try {
         m.orphan_vulkan_layers = ProbeOrphanVulkanLayers();
+    } catch (...) {}
+    try {
+        m.effective_power_mode = ReadEffectivePowerModeOnce(1000);
     } catch (...) {}
     return m;
 }

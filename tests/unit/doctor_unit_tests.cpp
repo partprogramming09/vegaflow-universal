@@ -144,7 +144,7 @@ void Test149() {
     FakeDoctorProbe blank; // every fact unknown
     const auto m4 = gs::ReadDoctorReport("0.3.2", blank);
     RecordResult(Has(m4.text, "Memory modules: unknown") && Has(m4.text, "Main monitor: unknown") && Has(m4.text, "HAGS: unknown") && Has(m4.text, "HVCI: unknown") &&
-                     Has(m4.text, "pointing to missing files: unknown") && Has(m4.json, "\"machine\":{\"memory_modules\":null,\"display\":null,\"hags\":null,\"hvci\":null,\"orphan_vulkan_layers\":null}") &&
+                     Has(m4.text, "pointing to missing files: unknown") && Has(m4.json, "\"machine\":{\"memory_modules\":null,\"display\":null,\"hags\":null,\"hvci\":null,\"effective_power_mode\":null,\"orphan_vulkan_layers\":null}") &&
                      !Has(m4.text, "memory module installed") && !Has(m4.text, "main monitor runs") && !Has(m4.text, "Vulkan implicit layer is enabled") && m4.exit_code == 0 && JsonOk(m4.json),
                  "Test 149.8: with every machine fact unknown the report says unknown and has no machine finding", m4.text);
 
@@ -169,6 +169,16 @@ void Test149() {
     const auto m7 = gs::ReadDoctorReport("0.3.2", none_orphan);
     RecordResult(Has(m7.text, "missing files: none") && Has(m7.json, "\"orphan_vulkan_layers\":[]") && !Has(m7.text, "A Vulkan implicit layer"),
                  "Test 149.11: no orphan layer says none and gives no finding", m7.text);
+
+    // The effective power mode is only reported: words in the text, the Windows number (or null) in the JSON.
+    FakeDoctorProbe mode_on;
+    mode_on.machine.effective_power_mode = 2;
+    const auto pm_on = gs::ReadDoctorReport("0.3.2", mode_on);
+    FakeDoctorProbe mode_off; // the fact stays unknown (-1)
+    const auto pm_off = gs::ReadDoctorReport("0.3.2", mode_off);
+    RecordResult(Has(pm_on.text, "Modo de energ\u00eda: Equilibrado") && Has(pm_on.json, "\"effective_power_mode\":2") && JsonOk(pm_on.json) && pm_on.exit_code == 0 &&
+                     Has(pm_off.text, "Modo de energ\u00eda: no disponible") && Has(pm_off.json, "\"effective_power_mode\":null") && JsonOk(pm_off.json),
+                 "Test 149.12: the doctor names the effective power mode and says unavailable when it is unknown", pm_on.text + pm_off.text);
 
     // A machine probe that throws leaves the facts unknown; the rest of the report stands.
     FakeDoctorProbe boom;

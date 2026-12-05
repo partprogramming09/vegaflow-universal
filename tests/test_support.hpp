@@ -224,6 +224,7 @@ void Test211();  // A1 SnapOf maps every read op back to its snapshot, other ops
 void Test212();  // A1 dashboard VRAM: the local reading only when the daemon sent no budget (pure)
 void Test213();  // A2 no arguments = --gui: window flag, no pipe, never elevated; with arguments nothing changes (pure)
 void Test214();  // A2 the --gui usage-error texts name nothing retired (pure)
+void Test215();  // F2 EffectivePowerModeText: the words for the effective power mode number (pure)
 void Test203();  // F6.5 a stored status proves the link: no "Conectando" banner over data (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 

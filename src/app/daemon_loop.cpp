@@ -17,6 +17,8 @@
 #include "session/config.hpp"
 #include "session/reports.hpp"
 #include "windows/power.hpp"
+#include "windows/power_mode.hpp"
+#include "model/power_mode.hpp"
 #include "windows/registry.hpp"
 #include "windows/safe_file_system.hpp"
 #include "app/run_cycle.hpp"
@@ -74,7 +76,7 @@ int RunDaemon(
     auto apply_reverts = [&](bool ipc_active) {
         const session::ShutdownReverts plan = session::PlanShutdownReverts(safe_mode, game_active, ipc_active);
         if (plan.session_report) {
-            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
+            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, EffectivePowerModeNow(), "logs/session_reports.log");
         }
         if (plan.cpu_affinity) cpu_orchestrator.RestoreAll(false);
         if (plan.priority_separation) gfx.KernelScheduler().SetDynamicPrioritySeparation(0x02, false);
@@ -127,6 +129,10 @@ int RunDaemon(
         std::cerr << "[WARN] Could not create the command event (error " << GetLastError() << "): the daemon continues without the pipe.\n";
     }
 
+    // Effective power mode: its callback only stores a number; the loop logs a change on its next turn (no wake-up of its own).
+    EffectivePowerModeWatch power_watch;
+    int logged_power_mode = -1;
+
     // E2.4: created on this thread, which is the one that waits (the hook and the message window need its queue).
     WindowsEventSource event_source(g_stop_event, command_event);
 
@@ -166,6 +172,10 @@ int RunDaemon(
     hooks.game_active = [&] { return game_active; };
     hooks.log = [](const std::string& m) { std::cerr << m << "\n"; };
     hooks.iterate = [&](const session::WakeSet& wake, bool check_adapters) {
+        if (const int mode = LastEffectivePowerMode(); mode != -1 && mode != logged_power_mode) {
+            logged_power_mode = mode;
+            std::cout << "[POWER] Modo de energ\u00eda efectivo: " << EffectivePowerModeText(mode) << "\n";
+        }
         if (safe_mode) return;
         const uint64_t prev_sig = hw.adapter_signature;
         const uint8_t prev_pref = hw.user_gpu_pref;

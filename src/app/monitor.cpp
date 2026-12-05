@@ -17,6 +17,7 @@
 #include "session/reports.hpp"
 #include "app/run_cycle.hpp"
 #include "ports/text_convert.hpp"
+#include "windows/power_mode.hpp"
 
 namespace vegaflow::app {
 
@@ -77,7 +78,7 @@ void RunMonitorDashboard(
     if (once_mode) {
         print_line();
         if (game_active) {
-            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
+            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, EffectivePowerModeNow(), "logs/session_reports.log");
             cpu_orchestrator.RestoreAll(false);
         }
         return;
@@ -95,7 +96,7 @@ void RunMonitorDashboard(
     }
 
     if (game_active) {
-        SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
+        SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, EffectivePowerModeNow(), "logs/session_reports.log");
         cpu_orchestrator.RestoreAll(false);
     }
     if (g_stop_event) {

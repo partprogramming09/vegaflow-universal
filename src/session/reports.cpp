@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "model/power_mode.hpp"
 #include "ports/config_location.hpp"
 #include "ports/text_convert.hpp"
 
@@ -114,6 +115,7 @@ bool SaveSessionReportToFile(
     const std::string& game_name,
     const std::string& api_name,
     uint32_t pid,
+    int power_mode,
     const std::string& file_path) {
     try {
         const std::wstring exe_dir = ExecutableDirectory();
@@ -140,6 +142,7 @@ bool SaveSessionReportToFile(
               << "========================================================\n"
               << " Target PID            : " << pid << "\n"
               << " Render API            : " << api << "\n"
+              << " Modo de energ\u00eda       : " << EffectivePowerModeText(power_mode) << "\n"
               << "========================================================\n\n";
         const std::string text = block.str();
 

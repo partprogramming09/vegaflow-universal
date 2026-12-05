@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "bridge/rust_bridge.h"
+#include "model/power_mode.hpp"
 #include "ports/doctor_probe.hpp"
 #include "session/report.hpp"
 
@@ -102,6 +103,7 @@ std::string MachineText(const DoctorMachine& m, const std::function<std::string(
         t += std::to_string(m.orphan_vulkan_layers->size()) + "\n";
         for (const std::string& p : *m.orphan_vulkan_layers) t += "    " + hide(p) + "\n";
     }
+    t += std::string("  Modo de energ\u00eda: ") + EffectivePowerModeText(m.effective_power_mode) + "\n";
     return t;
 }
 
@@ -115,7 +117,8 @@ std::string MachineJson(const DoctorMachine& m, const std::function<std::string(
         j += "{\"width\":" + std::to_string(d.width) + ",\"height\":" + std::to_string(d.height) + ",\"current_hz\":" + std::to_string(d.current_hz) +
              ",\"max_hz\":" + std::to_string(d.max_hz) + "}";
     }
-    j += ",\"hags\":" + tri(m.hags) + ",\"hvci\":" + tri(m.hvci) + ",\"orphan_vulkan_layers\":";
+    j += ",\"hags\":" + tri(m.hags) + ",\"hvci\":" + tri(m.hvci) + ",\"effective_power_mode\":" +
+         (m.effective_power_mode >= 0 ? std::to_string(m.effective_power_mode) : std::string("null")) + ",\"orphan_vulkan_layers\":";
     if (!m.orphan_vulkan_layers) {
         j += "null";
     } else {
