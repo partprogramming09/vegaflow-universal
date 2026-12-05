@@ -23,6 +23,8 @@ struct SteamGameEntry {
     bool has_anticheat = false;
     bool flip_model_applied = false;
     bool engine_preset_applied = false;
+    // The VegaFlow block marker is in a resolved Unreal Engine.ini right now (a leftover .bak does not count).
+    bool engine_preset_block_present = false;
     bool dxvk_installed = false;
 };
 

@@ -59,6 +59,42 @@ void RestoreEndOfSession(
     state.active_game_hwnd = nullptr;
     state.active_game_path.clear();
     state.active_game_anticheat = false;
+    state.unreal_preset_watch = UnrealPresetWatch{};
+}
+
+// Same game, later cycle: if Unreal erased the preset block, put it back (bounded by the watch window and the re-applications).
+void RecheckUnrealPreset(
+    const app::AppConfig& config,
+    GameSessionEnvironment& env,
+    GameSessionState& state,
+    const std::function<void(const std::string&)>& audit_cb) {
+
+    UnrealPresetWatch& w = state.unreal_preset_watch;
+    if (!w.active) return;
+    if (!config.auto_engine_presets || state.active_game_anticheat || w.pid != state.active_game_pid ||
+        w.reapplies_left == 0 || w.cycles_elapsed >= kUnrealPresetWatchCycles) {
+        w = UnrealPresetWatch{};
+        return;
+    }
+    if (++w.cycles_elapsed % kUnrealPresetRecheckEveryCycles != 0) return;
+
+    std::filesystem::path pExe(w.game_path);
+    auto now = env.InspectGameDirectory(pExe.parent_path().wstring(), 0, app::WideToUtf8(state.active_game_exe));
+    // A game that now looks protected or is no longer Unreal is never touched.
+    if (now.has_anticheat || now.engine != GameEngineType::UnrealEngine4_5) {
+        w = UnrealPresetWatch{};
+        return;
+    }
+    if (now.engine_preset_block_present) return;
+    if (now.primary_exe_path.empty()) now.primary_exe_path = w.game_path;
+    env.ApplyEngineUmaPreset(now, w.policy, w.pool_mb);
+    --w.reapplies_left;
+    if (audit_cb) {
+        audit_cb("[ENGINE] Unreal borró el bloque de Engine.ini; se repone (" +
+                 std::to_string(kUnrealPresetMaxReapplies - w.reapplies_left) + "/" +
+                 std::to_string(kUnrealPresetMaxReapplies) + ")");
+    }
+    if (w.reapplies_left == 0) w = UnrealPresetWatch{};
 }
 
 } // namespace
@@ -324,12 +360,24 @@ void RunGameSessionCycle(
                         ") aplicado (Pool " + std::to_string(pool_mb) + " MB, LimitVRAM=0, AsyncCompute=" + async_comp_str + ").";
                 }
                 // F2.3: the preset edits the game's Engine.ini and was never measured, so it is opt-in (auto_engine_presets).
-                if (config.auto_engine_presets && !inspected.engine_preset_applied) {
+                if (config.auto_engine_presets) {
                     // The user's resolution option rides on a policy copy; the detected policy stays untouched.
                     ApuOptimizationPolicy preset_policy = static_policy;
                     preset_policy.ue_screen_percentage = config.unreal_internal_resolution;
                     preset_policy.ue_temporal_upsampling = config.unreal_resolution_taau;
-                    env.ApplyEngineUmaPreset(inspected, preset_policy, pool_mb);
+                    // A leftover .bak is not the block: only the marker in Engine.ini says the preset is in place.
+                    if (!inspected.engine_preset_block_present) {
+                        env.ApplyEngineUmaPreset(inspected, preset_policy, pool_mb);
+                    }
+                    // Unreal may rewrite Engine.ini right after start-up, so the block is checked again for a while.
+                    UnrealPresetWatch& w = state.unreal_preset_watch;
+                    w = UnrealPresetWatch{};
+                    w.active = true;
+                    w.pid = game.pid;
+                    w.game_path = game.full_path;
+                    w.policy = preset_policy;
+                    w.pool_mb = pool_mb;
+                    w.reapplies_left = kUnrealPresetMaxReapplies;
                 }
                 if (audit_cb) {
                     audit_cb(config.auto_engine_presets
@@ -345,6 +393,8 @@ void RunGameSessionCycle(
 
             state.game_active = true;
             state.active_game_pid = game.pid;
+        } else {
+            RecheckUnrealPreset(config, env, state, audit_cb);
         }
 
         auto bg_targets = env.ClassifyBackgroundProcesses(game.pid, policy);

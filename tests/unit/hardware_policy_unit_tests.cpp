@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace vftest {
@@ -76,6 +77,130 @@ public:
     void SaveSessionReport(const std::string&, const std::string&, uint32_t) override {}
 };
 
+// An Unreal game whose Engine.ini the test can "erase" (the way the engine rewrites it from memory at start-up).
+class PresetEnv final : public gs::GameSessionEnvironment {
+public:
+    bool alive = true;
+    bool block_present = false;
+    bool bak_present = false;
+    bool anticheat = false;
+    int inspects = 0;
+    int applies = 0;
+
+    std::optional<vegaflow::DetectedGameProcess> DetectActiveGame(const vegaflow::ProcessPolicyConfig&) override {
+        if (!alive) return std::nullopt;
+        vegaflow::DetectedGameProcess g{};
+        g.pid = 77;
+        g.creation_time = 5;
+        g.exe_name = L"Game-Win64-Shipping.exe";
+        g.full_path = L"C:\\Games\\Game\\Game-Win64-Shipping.exe";
+        g.main_window = reinterpret_cast<HWND>(static_cast<uintptr_t>(0x10));
+        return g;
+    }
+    bool IsWindowValid(HWND) override { return true; }
+    bool IsProcessAlive(uint32_t) override { return alive; }
+    uint32_t WindowThreadId(HWND) override { return 0; }
+    std::vector<vegaflow::BackgroundProcessTarget> ClassifyBackgroundProcesses(uint32_t, const vegaflow::ProcessPolicyConfig&) override { return {}; }
+    void QueryLiveMemory(uint64_t& b, uint64_t& u, bool& v) override { b = 0; u = 0; v = false; }
+    void SetDynamicPrioritySeparation(uint32_t) override {}
+    void SetGameDvrCaptureDisabled(bool) override {}
+    void SetApuLaptopPowerProfile(bool, const vegaflow::ApuOptimizationPolicy&) override {}
+    void ApplyDxgiFlipModelUpgrade(const std::wstring&) override {}
+    vegaflow::SteamGameEntry InspectGameDirectory(const std::wstring&, uint32_t, const std::string&) override {
+        ++inspects;
+        vegaflow::SteamGameEntry e{};
+        e.engine = vegaflow::GameEngineType::UnrealEngine4_5;
+        e.has_anticheat = anticheat;
+        e.engine_preset_applied = bak_present || block_present;
+        e.engine_preset_block_present = block_present;
+        return e;
+    }
+    void ApplyEngineUmaPreset(const vegaflow::SteamGameEntry&, const vegaflow::ApuOptimizationPolicy&, uint32_t) override {
+        ++applies;
+        block_present = true;
+        bak_present = true;
+    }
+    void ApplyCpuOptimizations(uint32_t, uint64_t, uint32_t, bool, const std::vector<ULONG>&, const std::vector<ULONG>&,
+                               const std::vector<vegaflow::BackgroundProcessTarget>&, uint32_t& out) override { out = 0; }
+    void RestoreCpuAll() override {}
+    void EvaluateMemory(uint32_t, const std::vector<uint32_t>&, bool) override {}
+    void EvaluateUmaGuard(const vegaflow::ApuOptimizationPolicy&, const std::vector<uint32_t>&) override {}
+    void SaveSessionReport(const std::string&, const std::string&, uint32_t) override {}
+};
+
+struct PresetCase {
+    const char* name;
+    bool auto_presets;
+    bool anticheat;
+    bool bak_only;                 // a leftover .bak, no block in Engine.ini
+    bool block_at_start;
+    std::vector<int> erase_before; // cycle numbers (0 = the first one) before which Unreal erases the block
+    int cycles;
+    int want_applies;
+    int want_notices;
+};
+
+// Runs one game: cycle 0 detects it, the rest are the same game. Returns what the daemon did.
+struct PresetRun { int applies = 0; int notices = 0; int inspects = 0; };
+
+PresetRun RunPresetCase(const PresetCase& c) {
+    FakeDeviceProbe probe;
+    PresetEnv env;
+    env.anticheat = c.anticheat;
+    env.bak_present = c.bak_only;
+    env.block_present = c.block_at_start;
+    vegaflow::app::AppConfig cfg{};
+    cfg.auto_engine_presets = c.auto_presets;
+    auto hw = gs::BuildHardwareProfileFromSnapshot(probe.snapshot);
+    gs::GameSessionState state{};
+    PresetRun run;
+    auto audit = [&](const std::string& m) { if (m.find("Unreal borró") != std::string::npos) ++run.notices; };
+    for (int i = 0; i < c.cycles; ++i) {
+        for (int e : c.erase_before) if (e == i) env.block_present = false;
+        gs::RunGameSessionCycle(cfg, probe, env, hw, state, nullptr, audit);
+    }
+    run.applies = env.applies;
+    run.inspects = env.inspects;
+    return run;
+}
+
+// The Unreal preset survives the engine rewriting Engine.ini at start-up: re-applied twice at most, only for this game.
+void RunPresetRecheckTests() {
+    const std::vector<PresetCase> cases = {
+        {"a .bak without the block is applied", true, false, true, false, {}, 6, 1, 0},
+        {"b block present is not applied again", true, false, false, true, {}, 12, 0, 0},
+        {"c block erased mid-game is put back once", true, false, false, true, {4}, 12, 1, 1},
+        {"d erased three times: only two re-applications", true, false, false, true, {4, 10, 16, 22}, 30, 2, 2},
+        {"e anti-cheat: never applied", true, true, true, false, {4}, 12, 0, 0},
+        {"e auto_engine_presets=false: never applied", false, false, true, false, {4}, 12, 0, 0},
+        {"g erased after the watch window: left alone", true, false, false, true, {60}, 70, 0, 0},
+    };
+    for (const auto& c : cases) {
+        const auto r = RunPresetCase(c);
+        RecordResult(r.applies == c.want_applies && r.notices == c.want_notices,
+                     std::string("Test 146.6: Unreal preset recheck, case ") + c.name,
+                     "applies=" + std::to_string(r.applies) + " notices=" + std::to_string(r.notices));
+    }
+
+    // f. Once the game closes, nothing is rechecked or written any more.
+    FakeDeviceProbe probe;
+    PresetEnv env;
+    env.block_present = true;
+    vegaflow::app::AppConfig cfg{};
+    cfg.auto_engine_presets = true;
+    auto hw = gs::BuildHardwareProfileFromSnapshot(probe.snapshot);
+    gs::GameSessionState state{};
+    for (int i = 0; i < 4; ++i) gs::RunGameSessionCycle(cfg, probe, env, hw, state);
+    env.alive = false;
+    gs::RunGameSessionCycle(cfg, probe, env, hw, state);
+    const int inspects_at_close = env.inspects;
+    env.block_present = false;
+    for (int i = 0; i < 10; ++i) gs::RunGameSessionCycle(cfg, probe, env, hw, state);
+    RecordResult(!state.game_active && !state.unreal_preset_watch.active && env.applies == 0 && env.inspects == inspects_at_close,
+                 "Test 146.7: after the game closes no preset recheck is left",
+                 "applies=" + std::to_string(env.applies) + " inspects=" + std::to_string(env.inspects - inspects_at_close));
+}
+
 } // namespace
 
 void Test146() {
@@ -129,6 +254,8 @@ void Test146() {
     gs::RunGameSessionCycle(cfg, probe, env, live, state);
     RecordResult(env.window_asks == 1 && env.presenter_seen == 4242,
                  "Test 146.5: the cycle asks the environment for the game window's thread and hands it to the CPU optimizer");
+
+    RunPresetRecheckTests();
 }
 
 } // namespace vftest

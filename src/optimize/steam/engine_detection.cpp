@@ -179,13 +179,13 @@ SteamGameEntry SteamEngineOptimizer::InspectGameDirectory(
         for (const auto& iniPath : iniPaths) {
             std::filesystem::path pIni(iniPath);
             std::filesystem::path pBak(iniPath + L".vegaflow.bak");
-            if (std::filesystem::exists(pBak, ec)) {
-                entry.engine_preset_applied = true;
-                break;
-            } else if (std::filesystem::exists(pIni, ec)) {
+            if (std::filesystem::exists(pBak, ec)) entry.engine_preset_applied = true;
+            // The .ini is read even when a .bak exists: the .bak outlives a block the engine erased.
+            if (std::filesystem::exists(pIni, ec)) {
                 std::string content = ReadFileToString(pIni);
                 if (content.find("; [VegaFlowUMA_Start]") != std::string::npos) {
                     entry.engine_preset_applied = true;
+                    entry.engine_preset_block_present = true;
                     break;
                 }
             }

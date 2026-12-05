@@ -26,6 +26,23 @@ struct EngineOptimizationReport;
 
 namespace vegaflow::session {
 
+// Unreal rewrites Engine.ini from memory a couple of seconds after start-up and can erase the preset block: the daemon
+// looks again for a bounded time. A cycle is one poll (>= 250 ms, 1.5 s by default): 40 cycles are ~60 s at the default.
+inline constexpr uint32_t kUnrealPresetWatchCycles = 40;
+inline constexpr uint32_t kUnrealPresetRecheckEveryCycles = 3;
+inline constexpr uint32_t kUnrealPresetMaxReapplies = 2;
+
+// What the daemon needs to put the Unreal preset back for the running game (cleared when the game ends or changes).
+struct UnrealPresetWatch {
+    bool active = false;
+    uint32_t pid = 0;
+    std::wstring game_path;
+    ApuOptimizationPolicy policy;     // the detected policy with the user's resolution option applied
+    uint32_t pool_mb = 0;
+    uint32_t reapplies_left = 0;
+    uint32_t cycles_elapsed = 0;      // cycles of the same game since the watch started
+};
+
 struct GameSessionState {
     bool game_active = false;
     uint32_t active_game_pid = 0;
@@ -35,6 +52,7 @@ struct GameSessionState {
     std::string active_game_api;
     HWND active_game_hwnd = nullptr;
     bool active_game_anticheat = false;
+    UnrealPresetWatch unreal_preset_watch;
 };
 
 // Pure conversion: resolves primary GPU, connection, arch_gen, and APU tier via Rust device_profile.rs
