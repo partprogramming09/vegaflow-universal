@@ -60,6 +60,26 @@ pub extern "C" fn vf_rust_doctor_cache_findings(
     })
 }
 
+/// `--doctor` machine section: `dimms` populated memory modules (0 unknown), `cur_hz` and `max_hz` of the main monitor at
+/// its current resolution (0 unknown), `orphan_count` Vulkan implicit layers whose .json is gone. Writes up to `cap/2`
+/// pairs (severity 0 info, code 1 one_memory_module, 2 refresh_below_max, 3 orphan_vulkan_layers: once, however many
+/// layers) into `out` and returns how many findings there are in total.
+#[no_mangle]
+pub extern "C" fn vf_rust_doctor_machine_findings(dimms: u32, cur_hz: u32, max_hz: u32, orphan_count: u32, out: *mut u8, cap: usize) -> usize {
+    ffi_guard(0, || {
+        let codes = doctor::machine_advice(dimms, cur_hz, max_hz, orphan_count);
+        if !out.is_null() {
+            for (i, c) in codes.iter().take(cap / 2).enumerate() {
+                unsafe {
+                    *out.add(2 * i) = 0;
+                    *out.add(2 * i + 1) = *c as u8;
+                }
+            }
+        }
+        codes.len()
+    })
+}
+
 /// `names_nul`: the running process names or paths in UTF-8, each ended by a NUL. Writes up to `cap` indexes of the OEM
 /// tools found (each once) into `out` and returns how many there are in total.
 #[no_mangle]
@@ -115,6 +135,18 @@ mod tests {
         let n = vf_rust_doctor_oem_info(out[0], buf.as_mut_ptr(), 64);
         assert!(std::str::from_utf8(&buf[..n]).unwrap().starts_with("ASUS Armoury Crate\t"));
         assert_eq!(vf_rust_doctor_oem_info(9999, buf.as_mut_ptr(), 64), 0);
+    }
+
+    #[test]
+    fn machine_findings_cross_the_boundary() {
+        let mut out = [9u8; 8];
+        assert_eq!(vf_rust_doctor_machine_findings(1, 60, 144, 2, out.as_mut_ptr(), 8), 3);
+        assert_eq!(&out[..6], &[0, 1, 0, 2, 0, 3]);
+        assert_eq!(vf_rust_doctor_machine_findings(2, 144, 144, 0, out.as_mut_ptr(), 8), 0);
+        assert_eq!(vf_rust_doctor_machine_findings(1, 60, 144, 1, core::ptr::null_mut(), 0), 3);
+        let mut small = [9u8; 2];
+        assert_eq!(vf_rust_doctor_machine_findings(1, 60, 144, 1, small.as_mut_ptr(), 2), 3);
+        assert_eq!(small, [0, 1]);
     }
 
     #[test]

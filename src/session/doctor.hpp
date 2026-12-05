@@ -1,6 +1,7 @@
 #pragma once
 // `--doctor`: a diagnosis a person can paste in an issue. Free disk space for the shader cache, the state of the shader
-// caches and the manufacturer tools that fight VegaFlow over the power plan. It only reads; the rules are in Rust
+// caches, the manufacturer tools that fight VegaFlow over the power plan and a few machine facts (memory modules,
+// monitor refresh rate, HAGS, HVCI, orphan Vulkan layers). It only reads; the rules are in Rust
 // (policy/doctor.rs) and BuildDoctorReport is a pure function of the probe results, so tests give it plain data.
 
 #include "model/doctor.hpp"
@@ -17,6 +18,8 @@ namespace vegaflow::session {
 
 using vegaflow::DoctorCacheDir;
 using vegaflow::DoctorDisk;
+using vegaflow::DoctorDisplay;
+using vegaflow::DoctorMachine;
 
 struct DoctorInputs {
     std::string version;
@@ -27,6 +30,7 @@ struct DoctorInputs {
     std::vector<std::string> profile_reasons; // F2.7: the plain sentences of the rules that decided the hardware profile
     std::string config_warning; // F3.3: ConfigLoadReport::Warning(); empty when config.json read cleanly
     std::vector<std::string> processes; // names or full paths of the running processes
+    DoctorMachine machine;              // I3: RAM modules, monitor, HAGS, HVCI, Vulkan layers; every fact starts unknown
     std::string computer_name;          // hidden in the output
     std::string domain_name;            // hidden in the output
 };

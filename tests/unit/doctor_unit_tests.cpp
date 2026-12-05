@@ -50,6 +50,8 @@ public:
     std::vector<std::string> procs;
     std::string computer = "DESKTOP-ABC";
     std::string domain;
+    vegaflow::DoctorMachine machine;
+    bool machine_throw = false;
     int asked = 0;
 
     bool IsElevated() override { ++asked; return elevated; }
@@ -69,6 +71,11 @@ public:
     std::vector<std::string> RunningProcesses() override { ++asked; return procs; }
     std::string ComputerName() override { ++asked; return computer; }
     std::string DomainName() override { ++asked; return domain; }
+    vegaflow::DoctorMachine ProbeMachine() override {
+        ++asked;
+        if (machine_throw) throw std::runtime_error("smbios");
+        return machine;
+    }
 };
 
 } // namespace
@@ -80,7 +87,7 @@ void Test149() {
     ok.reasons = {"Reason one."};
     ok.procs = {"ArmouryCrate.exe"};
     const auto r1 = gs::ReadDoctorReport("0.3.2", ok);
-    RecordResult(ok.asked == 9 && Has(r1.text, "Reason one.") && Has(r1.text, "ASUS Armoury Crate") && !Has(r1.text, "DESKTOP-ABC") && JsonOk(r1.json),
+    RecordResult(ok.asked == 10 && Has(r1.text, "Reason one.") && Has(r1.text, "ASUS Armoury Crate") && !Has(r1.text, "DESKTOP-ABC") && JsonOk(r1.json),
                  "Test 149.1: ReadDoctorReport builds the report from the probe's answers and hides the computer name", r1.text);
 
     // A game on another drive adds a second disk; on the same drive it does not.
@@ -99,7 +106,7 @@ void Test149() {
     broken.reasons_throw = true;
     broken.reasons = {"never shown"};
     const auto r4 = gs::ReadDoctorReport("0.3.2", broken);
-    RecordResult(!Has(r4.text, "never shown") && Has(r4.text, "could not read the shader caches") && JsonOk(r4.json) && broken.asked == 9,
+    RecordResult(!Has(r4.text, "never shown") && Has(r4.text, "could not read the shader caches") && JsonOk(r4.json) && broken.asked == 10,
                  "Test 149.3: a failing shader-cache or hardware read leaves out that section and the rest stands", r4.text);
 
     // The config warning of the probe becomes a finding.
@@ -108,6 +115,80 @@ void Test149() {
     const auto r5 = gs::ReadDoctorReport("0.3.2", warn);
     RecordResult(Has(r5.text, "[WARN] config.json") && r5.exit_code == 1,
                  "Test 149.4: the config warning read by the probe is a finding", r5.text);
+    // I3: the machine section. Read-only facts; every finding is info, so the exit code never moves.
+    FakeDoctorProbe one;
+    one.machine.memory_modules = 1u;
+    const auto m1 = gs::ReadDoctorReport("0.3.2", one);
+    RecordResult(Has(m1.text, "Memory modules: 1") && Has(m1.text, "[INFO] One memory module installed; integrated graphics usually run faster with two (dual channel).") &&
+                     !Has(m1.text, "single channel") && Has(m1.json, "\"memory_modules\":1") && m1.exit_code == 0 && JsonOk(m1.json),
+                 "Test 149.5: one memory module is an info finding that does not claim single channel", m1.text);
+
+    FakeDoctorProbe two;
+    two.machine.memory_modules = 2u;
+    const auto m2 = gs::ReadDoctorReport("0.3.2", two);
+    RecordResult(Has(m2.text, "Memory modules: 2") && !Has(m2.text, "memory module installed") && m2.exit_code == 0,
+                 "Test 149.6: two memory modules give no finding", m2.text);
+
+    FakeDoctorProbe hz;
+    hz.machine.display = vegaflow::DoctorDisplay{1920, 1080, 60, 144};
+    const auto m3 = gs::ReadDoctorReport("0.3.2", hz);
+    FakeDoctorProbe at_max;
+    at_max.machine.display = vegaflow::DoctorDisplay{1920, 1080, 144, 144};
+    const auto m3b = gs::ReadDoctorReport("0.3.2", at_max);
+    RecordResult(Has(m3.text, "Main monitor: 1920x1080 at 60 Hz (up to 144 Hz at this resolution)") &&
+                     Has(m3.text, "[INFO] The main monitor runs at 60 Hz but offers up to 144 Hz at this resolution.") &&
+                     Has(m3.json, "\"display\":{\"width\":1920,\"height\":1080,\"current_hz\":60,\"max_hz\":144}") && m3.exit_code == 0 && JsonOk(m3.json) &&
+                     !Has(m3b.text, "offers up to"),
+                 "Test 149.7: a refresh rate below the monitor's maximum is an info finding; at the maximum there is none", m3.text);
+
+    FakeDoctorProbe blank; // every fact unknown
+    const auto m4 = gs::ReadDoctorReport("0.3.2", blank);
+    RecordResult(Has(m4.text, "Memory modules: unknown") && Has(m4.text, "Main monitor: unknown") && Has(m4.text, "HAGS: unknown") && Has(m4.text, "HVCI: unknown") &&
+                     Has(m4.text, "pointing to missing files: unknown") && Has(m4.json, "\"machine\":{\"memory_modules\":null,\"display\":null,\"hags\":null,\"hvci\":null,\"orphan_vulkan_layers\":null}") &&
+                     !Has(m4.text, "memory module installed") && !Has(m4.text, "main monitor runs") && !Has(m4.text, "Vulkan implicit layer is enabled") && m4.exit_code == 0 && JsonOk(m4.json),
+                 "Test 149.8: with every machine fact unknown the report says unknown and has no machine finding", m4.text);
+
+    FakeDoctorProbe flags;
+    flags.machine.hags = true;
+    flags.machine.hvci = false;
+    const auto m5 = gs::ReadDoctorReport("0.3.2", flags);
+    RecordResult(Has(m5.text, "HAGS: on") && Has(m5.text, "HVCI: off") && Has(m5.json, "\"hags\":true,\"hvci\":false") && !Has(m5.text, "[INFO] HAGS") && !Has(m5.text, "[INFO] HVCI") && m5.exit_code == 0,
+                 "Test 149.9: HAGS and HVCI are only reported, with no advice", m5.text);
+
+    FakeDoctorProbe layer;
+    layer.machine.orphan_vulkan_layers = std::vector<std::string>{"C:\\Users\\Juan\\AppData\\Local\\Gone\\layer.json", "D:\\Old\\other.json"};
+    const auto m6 = gs::ReadDoctorReport("0.3.2", layer);
+    size_t layer_findings = 0;
+    for (size_t p = m6.text.find("[INFO] A Vulkan implicit layer"); p != std::string::npos; p = m6.text.find("[INFO] A Vulkan implicit layer", p + 1)) ++layer_findings;
+    RecordResult(layer_findings == 2 && Has(m6.text, "<usuario>") && Has(m6.text, "D:\\Old\\other.json") && !Has(m6.text, "Juan") && !Has(m6.json, "Juan") &&
+                     Has(m6.json, "\"orphan_vulkan_layers\":[") && m6.exit_code == 0 && JsonOk(m6.json),
+                 "Test 149.10: each orphan Vulkan layer is an info finding and the user name in its path is hidden in the text and the JSON", m6.text + m6.json);
+
+    FakeDoctorProbe none_orphan;
+    none_orphan.machine.orphan_vulkan_layers = std::vector<std::string>{};
+    const auto m7 = gs::ReadDoctorReport("0.3.2", none_orphan);
+    RecordResult(Has(m7.text, "missing files: none") && Has(m7.json, "\"orphan_vulkan_layers\":[]") && !Has(m7.text, "A Vulkan implicit layer"),
+                 "Test 149.11: no orphan layer says none and gives no finding", m7.text);
+
+    // A machine probe that throws leaves the facts unknown; the rest of the report stands.
+    FakeDoctorProbe boom;
+    boom.machine_throw = true;
+    boom.machine.memory_modules = 1u;
+    const auto m8 = gs::ReadDoctorReport("0.3.2", boom);
+    RecordResult(Has(m8.text, "Memory modules: unknown") && !Has(m8.text, "One memory module") && Has(m8.text, "Disks:") && JsonOk(m8.json) && m8.exit_code == 0 && boom.asked == 10,
+                 "Test 149.12: a failing machine probe leaves the facts unknown and the report stands", m8.text);
+
+    // Everything at once still exits 0 (all machine findings are info), and the Rust rule answers the shared vectors' cases.
+    FakeDoctorProbe all;
+    all.machine.memory_modules = 1u;
+    all.machine.display = vegaflow::DoctorDisplay{2560, 1440, 60, 165};
+    all.machine.orphan_vulkan_layers = std::vector<std::string>{"E:\\gone.json"};
+    const auto m9 = gs::ReadDoctorReport("0.3.2", all);
+    uint8_t codes[8] = {};
+    const size_t n_codes = vf_rust_doctor_machine_findings(1, 60, 165, 1, codes, sizeof codes);
+    RecordResult(m9.exit_code == 0 && JsonOk(m9.json) && n_codes == 3 && codes[1] == 1 && codes[3] == 2 && codes[5] == 3 &&
+                     vf_rust_doctor_machine_findings(0, 0, 0, 0, codes, sizeof codes) == 0 && vf_rust_doctor_machine_findings(2, 144, 144, 0, codes, sizeof codes) == 0,
+                 "Test 149.13: every machine finding together keeps exit code 0; the Rust rule gives the same three codes", m9.text);
 }
 
 void Test109() {

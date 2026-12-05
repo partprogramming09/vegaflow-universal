@@ -1,5 +1,6 @@
 #pragma once
-// The real DoctorProbe: reads the disks, shader caches, hardware profile, config.json and process list of this machine.
+// The real DoctorProbe: reads the disks, shader caches, hardware profile, config.json, process list and machine facts (RAM modules,
+// monitor, HAGS, HVCI, Vulkan layers) of this machine.
 
 #include "ports/doctor_probe.hpp"
 
@@ -16,6 +17,7 @@ public:
     std::vector<std::string> RunningProcesses() override;
     std::string ComputerName() override;
     std::string DomainName() override;
+    DoctorMachine ProbeMachine() override;
 };
 
 } // namespace vegaflow::app
