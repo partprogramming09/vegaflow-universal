@@ -84,3 +84,46 @@ Las cuatro siguen limitadas por la GPU: al bajar los píxeles baja el tiempo de 
 - No se midió la temperatura ni hay pausa de enfriamiento aparte (unos 6,5 min entre lanzamientos).
 - La cuenta `lineas_tras_arranque` del registro salió 0 en todos los lanzamientos por un fallo del propio `octo.ps1` (la variable que guarda las líneas escritas se pisaba con su número); se arregló después de esta corrida. No dice si el juego conservó las líneas, pero los FPS de cada condición cambian claramente, así que se aplicaron. En la base M, con el mismo preset, el juego conservó las 29.
 - La nitidez se juzgó a ojo con capturas fijas; el movimiento (donde TAA y FXAA se diferencian más) no se evaluó.
+
+## La opción del daemon (`i1d`, misma noche)
+
+Después de esta medición manual, la variante `fullres85fxaa` se programó como opción del daemon (`unreal_internal_resolution` a 85 dentro del preset automático de Unreal). Esta segunda corrida comprueba que el daemon da la misma ganancia que el `Engine.ini` escrito a mano.
+
+- Condiciones: `daemon0` (daemon con el preset automático y sin resolución interna) y `daemon85fxaa` (el mismo daemon con la opción al 85 %). En las dos, el daemon escribe el bloque en `Engine.ini` y el juego se mide con el daemon encendido.
+- Orden: un lanzamiento de calentamiento (`daemon0`, no cuenta), luego `daemon0`, `daemon85fxaa`, `daemon85fxaa`, `daemon0`, `daemon0` y `daemon85fxaa`. 2 capturas de 120 s por lanzamiento. Modo `Hardware: Legacy Flip` en las 12.
+- El registro de `octo.ps1` contó las líneas en el bloque de cada lanzamiento (30 en `daemon0`, 31 en `daemon85fxaa`) y las encontró de nuevo tras arrancar el juego (60 y 62). Al terminar, `config.json` y `Engine.ini` volvieron con su SHA-256 original.
+- Trabajo `j20261205T034758-fdea89`, salida 0.
+
+| Captura | FPS medio | 1 % Low | 0,1 % Low | Desv. frametime (ms) | Tirones |
+|---|---|---|---|---|---|
+| daemon0 b02c1 | 42,85 | 35,53 | 28,70 | 0,885 | 0 |
+| daemon0 b02c2 | 42,94 | 38,95 | 35,78 | 0,692 | 0 |
+| daemon0 b05c1 | 42,88 | 36,89 | 26,99 | 0,860 | 0 |
+| daemon0 b05c2 | 43,02 | 38,95 | 34,99 | 0,703 | 0 |
+| daemon0 b06c1 | 42,69 | 37,44 | 29,60 | 0,811 | 0 |
+| daemon0 b06c2 | 42,67 | 37,12 | 33,87 | 0,857 | 0 |
+| daemon85fxaa b03c1 | 53,35 | 44,99 | 31,52 | 0,811 | 1 |
+| daemon85fxaa b03c2 | 53,56 | 47,98 | 42,51 | 0,665 | 0 |
+| daemon85fxaa b04c1 | 53,41 | 45,85 | 38,65 | 0,732 | 0 |
+| daemon85fxaa b04c2 | 53,26 | 44,76 | 39,18 | 0,798 | 0 |
+| daemon85fxaa b07c1 | 53,01 | 45,09 | 31,88 | 0,816 | 2 |
+| daemon85fxaa b07c2 | 53,24 | 47,78 | 42,48 | 0,668 | 0 |
+
+`vfregress.py`, con la base hecha por `--make` sobre las 6 capturas `daemon0` (3 lanzamientos): 42,90 FPS, ruido 0,64 % (FPS) y 2,07 % (1 % Low). Avisa de que 3 lanzamientos es poco y de que el ruido del 1 % Low es alto.
+
+| Condición | FPS medio | Cambio FPS | Cambio 1 % Low | Veredicto |
+|---|---|---|---|---|
+| `daemon85fxaa` | 53,31 | +24,27 % (límite −2,56 %) | +23,36 % (límite −8,29 %) | PASS |
+
+Mediana de `MsGPUBusy`: 22,99 ms en `daemon0` y 18,38 ms en `daemon85fxaa` (frame medio de 23,31 y 18,76 ms).
+
+**Qué significa:** la opción del daemon da lo mismo que la edición manual (+24,27 % contra +23,82 %). La diferencia queda dentro del ruido.
+
+**Vigilancia del bloque (`i1w`):** Unreal reescribe `Engine.ini` al arrancar. Para comprobarlo se lanzó el juego dos veces con el daemon encendido, mirando el archivo cada segundo durante 75 s:
+
+- En el primer arranque, el juego tocó el archivo en el segundo 2 y el daemon escribió el bloque en el segundo 3.
+- En el segundo arranque, el juego reescribió el archivo en el segundo 3 y el bloque siguió dentro hasta el final.
+
+El daemon ahora también revisa el bloque cada 3 ciclos durante 40 ciclos, y lo repone como máximo 2 veces si desaparece. En estas corridas no hizo falta reponerlo, así que ese camino solo está probado en las pruebas unitarias (146.6 y 146.7).
+
+**Límites de esta corrida:** los mismos de arriba. Además, son 3 lanzamientos por condición y no se juzgó la imagen de nuevo: es la misma variante FXAA al 85 %.

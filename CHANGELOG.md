@@ -13,7 +13,11 @@ One window instead of two: a double-click now opens the window that asks the dae
 ### Removed
 - `--gui-local` (the old in-process window that asked for administrator rights and applied changes itself). Passing it is now an unknown-option error (exit code 2), like any other option that does not exist.
 
+### Added
+- Unreal Engine preset: optional internal resolution, `unreal_internal_resolution` in `config.json` (0 = off, the default; 50 to 100 percent), with `unreal_resolution_upscaler` choosing FXAA (default) or TAAU. It needs `auto_engine_presets`. At 85 with FXAA it gave +24% average FPS in Octopath Traveler II on the Vega 6 test laptop.
+
 ### Fixed
+- The automatic Unreal Engine preset now survives the game rewriting `Engine.ini` at start: the daemon checks for its marker in the file instead of trusting the `.vegaflow.bak` copy, and puts the block back at most twice per game session.
 - A double-click no longer leaves a black console window open behind the window; starting `--gui` from a terminal keeps that terminal.
 
 ## [0.3.3] - 2026-12-04
