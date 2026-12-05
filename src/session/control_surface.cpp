@@ -453,6 +453,7 @@ Reject ControlSurface::Config(const ipc::Request& request) {
             const bool holds = config_.poll_interval_ms == factory.poll_interval_ms && config_.restrict_game_cpu_sets == factory.restrict_game_cpu_sets &&
                                config_.memory.min_free_ram_mb == factory.memory.min_free_ram_mb && config_.memory.min_standby_mb == factory.memory.min_standby_mb &&
                                config_.memory.cooldown_seconds == factory.memory.cooldown_seconds &&
+                               config_.unreal_internal_resolution == factory.unreal_internal_resolution &&
                                config_.process_policy.heavy_work_as_game == factory.process_policy.heavy_work_as_game;
             return saved && holds ? Reject::None : Reject::Refused;
         }
