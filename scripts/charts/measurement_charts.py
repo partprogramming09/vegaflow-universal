@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenera los PNG de docs/measurements/img/ (informes de Octopath Traveler II).
+"""Regenera los PNG de docs/measurements/img/ (gráficas de los informes fechados).
 
 Uso:  python3 scripts/charts/measurement_charts.py      (requiere matplotlib)
 
@@ -250,7 +250,26 @@ def chart_i1():
            "calentamiento que no cuenta · fuente: 2026-12-04-i1-resolucion.md. Menos resolución = imagen menos nítida.")
 
 
+# --- 2026-12-04: A3a prototipo WebView2 frente a la ventana Win32 -------------
+def chart_webview2():
+    # MB copiados de 2026-12-04-webview2-prototipo.md (trabajo gui-mem y webproto, laptop, ventana abierta).
+    win32_ws, win32_pv = 26.39, 6.54
+    web_ws, web_pv = 309.38, 67.78
+    fig, ((a1, a2),) = make_fig("La ventana WebView2 ocupa unas 12 veces la memoria de la ventana Win32 actual "
+                                "(working set) y unas 10 veces la privada", 2.5, ncols=2)
+    rows_ws = [row("Win32/GDI\n(--gui, 1 proceso)", win32_ws, color=GRAY, text=f"{win32_ws:.1f} MB"),
+               row("WebView2\n(exe + 6 msedgewebview2)", web_ws, color=BLUE, text=f"{web_ws:.1f} MB")]
+    rows_pv = [row("Win32/GDI", win32_pv, color=GRAY, text=f"{win32_pv:.1f} MB"),
+               row("WebView2", web_pv, color=BLUE, text=f"{web_pv:.1f} MB")]
+    panel(a1, rows_ws, "Working set total", unit="MB", xmax=380)
+    panel(a2, rows_pv, "Privado (working set privado)", unit="MB", xmax=85)
+    hide_ylabels(a2)
+    finish(fig, "webview2-prototipo.png",
+           "2026-12-04 · laptop de pruebas, WebView2 Runtime 158.0.4370.61, daemon de prueba con --observe · "
+           "fuente: 2026-12-04-webview2-prototipo.md. Una lectura por ventana tras asentarse; escalas distintas por panel.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
-              chart_i1):
+              chart_i1, chart_webview2):
         f()
