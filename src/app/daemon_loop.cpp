@@ -62,28 +62,39 @@ int RunDaemon(
         std::cout << "[WARN] MODO SEGURO ACTIVO (" << safe_reason << "): "
                   << "Arrancando sin aplicar ajustes del sistema. Usa --restore-registry si necesitas revertir.\n";
     } else {
-        gfx.DxgiFlip().MigrateLegacyPreferences(false);
+        const session::StartupTweaks startup = session::PlanStartupTweaks(safe_mode, config);
+        if (startup.migrate_prefs) gfx.DxgiFlip().MigrateLegacyPreferences(false);
         // E2.2: opt-in in config.json.
-        if (config.auto_game_dvr_off) gfx.Display().SetGameDvrCaptureDisabled(true, false);
-        if (config.auto_power_profile && gfx.PowerMode()) {
+        if (startup.game_dvr_off) gfx.Display().SetGameDvrCaptureDisabled(true, false);
+        if (startup.power_profile && gfx.PowerMode()) {
             gfx.PowerMode()->SetApuLaptopPowerProfile(true, policy, false);
         }
     }
+
+    // The ONE way back, shared by --once and the daemon's cleanup; what it puts back is decided by session::PlanShutdownReverts.
+    auto apply_reverts = [&](bool ipc_active) {
+        const session::ShutdownReverts plan = session::PlanShutdownReverts(safe_mode, game_active, ipc_active);
+        if (plan.session_report) {
+            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
+        }
+        if (plan.cpu_affinity) cpu_orchestrator.RestoreAll(false);
+        if (plan.priority_separation) gfx.KernelScheduler().SetDynamicPrioritySeparation(0x02, false);
+        if (plan.system_tweaks) {
+            if (gfx.PowerMode()) gfx.PowerMode()->RestoreIfApplied(policy, false);
+            gfx.Display().RestoreGameDvrCapture(false);
+            // Restores the registry (GameDVR, AMD driver, MPO, MMCSS, priority, paging) to its state before VegaFlow.
+            const bool registry_restored = gfx.RestoreAllRegistryBackups();
+            std::cout << "[INFO] Registry values restored to their original state: " << (registry_restored ? "yes" : "partially or not (see --restore-registry)") << "\n";
+        }
+    };
 
     if (once_mode) {
         if (!safe_mode) {
             RunSingleIteration(
                 config, file_system, hw, cpu_orchestrator, mem_mgr,
                 game_active, active_game_pid, active_game_exe, active_game_api, active_game_hwnd);
-            if (game_active) {
-                SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
-                cpu_orchestrator.RestoreAll(false);
-                gfx.KernelScheduler().SetDynamicPrioritySeparation(0x02, false);
-            }
-            if (gfx.PowerMode()) gfx.PowerMode()->RestoreIfApplied(policy, false);
-            gfx.Display().RestoreGameDvrCapture(false);
-            gfx.RestoreAllRegistryBackups();
         }
+        apply_reverts(false);  // safe mode plans nothing, so it still changes nothing
         return 0;
     }
 
@@ -165,7 +176,7 @@ int RunDaemon(
             nullptr, nullptr, nullptr, check_adapters);
         // The iteration re-reads the hardware when the adapters change, and a power-source change recomputes the
         // static policy; the tweaks and telemetry follow it.
-        if (wake.power || hw.adapter_signature != prev_sig || hw.user_gpu_pref != prev_pref) {
+        if (session::ShouldRebindPolicy(wake.power, prev_sig, hw.adapter_signature, prev_pref, hw.user_gpu_pref)) {
             policy = HardwareProfiler::BuildOptimizationPolicy(hw);
             gfx.Rebind(hw, policy);
             mem_mgr.SetTargetLuid(hw.primary_gpu.luid);
@@ -200,19 +211,7 @@ int RunDaemon(
     const bool ipc_active = control != nullptr;
     stop_ipc();
     std::cout << "\n[INFO] Shutdown signal received. Cleaning up resources...\n";
-    const session::ShutdownReverts plan = session::PlanShutdownReverts(safe_mode, game_active, ipc_active);
-    if (plan.session_report) {
-        SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, "logs/session_reports.log");
-    }
-    if (plan.cpu_affinity) cpu_orchestrator.RestoreAll(false);
-    if (plan.priority_separation) gfx.KernelScheduler().SetDynamicPrioritySeparation(0x02, false);
-    if (plan.system_tweaks) {
-        if (gfx.PowerMode()) gfx.PowerMode()->RestoreIfApplied(policy, false);
-        gfx.Display().RestoreGameDvrCapture(false);
-        // Restores the registry (GameDVR, AMD driver, MPO, MMCSS, priority, paging) to its state before VegaFlow.
-        const bool registry_restored = gfx.RestoreAllRegistryBackups();
-        std::cout << "[INFO] Registry values restored to their original state: " << (registry_restored ? "yes" : "partially or not (see --restore-registry)") << "\n";
-    }
+    apply_reverts(ipc_active);
     };
 
     session::RunWakeLoop(event_source, SteadyClock::Instance(), config.poll_interval_ms, hooks);

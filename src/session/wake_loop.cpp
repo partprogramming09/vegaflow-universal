@@ -84,6 +84,19 @@ ShutdownReverts PlanShutdownReverts(bool safe_mode, bool game_active, bool ipc_a
     return r;
 }
 
+bool ShouldRebindPolicy(bool power_wake, uint64_t prev_adapter_signature, uint64_t adapter_signature, uint8_t prev_gpu_pref, uint8_t gpu_pref) {
+    return power_wake || adapter_signature != prev_adapter_signature || gpu_pref != prev_gpu_pref;
+}
+
+StartupTweaks PlanStartupTweaks(bool safe_mode, const app::AppConfig& config) {
+    StartupTweaks t;
+    if (safe_mode) return t;
+    t.migrate_prefs = true;
+    t.game_dvr_off = config.auto_game_dvr_off;
+    t.power_profile = config.auto_power_profile;
+    return t;
+}
+
 bool SafeModeAfterGiveBack(bool safe_mode, bool observe_only, bool restore_succeeded) {
     if (observe_only) return safe_mode;
     return restore_succeeded ? false : safe_mode;

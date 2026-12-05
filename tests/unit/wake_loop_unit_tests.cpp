@@ -292,4 +292,41 @@ void Test196() {
     RecordResult(ok, "Test 196: GiveBackAll never clears --observe, still clears abnormal-exit safe mode (pure)");
 }
 
+// The rule that rebuilds the static policy: a power wake, a new adapter set or a changed GPU preference (pure).
+void Test209() {
+    struct Row { bool power; uint64_t prev_sig, sig; uint8_t prev_pref, pref; bool expect; const char* why; };
+    const Row rows[] = {
+        {false, 7, 7, 1, 1, false, "nothing changed"},
+        {true,  7, 7, 1, 1, true,  "power-source wake"},
+        {false, 7, 9, 1, 1, true,  "adapter signature changed"},
+        {false, 7, 7, 1, 2, true,  "user GPU preference changed"},
+        {true,  7, 9, 1, 2, true,  "all three at once"},
+    };
+    for (const Row& r : rows) {
+        RecordResult(ShouldRebindPolicy(r.power, r.prev_sig, r.sig, r.prev_pref, r.pref) == r.expect,
+                     std::string("Test 209: rebind the policy? ") + r.why + " (pure)");
+    }
+}
+
+// What the daemon applies by itself at start-up: safe mode none; otherwise the migration always and the two opt-ins by config (pure).
+void Test210() {
+    struct Row { bool safe, dvr, power; bool migrate, expect_dvr, expect_power; const char* why; };
+    const Row rows[] = {
+        {true,  true,  true,  false, false, false, "safe mode turns everything off, opt-ins included"},
+        {true,  false, false, false, false, false, "safe mode without opt-ins"},
+        {false, false, false, true,  false, false, "normal start, no opt-ins: only the migration"},
+        {false, true,  false, true,  true,  false, "Game DVR opt-in only"},
+        {false, false, true,  true,  false, true,  "power profile opt-in only"},
+        {false, true,  true,  true,  true,  true,  "both opt-ins"},
+    };
+    for (const Row& r : rows) {
+        app::AppConfig config;
+        config.auto_game_dvr_off = r.dvr;
+        config.auto_power_profile = r.power;
+        const StartupTweaks t = PlanStartupTweaks(r.safe, config);
+        RecordResult(t.migrate_prefs == r.migrate && t.game_dvr_off == r.expect_dvr && t.power_profile == r.expect_power,
+                     std::string("Test 210: start-up tweaks: ") + r.why + " (pure)");
+    }
+}
+
 } // namespace vftest
