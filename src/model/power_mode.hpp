@@ -7,11 +7,11 @@ namespace vegaflow {
 // Values are those of EFFECTIVE_POWER_MODE (V2); -1 means Windows gave no answer (before 1903, or no callback yet).
 inline const char* EffectivePowerModeText(int mode) {
     switch (mode) {
-    case 0: return "Ahorro de batería";
-    case 1: return "Mejor batería";
+    case 0: return "Ahorro de bater\u00eda";
+    case 1: return "Mejor bater\u00eda";
     case 2: return "Equilibrado";
     case 3: return "Mejor rendimiento";
-    case 4: return "Máximo rendimiento";
+    case 4: return "M\u00e1ximo rendimiento";
     case 5: return "Modo juego";
     case 6: return "Realidad mixta";
     case -1: return "no disponible";
