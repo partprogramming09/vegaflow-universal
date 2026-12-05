@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "model/heat_report.hpp"
 #include "ports/memory_probe.hpp"
 #include "session/config.hpp"
 
@@ -22,11 +23,13 @@ std::filesystem::path ResolveSessionLogPath(const std::string& file_path, const 
 // Appends one session block. Rotates first if the file is over kSessionLogMaxBytes. A named mutex (Local\VegaFlowLog)
 // serializes the GUI and the daemon. Returns false, without throwing, when the log cannot be written.
 // power_mode: the EFFECTIVE_POWER_MODE value (-1 = unknown), written as words (model/power_mode.hpp); no default, so no caller forgets it.
+// heat: the session's heat verdict, written as the "Calor:" line (model/heat_report.hpp); no default either.
 bool SaveSessionReportToFile(
     const std::string& game_name,
     const std::string& api_name,
     uint32_t pid,
     int power_mode,
+    const HeatReport& heat,
     const std::string& file_path = kSessionLogDefaultPath);
 
 // F3.3: appends one "[WARN] ..." line to the session log under the same lock; false, without throwing, if it cannot.

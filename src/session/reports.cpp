@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "model/heat_report.hpp"
 #include "model/power_mode.hpp"
 #include "ports/config_location.hpp"
 #include "ports/text_convert.hpp"
@@ -116,6 +117,7 @@ bool SaveSessionReportToFile(
     const std::string& api_name,
     uint32_t pid,
     int power_mode,
+    const HeatReport& heat,
     const std::string& file_path) {
     try {
         const std::wstring exe_dir = ExecutableDirectory();
@@ -143,6 +145,7 @@ bool SaveSessionReportToFile(
               << " Target PID            : " << pid << "\n"
               << " Render API            : " << api << "\n"
               << " Modo de energ\u00eda       : " << EffectivePowerModeText(power_mode) << "\n"
+              << " Calor                 : " << HeatLineText(heat) << "\n"
               << "========================================================\n\n";
         const std::string text = block.str();
 

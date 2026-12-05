@@ -260,6 +260,7 @@ int main() {
         {161, vftest::Test161},  // F5.3/F5.4 Epic and GOG folders through SandboxGuard
         {149, vftest::Test149},  // F4.3 doctor reads through DoctorProbe (was 144 before merging F4.2)
         {215, vftest::Test215},  // F2 effective power mode words (pure)
+        {216, vftest::Test216},  // F3 heat line of the session report (pure)
     };
     for (const auto& [number, run] : tests) {
         try {

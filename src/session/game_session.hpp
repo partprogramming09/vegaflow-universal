@@ -113,6 +113,11 @@ struct GameSessionEnvironment {
     virtual void EvaluateUmaGuard(const ApuOptimizationPolicy& live_policy, const std::vector<uint32_t>& bg_pids) = 0;
 
     virtual void SaveSessionReport(const std::string& exe_utf8, const std::string& api_name, uint32_t pid) = 0;
+
+    // F3: heat sampling for the session report. A new game zeroes the counts; every cycle with a game takes one sample.
+    // No-ops by default: the fakes of the tests have nothing to sample.
+    virtual void BeginHeatSampling() {}
+    virtual void SampleHeat() {}
 };
 
 void RunGameSessionCycle(

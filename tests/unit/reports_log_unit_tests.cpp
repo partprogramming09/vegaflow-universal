@@ -23,6 +23,9 @@ namespace fs = std::filesystem;
 using vegaflow::app::kSessionLogMaxBytes;
 using vegaflow::app::ResolveSessionLogPath;
 using vegaflow::app::SaveSessionReportToFile;
+using vegaflow::HeatLineText;
+using vegaflow::HeatReport;
+using vegaflow::HeatVerdict;
 
 std::string ReadAll(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
@@ -75,7 +78,7 @@ void Test112() {
     // Row 6: 2 MB + 1 byte is rotated to .log.1; the new file starts with the current line only.
     fs::create_directories(log.parent_path(), ec);
     WriteBytes(log, kBig, 'a');
-    const bool saved6 = SaveSessionReportToFile("RotateGame", "DirectX 12", 4242, -1, log.string());
+    const bool saved6 = SaveSessionReportToFile("RotateGame", "DirectX 12", 4242, -1, HeatReport{}, log.string());
     const std::string fresh = ReadAll(log);
     check(saved6 && SizeOf(log1) == kBig && fresh.find("Session Report: RotateGame") != std::string::npos &&
               fresh.find("aaaa") == std::string::npos && SizeOf(log) < 1024,
@@ -84,32 +87,32 @@ void Test112() {
     // Row 7: an existing .log.1 is replaced, not appended to, so it does not grow.
     WriteBytes(log, kBig, 'b');
     WriteBytes(log1, 10, 'o');
-    SaveSessionReportToFile("RotateAgain", "DirectX 11", 1, -1, log.string());
+    SaveSessionReportToFile("RotateAgain", "DirectX 11", 1, -1, HeatReport{}, log.string());
     check(SizeOf(log1) == kBig && ReadAll(log1).compare(0, 4, "bbbb") == 0 && ReadAll(log).find("RotateAgain") != std::string::npos,
           ".log.1 replaced");
 
     // Edge: exactly 2 MB is not over the limit, so it is not rotated.
     fs::remove(log1, ec);
     WriteBytes(log, kSessionLogMaxBytes, 'c');
-    SaveSessionReportToFile("NoRotate", "", 2, -1, log.string());
+    SaveSessionReportToFile("NoRotate", "", 2, -1, HeatReport{}, log.string());
     check(!fs::exists(log1) && SizeOf(log) > kSessionLogMaxBytes, "exactly 2MB stays");
 
     // Row 8: a folder that cannot be created (its parent is a file) returns false and does not throw.
     const fs::path blocker = dir / "not_a_folder";
     { std::ofstream(blocker) << "x"; }
     bool threw8 = false, saved8 = true;
-    try { saved8 = SaveSessionReportToFile("G", "", 3, -1, (blocker / "logs" / "s.log").string()); } catch (...) { threw8 = true; }
+    try { saved8 = SaveSessionReportToFile("G", "", 3, -1, HeatReport{}, (blocker / "logs" / "s.log").string()); } catch (...) { threw8 = true; }
     check(!threw8 && !saved8, "unwritable folder");
 
     // Row 10: an empty name and a 10 000-character name give bounded lines; a newline in the name cannot add a line.
     const fs::path log10 = dir / "bounded.log";
-    SaveSessionReportToFile("", "", 5, -1, log10.string());
+    SaveSessionReportToFile("", "", 5, -1, HeatReport{}, log10.string());
     const std::string empty_name = ReadAll(log10);
     fs::remove(log10, ec);
-    SaveSessionReportToFile(std::string(10000, 'x'), std::string(10000, 'y'), 6, -1, log10.string());
+    SaveSessionReportToFile(std::string(10000, 'x'), std::string(10000, 'y'), 6, -1, HeatReport{}, log10.string());
     const uint64_t huge_size = SizeOf(log10);
     fs::remove(log10, ec);
-    SaveSessionReportToFile("evil\nINJECTED LINE\r\n", "", 7, -1, log10.string());
+    SaveSessionReportToFile("evil\nINJECTED LINE\r\n", "", 7, -1, HeatReport{}, log10.string());
     const std::string evil = ReadAll(log10);
     check(empty_name.find("(unknown)") != std::string::npos && huge_size < 2000 && evil.find("\nINJECTED LINE") == std::string::npos,
           "bounded name");
@@ -121,11 +124,11 @@ void Test112() {
     check(ResolveSessionLogPath("build/x.log", L"C:\\VegaFlow") == fs::path("build/x.log"), "custom relative path untouched");
     check(ResolveSessionLogPath("C:\\other\\x.log", L"C:\\VegaFlow") == fs::path("C:\\other\\x.log"), "absolute path untouched");
 
-    // Row 9: two writers (GUI and daemon) never leave a half line: every block is 9 whole lines about one name.
+    // Row 9: two writers (GUI and daemon) never leave a half line: every block is 10 whole lines about one name.
     const fs::path log9 = dir / "shared.log";
     constexpr int kPerThread = 60;
     auto writer = [&](const std::string& tag) {
-        for (int i = 0; i < kPerThread; ++i) SaveSessionReportToFile(tag + std::to_string(i), "DirectX 12", static_cast<uint32_t>(i), -1, log9.string());
+        for (int i = 0; i < kPerThread; ++i) SaveSessionReportToFile(tag + std::to_string(i), "DirectX 12", static_cast<uint32_t>(i), -1, HeatReport{}, log9.string());
     };
     std::thread t1(writer, "A"), t2(writer, "B");
     t1.join();
@@ -137,24 +140,38 @@ void Test112() {
         lines.push_back(shared.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos));
         pos = nl == std::string::npos ? shared.size() : nl + 1;
     }
-    bool blocks_ok = lines.size() == static_cast<size_t>(2 * kPerThread * 9);
-    for (size_t b = 0; blocks_ok && b + 9 <= lines.size(); b += 9) {
+    bool blocks_ok = lines.size() == static_cast<size_t>(2 * kPerThread * 10);
+    for (size_t b = 0; blocks_ok && b + 10 <= lines.size(); b += 10) {
         const size_t at = lines[b].find("Session Report: ");
         const std::string name = at == std::string::npos ? "?" : lines[b].substr(at + 16);
-        blocks_ok = lines[b][0] == '[' && lines[b + 2] == " VEGAFLOW SESSION REPORT: " + name && lines[b + 8].empty();
+        blocks_ok = lines[b][0] == '[' && lines[b + 2] == " VEGAFLOW SESSION REPORT: " + name && lines[b + 9].empty();
     }
     check(blocks_ok, "two writers keep whole blocks");
 
     // The power mode (EFFECTIVE_POWER_MODE number) is written as words; -1 and an unknown number have their own words.
     const fs::path mode_log = dir / "mode.log";
-    SaveSessionReportToFile("ModeGame", "DirectX 12", 8, 2, mode_log.string());
-    SaveSessionReportToFile("ModeGame", "DirectX 12", 9, -1, mode_log.string());
-    SaveSessionReportToFile("ModeGame", "DirectX 12", 10, 99, mode_log.string());
+    SaveSessionReportToFile("ModeGame", "DirectX 12", 8, 2, HeatReport{}, mode_log.string());
+    SaveSessionReportToFile("ModeGame", "DirectX 12", 9, -1, HeatReport{}, mode_log.string());
+    SaveSessionReportToFile("ModeGame", "DirectX 12", 10, 99, HeatReport{}, mode_log.string());
     const std::string mode_text = ReadAll(mode_log);
     check(mode_text.find(" Modo de energ\u00eda       : Equilibrado\n") != std::string::npos &&
               mode_text.find(" Modo de energ\u00eda       : no disponible\n") != std::string::npos &&
               mode_text.find(" Modo de energ\u00eda       : desconocido\n") != std::string::npos,
           "the session report names the power mode");
+
+    // F3: the heat verdict is one "Calor" line; an empty HeatReport (no samples) says there was no data.
+    const fs::path heat_log = dir / "heat.log";
+    HeatReport hot;
+    hot.verdict = HeatVerdict::Heat;
+    hot.fraction = 0.5;
+    hot.samples = 20;
+    hot.has_thermal_zone = true;
+    SaveSessionReportToFile("HeatGame", "DirectX 12", 11, -1, hot, heat_log.string());
+    SaveSessionReportToFile("HeatGame", "DirectX 12", 12, -1, HeatReport{}, heat_log.string());
+    const std::string heat_text = ReadAll(heat_log);
+    check(heat_text.find(" Calor                 : " + HeatLineText(hot) + "\n") != std::string::npos &&
+              heat_text.find(" Calor                 : " + HeatLineText(HeatReport{}) + "\n") != std::string::npos,
+          "the session report has a Calor line");
 
     // F3.3: a notice lands in the log as one "[WARN]" line, with newlines inside it flattened.
     const fs::path notice_log = dir / "notice.log";

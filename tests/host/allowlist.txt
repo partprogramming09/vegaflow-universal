@@ -136,6 +136,7 @@ test tests/unit/config_unit_tests.cpp
 exclude tests/unit/cpu_topology_unit_tests.cpp link
 test tests/unit/doctor_unit_tests.cpp
 test tests/unit/power_mode_text_unit_tests.cpp
+test tests/unit/heat_report_unit_tests.cpp
 exclude tests/unit/dxvk_unit_tests.cpp link
 exclude tests/unit/factory_settings_unit_tests.cpp link
 exclude tests/unit/game_actions_adversarial_unit_tests.cpp link
