@@ -87,10 +87,11 @@ void RecheckUnrealPreset(
     }
     if (now.engine_preset_block_present) return;
     if (now.primary_exe_path.empty()) now.primary_exe_path = w.game_path;
+    // Apply reports nothing back, so a failed write still spends a try: the bound on writes holds either way.
     env.ApplyEngineUmaPreset(now, w.policy, w.pool_mb);
     --w.reapplies_left;
     if (audit_cb) {
-        audit_cb("[ENGINE] Unreal borró el bloque de Engine.ini; se repone (" +
+        audit_cb("[ENGINE] Unreal borró el bloque de Engine.ini; se intenta reponer (" +
                  std::to_string(kUnrealPresetMaxReapplies - w.reapplies_left) + "/" +
                  std::to_string(kUnrealPresetMaxReapplies) + ")");
     }
