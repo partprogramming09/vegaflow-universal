@@ -136,7 +136,7 @@ void Test10() {
         const std::string test_log_path = "build/test_session_report.log";
         std::error_code ec;
         std::filesystem::remove(test_log_path, ec);
-        bool save_ok = vegaflow::app::SaveSessionReportToFile("TestGame_DX12", "DirectX 12", 1234, test_log_path);
+        bool save_ok = vegaflow::app::SaveSessionReportToFile("TestGame_DX12", "DirectX 12", 1234, -1, test_log_path);
 
         bool file_exists_and_non_empty = false;
         bool no_fps_fields = false;

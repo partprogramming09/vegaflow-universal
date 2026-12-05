@@ -19,6 +19,7 @@
 #include "ports/text_convert.hpp"
 #include "windows/device_probe.hpp"
 #include "windows/power.hpp"
+#include "windows/power_mode.hpp"
 #include "windows/registry.hpp"
 #include "windows/system_counters.hpp"
 
@@ -141,7 +142,7 @@ public:
     }
 
     void SaveSessionReport(const std::string& exe_utf8, const std::string& api_name, uint32_t pid) override {
-        SaveSessionReportToFile(exe_utf8, api_name, pid, "logs/session_reports.log");
+        SaveSessionReportToFile(exe_utf8, api_name, pid, EffectivePowerModeNow(), "logs/session_reports.log");
     }
 
 private:

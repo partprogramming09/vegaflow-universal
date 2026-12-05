@@ -40,6 +40,8 @@ struct DoctorMachine {
     std::optional<bool> hvci;               // Memory integrity (hypervisor-enforced code integrity)
     // Enabled Vulkan implicit layers whose .json is gone (UTF-8 paths); nullopt when the registry could not be read.
     std::optional<std::vector<std::string>> orphan_vulkan_layers;
+    // EFFECTIVE_POWER_MODE (words: model/power_mode.hpp); -1 when Windows gave no answer.
+    int effective_power_mode = -1;
 };
 
 } // namespace vegaflow
