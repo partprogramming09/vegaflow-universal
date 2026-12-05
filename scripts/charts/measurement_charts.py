@@ -328,7 +328,26 @@ def chart_recortes_niveles():
            "daemon apagado, ABBA de 2 lanzamientos por condición · fuente: 2026-12-05-recortes-niveles.md.")
 
 
+def chart_tope_fps():
+    # (FPS medio, 1 % Low) de las 6 capturas por condición; copiado de 2026-12-05-tope-fps.md
+    caps = [("Preset completo", GRAY, [(42.18, 34.12), (42.26, 36.59), (42.02, 35.31), (42.14, 37.38),
+                                       (42.16, 36.98), (42.19, 36.69)]),
+            ("Con t.MaxFPS=39", BLUE, [(42.00, 36.81), (42.01, 37.23), (42.24, 35.43), (42.53, 37.85),
+                                       (41.88, 33.86), (42.00, 34.71)])]
+
+    def rows(i):
+        return [row(lb, statistics.mean(v), min(v), max(v), c)
+                for lb, c, cs in caps for v in [[x[i] for x in cs]]]
+    fig, ((a1, a2),) = make_fig("t.MaxFPS=39 en Engine.ini no limita: sigue en 42 FPS", 3, ncols=2)
+    panel(a1, rows(0), "FPS medio (6 × 120 s; bigote: rango)", xmax=50)
+    panel(a2, rows(1), "1 % Low", xmax=50)
+    hide_ylabels(a2)
+    finish(fig, "tope-fps.png",
+           "2026-12-05 · Octopath Traveler II, D3D11, preset completo con y sin t.MaxFPS=39, daemon apagado, "
+           "ABBA de 3 lanzamientos por condición · fuente: 2026-12-05-tope-fps.md.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
-              chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles):
+              chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps):
         f()
