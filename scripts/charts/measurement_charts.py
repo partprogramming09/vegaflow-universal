@@ -347,7 +347,33 @@ def chart_tope_fps():
            "ABBA de 3 lanzamientos por condición · fuente: 2026-12-05-tope-fps.md.")
 
 
+def chart_calor():
+    # Series temporal (no barras): la pregunta es si el límite baja de 100 en algún momento de la sesión.
+    data = list(csv.DictReader(open(MEAS / "assets/2026-12-05-calor-octopath/heatlog.csv")))
+    t = [float(r["t_s"]) / 60 for r in data]
+    fig, ((a1,), (a2,)) = make_fig("15 min de Octopath a 73–83 °C: ninguna muestra con límite térmico ni de rendimiento",
+                                   7, ratios=[1, 1])
+    a1.plot(t, [float(r["temp_k"]) - 273.15 for r in data], color=BLUE, lw=1.6)
+    a1.set_ylim(60, 100)
+    a1.set_title("Temperatura de la zona térmica (°C)", fontsize=12, color=INK, loc="left", pad=8)
+    for key, label, color in (("passive_limit", "% Passive Limit", BLUE), ("perf_limit", "% Performance Limit", GRAY)):
+        a2.plot(t, [float(r[key]) for r in data], color=color, lw=1.6, label=label)
+    a2.set_ylim(0, 110)
+    a2.legend(loc="lower right", fontsize=10, frameon=False)
+    a2.set_title("Límites (100 = sin límite; el aviso cuenta las muestras < 100)", fontsize=12, color=INK, loc="left", pad=8)
+    for ax in (a1, a2):
+        ax.set_xlim(0, 15)
+        ax.tick_params(labelsize=10, colors=MUTED)
+        ax.grid(color="#e6e8eb", zorder=0)
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+    a2.set_xlabel("minutos", fontsize=11, color=MUTED)
+    finish(fig, "calor-octopath.png",
+           "2026-12-05 · Octopath Traveler II, D3D11, daemon apagado, 450 muestras PDH cada 2 s · "
+           "fuente: assets/2026-12-05-calor-octopath/heatlog.csv.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
-              chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps):
+              chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor):
         f()
