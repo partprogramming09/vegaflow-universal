@@ -18,6 +18,7 @@
 #include "session/reports.hpp"
 #include "windows/power.hpp"
 #include "windows/power_mode.hpp"
+#include "windows/thermal_counters.hpp"
 #include "model/power_mode.hpp"
 #include "windows/registry.hpp"
 #include "windows/safe_file_system.hpp"
@@ -76,7 +77,7 @@ int RunDaemon(
     auto apply_reverts = [&](bool ipc_active) {
         const session::ShutdownReverts plan = session::PlanShutdownReverts(safe_mode, game_active, ipc_active);
         if (plan.session_report) {
-            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, EffectivePowerModeNow(), "logs/session_reports.log");
+            SaveSessionReportToFile(WideToUtf8(active_game_exe), active_game_api, active_game_pid, EffectivePowerModeNow(), CurrentHeatReport(), "logs/session_reports.log");
         }
         if (plan.cpu_affinity) cpu_orchestrator.RestoreAll(false);
         if (plan.priority_separation) gfx.KernelScheduler().SetDynamicPrioritySeparation(0x02, false);

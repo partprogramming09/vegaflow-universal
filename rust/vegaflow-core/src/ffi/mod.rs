@@ -27,6 +27,10 @@ pub use doctor::*;
 mod memory_compression;
 pub use memory_compression::*;
 
+// F3
+mod thermal;
+pub use thermal::*;
+
 // E2.7
 mod config_live;
 pub use config_live::*;

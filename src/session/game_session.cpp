@@ -298,7 +298,9 @@ void RunGameSessionCycle(
 
         if (is_new_game) {
             hw.last_game_disk = device_probe.ProbeDiskType(game.full_path);
+            env.BeginHeatSampling();
         }
+        env.SampleHeat();
 
         uint64_t live_vram_budget = 0;
         uint64_t live_vram_usage = 0;
