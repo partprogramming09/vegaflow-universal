@@ -2,6 +2,7 @@
 // orders, what is read and when (fake clock), the bounded order queue and the "no connection" behaviour.
 // Called by tests/test_main.cpp; see tests/test_support.hpp.
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -548,6 +549,21 @@ void Test203() {
     const std::string up = quiet.StatusLine(6);
     RecordResult(down.find("Conectando") != std::string::npos && quiet.LinkUp() && up == "Conectado con el daemon",
                  "Test 203b: link down = banner; link up with an empty last action = 'Conectado con el daemon', never the banner");
+}
+
+// SnapOf is the inverse of ReadOp for every snapshot; an op that is not a read answers nothing.
+void Test211() {
+    bool round_trip = true;
+    for (size_t i = 0; i < kSnapCount; ++i) {
+        const Snap snap = static_cast<Snap>(i);
+        const std::optional<Snap> back = SnapOf(ReadOp(snap));
+        round_trip = round_trip && back.has_value() && *back == snap;
+    }
+    RecordResult(round_trip, "Test 211: SnapOf(ReadOp(snap)) gives the same snapshot for all six (pure)");
+    const ipc::Op writes[] = {ipc::Op::SetSetting, ipc::Op::PurgeMemory, ipc::Op::GiveBackAll, ipc::Op::ShutdownDaemon};
+    bool none = true;
+    for (ipc::Op op : writes) none = none && !SnapOf(op).has_value();
+    RecordResult(none, "Test 211b: an order that is not a read maps to no snapshot (pure)");
 }
 
 } // namespace vftest

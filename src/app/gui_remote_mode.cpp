@@ -26,6 +26,7 @@
 #include "app/system_reads.hpp"
 #include "session/gui_prefs.hpp"
 #include "session/remote_cache.hpp"
+#include "session/remote_dashboard.hpp"
 #include "session/remote_lifecycle.hpp"
 #include "session/system_info.hpp"
 #include "session/welcome.hpp"
@@ -44,6 +45,7 @@ using session::remote::LinkFailure;
 using session::remote::OrderBuild;
 using session::remote::RemoteCache;
 using session::remote::Snap;
+using session::remote::SnapOf;
 
 constexpr DWORD kReadTimeoutMs = 3000;
 constexpr DWORD kWriteTimeoutMs = 8000; // a purge or a restore may take a while inside the daemon loop
@@ -62,13 +64,6 @@ LinkFailure ToFailure(IpcClientError e) {
         case IpcClientError::Broken: return LinkFailure::Broken;
     }
     return LinkFailure::Broken;
-}
-
-std::optional<Snap> SnapOf(ipc::Op op) {
-    for (size_t i = 0; i < session::remote::kSnapCount; ++i) {
-        if (session::remote::ReadOp(static_cast<Snap>(i)) == op) return static_cast<Snap>(i);
-    }
-    return std::nullopt;
 }
 
 // Everything the transport thread touches lives here, behind a shared_ptr that the thread itself holds: if the window closes while a
@@ -274,13 +269,16 @@ GuiDashboardData ToDashboard(const StatusSnapshot& s, LocalInfo& li, IdleVram& i
     d.free_ram_mb = s.free_ram_mb;
     d.standby_ram_mb = s.standby_ram_mb;
     d.modified_ram_mb = s.modified_ram_mb;
-    d.vram_local_used_mb = s.vram_local_used_mb;
-    d.vram_local_budget_mb = s.vram_local_budget_mb;
-    if (s.vram_local_budget_mb == 0) {  // the daemon sent no GPU numbers (no game running): read them in this process
+    // The daemon sent no GPU numbers when no game runs: DashboardVram reads them in this process only then.
+    const session::remote::VramMb vram = session::remote::DashboardVram(s, [&] {
         uint64_t luid = 0;
         { std::lock_guard<std::mutex> l(li.m); luid = li.gpu_luid; }
-        idle_vram.Read(luid, d.vram_local_used_mb, d.vram_local_budget_mb);
-    }
+        session::remote::VramMb v;
+        idle_vram.Read(luid, v.used_mb, v.budget_mb);
+        return v;
+    });
+    d.vram_local_used_mb = vram.used_mb;
+    d.vram_local_budget_mb = vram.budget_mb;
     d.last_purge_before_free_mb = s.last_purge_before_free_mb;
     d.last_purge_after_free_mb = s.last_purge_after_free_mb;
     d.last_trimmed_processes = s.last_trimmed_processes;

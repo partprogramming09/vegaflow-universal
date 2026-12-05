@@ -261,6 +261,13 @@ ipc::Op ReadOp(Snap s) {
     return ipc::Op::GetStatus;
 }
 
+std::optional<Snap> SnapOf(ipc::Op op) {
+    for (size_t i = 0; i < kSnapCount; ++i) {
+        if (ReadOp(static_cast<Snap>(i)) == op) return static_cast<Snap>(i);
+    }
+    return std::nullopt;
+}
+
 uint8_t AffectedSnaps(ipc::Op op) {
     constexpr uint8_t St = SnapBit(Snap::Status), Se = SnapBit(Snap::Settings), Hi = SnapBit(Snap::History),
                       Co = SnapBit(Snap::Config), Pr = SnapBit(Snap::Programs), Ga = SnapBit(Snap::Games);

@@ -218,6 +218,10 @@ void Test204();  // F6 last-fix: --gui/--gui-local/one-shot usage errors (pure)
 void Test206();  // the isolation status counts EcoQoS and secondary-core processes separately (pure)
 void Test207();  // G2 every order the GUI builds reaches the daemon, and the GUI covers all 27 (pure)
 void Test208();  // a background process whose EcoQoS was refused is not counted as saving
+void Test209();  // A1 the policy is rebound on a power wake, a new adapter set or a changed GPU preference (pure)
+void Test210();  // A1 start-up tweaks: safe mode none, otherwise migration plus the two config opt-ins (pure)
+void Test211();  // A1 SnapOf maps every read op back to its snapshot, other ops to none (pure)
+void Test212();  // A1 dashboard VRAM: the local reading only when the daemon sent no budget (pure)
 void Test203();  // F6.5 a stored status proves the link: no "Conectando" banner over data (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 

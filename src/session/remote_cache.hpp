@@ -82,6 +82,8 @@ OrderBuild BuildToggleFromStatus(ipc::SettingId id, const StatusSnapshot& status
 enum class Snap : uint8_t { Status = 0, Settings, History, Config, Programs, Games };
 inline constexpr size_t kSnapCount = 6;
 ipc::Op ReadOp(Snap snap);
+// The inverse of ReadOp: the snapshot a read order answers, nullopt for any op that is not a read.
+std::optional<Snap> SnapOf(ipc::Op op);
 
 // What an order can change, so those snapshots are read again after it: a bit per Snap.
 uint8_t AffectedSnaps(ipc::Op op);
