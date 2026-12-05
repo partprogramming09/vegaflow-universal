@@ -25,3 +25,6 @@ pub mod doctor;
 
 // E2.2
 pub mod memory_compression;
+
+// F3
+pub mod thermal;

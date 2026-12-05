@@ -533,6 +533,12 @@ bool vf_rust_doctor_json_is_valid(const uint8_t* bytes, size_t len);
    Discouraged at 16384 MB or less. Vectors: tests/vectors/memory_compression.tsv. */
 uint8_t vf_rust_memory_compression_off_advice(uint64_t total_ram_mb, bool probe_ok);
 
+// F3
+/* Heat verdict of a session (policy/thermal.rs): 0 no data, 1 none, 2 heat (firmware cooled passively), 3 performance
+   limited without heat. The fraction (out_fraction, may be NULL) is the share of samples the verdict rests on. */
+uint8_t vf_rust_thermal_verdict(uint32_t samples, uint32_t passive_limited, uint32_t perf_limited_no_thermal,
+                                bool has_thermal_zone, double* out_fraction);
+
 // E2.7
 /* True when the config.json number with this VF_CONFIG_KEY_* bit takes effect while VegaFlow runs; false (read once at
    start: Configuración says "restart") for the five numbers and for an unknown bit. */
