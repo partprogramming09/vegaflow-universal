@@ -117,7 +117,8 @@ enum class ConfigNumberId : uint8_t {
     MinFreeRam,       // min_free_ram: MB
     MinStandby,       // min_standby: MB
     Cooldown,         // cooldown: seconds
-    MaxDiskRead       // max_disk_read: MB/s
+    MaxDiskRead,      // max_disk_read: MB/s
+    InternalResolution // unreal_internal_resolution: percent, 0 = off, else 50..100
 };
 enum class ConfigToggleId : uint8_t {
     RestrictCpuSets = 0, // restrict_cpu_sets
@@ -130,7 +131,7 @@ enum class JournalChoice : uint8_t { RevertAll = 0, Discard = 1 };
 
 // How many members each enum has: the decoder's bounds. Keep each equal to its last member + 1.
 inline constexpr uint8_t kSettingIdCount = static_cast<uint8_t>(SettingId::FseCompat) + 1;
-inline constexpr uint8_t kConfigNumberIdCount = static_cast<uint8_t>(ConfigNumberId::MaxDiskRead) + 1;
+inline constexpr uint8_t kConfigNumberIdCount = static_cast<uint8_t>(ConfigNumberId::InternalResolution) + 1;
 inline constexpr uint8_t kConfigToggleIdCount = static_cast<uint8_t>(ConfigToggleId::HeavyWorkAsGame) + 1;
 inline constexpr uint8_t kCategoryCount = static_cast<uint8_t>(Category::CloudSync) + 1;
 inline constexpr uint8_t kActionCount = static_cast<uint8_t>(Action::Throttle) + 1;
@@ -145,6 +146,7 @@ inline constexpr uint32_t kMinFreeRamMb = 128, kMaxFreeRamMb = 1048576;
 inline constexpr uint32_t kMinStandbyMb = 128, kMaxStandbyMb = 1048576;
 inline constexpr uint32_t kMinCooldownSeconds = 10, kMaxCooldownSeconds = 3600;
 inline constexpr uint32_t kMinDiskReadMbS = 1, kMaxDiskReadMbS = 100000;
+inline constexpr uint32_t kMinInternalResolution = 50, kMaxInternalResolution = 100;
 
 struct NumberLimits { uint32_t min; uint32_t max; };
 constexpr NumberLimits NumberRange(ConfigNumberId id) {
@@ -154,8 +156,15 @@ constexpr NumberLimits NumberRange(ConfigNumberId id) {
         case ConfigNumberId::MinStandby: return {kMinStandbyMb, kMaxStandbyMb};
         case ConfigNumberId::Cooldown: return {kMinCooldownSeconds, kMaxCooldownSeconds};
         case ConfigNumberId::MaxDiskRead: return {kMinDiskReadMbS, kMaxDiskReadMbS};
+        case ConfigNumberId::InternalResolution: return {kMinInternalResolution, kMaxInternalResolution};
     }
     return {0, 0};
+}
+
+// The decoder's value check: the id's range, plus 0 (off) for the internal resolution.
+constexpr bool NumberAllowed(ConfigNumberId id, uint32_t v) {
+    const NumberLimits range = NumberRange(id);
+    return (v >= range.min && v <= range.max) || (id == ConfigNumberId::InternalResolution && v == 0);
 }
 
 // Payloads. One struct per shape; several orders share one.

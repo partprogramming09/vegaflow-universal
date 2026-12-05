@@ -35,6 +35,7 @@ constexpr NumberName kNumberNames[] = {
     {"min_standby", ipc::ConfigNumberId::MinStandby, "MB"},
     {"cooldown", ipc::ConfigNumberId::Cooldown, "segundos"},
     {"max_disk_read", ipc::ConfigNumberId::MaxDiskRead, "MB/s"},
+    {"unreal_internal_resolution", ipc::ConfigNumberId::InternalResolution, "%"},
 };
 struct ToggleName { const char* text; ipc::ConfigToggleId id; };
 constexpr ToggleName kToggleNames[] = {
@@ -173,12 +174,14 @@ OrderBuild BuildConfigNumber(const std::string& id, const std::string& text) {
         const bool seconds_with_decimals = n.id == ipc::ConfigNumberId::PollInterval;
         const auto scaled = ParseScaled(text, seconds_with_decimals ? 3 : 0);
         if (!scaled) return Fail(seconds_with_decimals ? "Escribe los segundos como número (por ejemplo 1,5)" : "Escribe un número entero");
-        const ipc::NumberLimits range = ipc::NumberRange(n.id);
-        if (*scaled < range.min || *scaled > range.max) {
+        const uint64_t value = *scaled;
+        if (value > UINT32_MAX || !ipc::NumberAllowed(n.id, static_cast<uint32_t>(value))) {
+            if (n.id == ipc::ConfigNumberId::InternalResolution) return Fail("Ese valor no sirve: 0 (apagado) o entre 50 y 100 %");
+            const ipc::NumberLimits range = ipc::NumberRange(n.id);
             auto show = [&](uint32_t v) { return seconds_with_decimals ? FormatSeconds(v) : std::to_string(v); };
             return Fail("Ese valor no sirve: debe estar entre " + show(range.min) + " y " + show(range.max) + " " + n.unit);
         }
-        return Make(ipc::Op::SetConfigNumber, ipc::ConfigNumberArgs{n.id, static_cast<uint32_t>(*scaled)});
+        return Make(ipc::Op::SetConfigNumber, ipc::ConfigNumberArgs{n.id, static_cast<uint32_t>(value)});
     }
     return Fail("Esa opción de configuración no existe");
 }

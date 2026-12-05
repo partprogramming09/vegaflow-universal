@@ -44,6 +44,7 @@ std::string ConfigActions::Reset() {
     candidate.restrict_game_cpu_sets = factory.restrict_game_cpu_sets;
     candidate.memory = factory.memory;
     candidate.memory.is_uma_architecture = config_.memory.is_uma_architecture;
+    candidate.unreal_internal_resolution = factory.unreal_internal_resolution;
     candidate.process_policy.heavy_work_as_game = factory.process_policy.heavy_work_as_game;
     return Save(candidate, "Configuración restablecida a los valores de fábrica.");
 }

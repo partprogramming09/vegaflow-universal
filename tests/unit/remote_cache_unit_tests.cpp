@@ -285,6 +285,22 @@ void Test184() {
         RecordResult(!bad && c.Status().last_action_status == "daemon dice" && c.StatusLine(51) == kBadSnapshot && c.Status().mpo_disabled,
                      "Test 184j: a body that does not decode keeps the previous snapshot and shows a notice");
     }
+    // 11. I1: the internal resolution goes out as SetConfigNumber with its own id; 0 and 50..100 only.
+    {
+        struct Case { const char* text; bool ok; uint32_t value; };
+        const Case cases[] = {{"0", true, 0}, {"50", true, 50}, {"75", true, 75}, {"100", true, 100},
+                              {"49", false, 0}, {"101", false, 0}, {"abc", false, 0}};
+        bool all = true;
+        for (const Case& k : cases) {
+            const auto built = BuildConfigNumber("unreal_internal_resolution", k.text);
+            const auto* args = built.request ? std::get_if<ipc::ConfigNumberArgs>(&built.request->payload) : nullptr;
+            const bool good = k.ok ? (args && args->id == ipc::ConfigNumberId::InternalResolution && args->value == k.value)
+                                   : (!built.request && !built.error.empty());
+            all = all && good;
+            if (std::string(k.text) == "49") all = all && built.error == "Ese valor no sirve: 0 (apagado) o entre 50 y 100 %";
+        }
+        RecordResult(all, "Test 184k: internal resolution sends SetConfigNumber with id InternalResolution; 49/101/text are refused locally");
+    }
 }
 
 void Test185() {

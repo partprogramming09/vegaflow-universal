@@ -249,10 +249,21 @@ void Test174() {
             {ipc::ConfigNumberId::MinStandby, 3000, [](const auto& c) { return c.memory.min_standby_mb == 3000; }},
             {ipc::ConfigNumberId::Cooldown, 120, [](const auto& c) { return c.memory.cooldown_seconds == 120; }},
             {ipc::ConfigNumberId::MaxDiskRead, 40, [](const auto& c) { return c.memory.max_game_disk_read_bytes_per_sec == 40ULL * 1024 * 1024; }},
+            {ipc::ConfigNumberId::InternalResolution, 75, [](const auto& c) { return c.unreal_internal_resolution == 75; }},
         };
         for (const Num& n : nums) {
             Rig r;
             if (!Ok(r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{n.id, n.value})) || !n.seen(r.config)) ++bad;
+        }
+        // I1: 75 is saved, and 0 turns the internal resolution off (the save keeps 0).
+        {
+            Rig r;
+            const bool on = Ok(r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::InternalResolution, 75})) &&
+                            r.config.unreal_internal_resolution == 75;
+            r.clock.Advance(std::chrono::seconds(1)); // SetConfigNumber has a 100 ms cooldown between equal orders
+            const bool off = Ok(r.Do(Op::SetConfigNumber, ipc::ConfigNumberArgs{ipc::ConfigNumberId::InternalResolution, 0})) &&
+                             r.config.unreal_internal_resolution == 0;
+            RecordResult(on && off, "Test 174.3b: internal resolution 75 is saved and 0 turns it off");
         }
         // 1500 ms is "1,5" seconds for the screen, not 1500 seconds.
         {
@@ -267,7 +278,7 @@ void Test174() {
             const auto before = r.Writes();
             if (!Ok(r.Do(Op::SetCategoryAction, ipc::CategoryActionArgs{c, ipc::Action::Throttle})) || r.Writes() == before) ++bad;
         }
-        RecordResult(ipc::kConfigToggleIdCount == 2 && ipc::kConfigNumberIdCount == 5 && ipc::kCategoryCount == 7 && bad == 0,
+        RecordResult(ipc::kConfigToggleIdCount == 2 && ipc::kConfigNumberIdCount == 6 && ipc::kCategoryCount == 7 && bad == 0,
                      "Test 174.3: every config toggle, number and category id reaches an id the real ConfigActions recognises", std::to_string(bad));
     }
 

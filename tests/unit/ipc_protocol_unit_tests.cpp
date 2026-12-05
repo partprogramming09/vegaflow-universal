@@ -227,7 +227,7 @@ void Test172() {
     {
         struct Edge { uint8_t id; uint32_t min, max; };
         const Edge edges[] = {{0, 250, 60000}, {1, 128, 1048576}, {2, 128, 1048576}, {3, 10, 3600}, {4, 1, 100000}};
-        check(kConfigNumberIdCount == 5, "five config numbers");
+        check(kConfigNumberIdCount == 6, "six config numbers");
         for (const Edge& e : edges) {
             auto num = [&](uint32_t v) { Bytes p{e.id}; Put32(p, v); return Why(Req(kNum, p)); };
             check(num(e.min) == Reject::None && num(e.max) == Reject::None, "number id " + std::to_string(e.id) + " edges accepted");
@@ -235,7 +235,20 @@ void Test172() {
             const ConfigNumberId id = static_cast<ConfigNumberId>(e.id);
             check(NumberRange(id).min == e.min && NumberRange(id).max == e.max, "NumberRange matches");
         }
-        check(Why(Req(kNum, Cat(Bytes{5}, Bytes{250, 0, 0, 0}))) == Reject::BadEnum, "config number id 5");
+        // I1: internal resolution is 0 (off) or 50..100, so its range stays 50..100 but 0 is accepted too.
+        const NumberLimits internal = NumberRange(ConfigNumberId::InternalResolution);
+        check(internal.min == kMinInternalResolution && internal.max == kMaxInternalResolution, "internal resolution range is 50..100");
+        struct NumCase { uint8_t id; uint32_t value; Reject want; };
+        const NumCase num_cases[] = {
+            {5, 0, Reject::None},   {5, 50, Reject::None},  {5, 100, Reject::None},
+            {5, 1, Reject::OutOfRange}, {5, 49, Reject::OutOfRange}, {5, 101, Reject::OutOfRange},
+            {6, 0, Reject::BadEnum},
+        };
+        for (const NumCase& c : num_cases) {
+            Bytes p{c.id};
+            Put32(p, c.value);
+            check(Why(Req(kNum, p)) == c.want, "config number id " + std::to_string(c.id) + " value " + std::to_string(c.value));
+        }
         check(kSettingIdCount == 11 && kConfigToggleIdCount == 2 && kCategoryCount == 7, "enum sizes are the real id lists");
     }
     check(!EncodeRequest(Request{1, Op::EditManualGame, ManualGameArgs{"a..b.exe", false}}).has_value(), "encode stem with ..");

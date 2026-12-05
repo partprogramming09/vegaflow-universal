@@ -125,6 +125,49 @@ void Test65() {
     RecordResult(junk_ok, "Test 65.7a: seconds field refuses junk and leaves the value alone");
     RecordResult(floor_accepted && floor_refused, "Test 65.7b: the save accepts 250 ms and refuses 249 ms");
     RecordResult(round_trip, "Test 65.7c: what the screen shows for the seconds field parses back to the same value");
+
+    // 7. I1: the "Juegos Unreal" group sits before "Avanzado" and shows the config's internal resolution in percent.
+    {
+        bool rows = true;
+        for (uint32_t percent : {0u, 50u, 75u, 100u}) {
+            AppConfig c;
+            c.unreal_internal_resolution = percent;
+            const auto screen = cs::BuildConfigScreen(c);
+            const auto* row = Find(screen, "unreal_internal_resolution");
+            rows = rows && row && row->kind == cs::ConfigRowKind::Number && row->value == std::to_string(percent) && row->unit == "%";
+        }
+        AppConfig cfg75;
+        cfg75.unreal_internal_resolution = 75;
+        const auto screen = cs::BuildConfigScreen(cfg75);
+        size_t unreal_at = screen.groups.size(), advanced_at = screen.groups.size();
+        for (size_t i = 0; i < screen.groups.size(); ++i) {
+            if (screen.groups[i].title == "Juegos Unreal") unreal_at = i;
+            if (screen.groups[i].title == "Avanzado") advanced_at = i;
+        }
+        const bool group = unreal_at < advanced_at && screen.groups[unreal_at].note == "Solo si los ajustes de motor están encendidos" &&
+                           screen.groups[unreal_at].rows.size() == 1;
+        RecordResult(rows && group, "Test 65.8: the Juegos Unreal group before Avanzado shows the internal resolution in percent");
+    }
+
+    // 8. I1: the internal resolution accepts 0 (off) and 50..100; a refused text keeps the previous value.
+    {
+        struct Case { const char* text; bool ok; uint32_t want; const char* why; };
+        const Case cases[] = {
+            {"0", true, 0, nullptr},  {"50", true, 50, nullptr}, {"75", true, 75, nullptr}, {"100", true, 100, nullptr},
+            {"49", false, 75, "Escribe 0 (apagado) o un porcentaje entre 50 y 100."},
+            {"101", false, 75, "Escribe 0 (apagado) o un porcentaje entre 50 y 100."},
+            {"abc", false, 75, "Escribe un número entero, sin signos ni letras."},
+        };
+        bool all = true;
+        for (const Case& k : cases) {
+            AppConfig c;
+            c.unreal_internal_resolution = 75;
+            std::string why;
+            const bool got = cs::ApplyConfigNumber(c, "unreal_internal_resolution", k.text, &why);
+            all = all && got == k.ok && c.unreal_internal_resolution == k.want && (k.ok || why == k.why);
+        }
+        RecordResult(all, "Test 65.9: internal resolution accepts 0 and 50..100; 49, 101 and text are refused without changing it");
+    }
 }
 
 } // namespace vftest

@@ -105,6 +105,15 @@ void Test74() {
                          bad_action == "Ese cambio no existe." && dup.find("Guardado") != 0 && config.process_policy.exceptions.size() == n + 1,
                      "Test 74.6: AddExceptionWithAction saves name and action in one write; a failed write, a bad action or a duplicate change nothing");
     }
+
+    // 8. I1: Reset also returns the internal resolution to 0 (off), now that it is a row of this screen.
+    {
+        const std::string set = act.SetNumber("unreal_internal_resolution", "75");
+        const bool was = set.find("Guardado") == 0 && config.unreal_internal_resolution == 75;
+        const std::string reset_i1 = act.Reset();
+        RecordResult(was && reset_i1.find("restablecida") != std::string::npos && config.unreal_internal_resolution == 0,
+                     "Test 74.7: Reset returns the internal resolution to 0 (off)");
+    }
 }
 
 } // namespace vftest

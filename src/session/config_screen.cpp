@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "bridge/rust_bridge.h"
+#include "model/ipc_protocol.hpp"
 
 namespace vegaflow::session {
 
@@ -103,6 +104,10 @@ ConfigScreenModel BuildConfigScreen(const app::AppConfig& cfg) {
                                 std::to_string(cfg.memory.cooldown_seconds), "segundos", VF_CONFIG_KEY_COOLDOWN_SECONDS),
                          Number("max_disk_read", "No liberar si el juego lee del disco más de", "Está cargando: liberar ahora le haría daño.",
                                 std::to_string(cfg.memory.max_game_disk_read_bytes_per_sec / kBytesPerMb), "MB/s", VF_CONFIG_KEY_MAX_GAME_DISK_READ_MB_S)}});
+    m.groups.push_back({"Juegos Unreal", "Solo si los ajustes de motor están encendidos",
+                        {Number("unreal_internal_resolution", "Resolución interna",
+                                "El juego dibuja a este porcentaje y lo estira: menos trabajo para la gráfica, imagen más blanda. 0 = apagado.",
+                                std::to_string(cfg.unreal_internal_resolution), "%", VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION)}});
     m.groups.push_back({"Avanzado", "Cambiar solo si sabes lo que haces",
                         {Toggle("restrict_cpu_sets", "Limitar el juego a sus núcleos",
                                 "Usa CPU Sets para que el juego solo corra en los núcleos que VegaFlow elige. En el equipo de pruebas el juego rindió peor limitado a sus núcleos.",
@@ -120,6 +125,13 @@ bool ApplyConfigNumber(app::AppConfig& cfg, const std::string& id, const std::st
     if (id == "poll_interval") {
         if (!SecondsToMs(t, &v)) return fail("Escribe los segundos como un número, por ejemplo 1,5.");
         cfg.poll_interval_ms = static_cast<uint32_t>(v);
+        return true;
+    }
+    if (id == "unreal_internal_resolution") {
+        if (!WholeNumber(t, &v)) return fail("Escribe un número entero, sin signos ni letras.");
+        if (v != 0 && (v < ipc::kMinInternalResolution || v > ipc::kMaxInternalResolution))
+            return fail("Escribe 0 (apagado) o un porcentaje entre 50 y 100.");
+        cfg.unreal_internal_resolution = static_cast<uint32_t>(v);
         return true;
     }
     if (id != "min_free_ram" && id != "min_standby" && id != "cooldown" && id != "max_disk_read") return fail("Ese ajuste no existe.");
