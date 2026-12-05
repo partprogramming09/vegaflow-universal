@@ -9,7 +9,7 @@
 
 ## Qué se probó
 
-Un prototipo desechable (`prototypes/webview2/`, rama `arq-a3`, sin fusionar). Es un `.exe` en C++ que aloja WebView2 y pinta una página HTML/JS escrita en TypeScript. El botón «Pedir estado» manda un mensaje al anfitrión C++, que pide la orden real `Status` al daemon por el pipe (el mismo cliente `src/windows/ipc_pipe_client*` que usa `--gui`) y devuelve la respuesta en JSON a la página.
+Un prototipo desechable, borrado tras la decisión: su código (`prototypes/webview2/`, `scripts/build/fetch-webview2.sh` y el trabajo remoto `webproto`) vivía en la rama `arq-a3` y no está en `main`. Es un `.exe` en C++ que aloja WebView2 y pinta una página HTML/JS escrita en TypeScript. El botón «Pedir estado» manda un mensaje al anfitrión C++, que pide la orden real `Status` al daemon por el pipe (el mismo cliente `src/windows/ipc_pipe_client*` que usa `--gui`) y devuelve la respuesta en JSON a la página.
 
 Tres preguntas:
 
@@ -61,3 +61,7 @@ Reparto del prototipo (working set / privado, MB):
 - **Costo:** unos 10 veces más memoria privada (68 frente a 6,5 MB) y 7 procesos en vez de 1, mientras la ventana está abierta. El daemon no cambia: la regla de quedar bajo 15 MB en reposo es suya, no de la ventana.
 - **Contexto:** el usuario de esta app juega en una APU con memoria compartida con la gráfica. Unos 60 MB más solo pesan mientras la ventana está abierta. Si se cierra antes de jugar, no cuestan nada en partida.
 - **Sin medir:** el tiempo de arranque de la ventana Win32, y el uso de CPU en reposo de las dos.
+
+## Decisión
+
+El 2026-12-04 el usuario eligió quedarse en Win32/GDI («Win32, dale y arregla la consola negra»). La regla «GUI Win32/GDI» de `CLAUDE.md` no cambia, y la rama del prototipo se borró.
