@@ -24,6 +24,9 @@
         C:\ProgramData\VegaFlow\octo\config.orig.json and octo_close.ps1 stops the daemon and puts it back; daemon* does
         not mix with the other conditions, and -Leave 1 keeps the daemon on with that config on purpose.
     The fullres* and daemon85fxaa scene checks accept up to 59.5 FPS (above that the 60 cap hides any gain, so the block stops).
+    -Watch N (daemon* only, diagnostic): after the daemon starts, launches the game and logs Engine.ini once a second for
+    N seconds (game running, marker, first line, size, write time, hash), kills and relaunches it and logs N more seconds,
+    then closes and restores without measuring.
     -WarmLaunch 1 adds a first launch of the first condition that only takes a wl-... capture (not counted): the cold
     first launch raised the noise from 0.2 % to 1.7 % on 2026-12-04.
     The Engine.ini the job found is saved to C:\ProgramData\VegaFlow\octo\Engine.orig.ini and put back by octo_close.ps1
@@ -40,7 +43,8 @@ param(
     [ValidateRange(10, 300)][int]$Seconds = 120,
     [ValidateSet('0', '1')][string]$Warmup = '1',
     [ValidateSet('0', '1')][string]$Leave = '0',
-    [ValidateSet('0', '1')][string]$WarmLaunch = '0'
+    [ValidateSet('0', '1')][string]$WarmLaunch = '0',
+    [ValidateRange(0, 300)][int]$Watch = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -187,6 +191,8 @@ if (Test-Locked) { throw 'Pantalla bloqueada (LogonUI): inicia sesion en el lapt
 "inicio condiciones=$Conditions prefijo=$Prefix capturas=$Captures segundos=$Seconds warmup=$Warmup scskiller=$([bool](Get-Process SCSKiller -ErrorAction SilentlyContinue)) d3d11_dll=$(Test-Path -LiteralPath $dll)"
 
 $ok = $false
+$watchDone = $false
+if ($Watch -gt 0 -and -not $hasDaemon) { throw '-Watch solo vale con condiciones daemon*.' }
 $counted = [System.Collections.Generic.List[string]]::new()
 try {
     if (-not (Test-Path -LiteralPath $snap)) {
@@ -227,6 +233,24 @@ try {
             $c = Set-DaemonConfig $cond
             "daemon_config cond=$cond auto_engine_presets=$($c.auto_engine_presets) unreal_internal_resolution=$($c.unreal_internal_resolution) unreal_resolution_upscaler=$($c.unreal_resolution_upscaler)"
             & (Join-Path $PSScriptRoot 'daemon_start.ps1')
+            if ($Watch -gt 0) {
+                foreach ($phase in 'cebado', 'relanzado') {
+                    if ($phase -eq 'relanzado') { Close-Game; "vigia cierre marcador=$(Test-UmaStart)"; Start-Sleep -Seconds 10 }
+                    Start-Process explorer.exe 'steam://rungameid/1971650' | Out-Null
+                    $t0 = Get-Date
+                    for ($sec = 0; $sec -lt $Watch; $sec++) {
+                        $f = Get-Item -LiteralPath $ini -ErrorAction SilentlyContinue
+                        $first = (Get-Content -LiteralPath $ini -TotalCount 1 -ErrorAction SilentlyContinue)
+                        $h = if ($f) { (Get-FileHash -LiteralPath $ini).Hash.Substring(0, 8) } else { '-' }
+                        'vigia {0} t={1,3} juego={2} marcador={3} lineas_uma={4} tam={5} escrito={6:HH:mm:ss.fff} hash={7} bak={8} primera="{9}"' -f `
+                            $phase, [int]((Get-Date) - $t0).TotalSeconds, [bool](Get-Process $exe -ErrorAction SilentlyContinue), (Test-UmaStart), @(Get-UmaLines).Count,
+                            $f.Length, $f.LastWriteTime, $h, (Test-Path -LiteralPath $bak), $first
+                        Start-Sleep -Seconds 1
+                    }
+                }
+                $watchDone = $true
+                break
+            }
             $game = Start-Game
             $deadline = (Get-Date).AddSeconds(60)
             while (-not @(Get-UmaLines).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
@@ -269,6 +293,7 @@ try {
             $counted.Add(('{0},{1},{2},{3},{4},{5},{6}' -f $r.label, $r.frames, $r.avg_fps, $r.fps_1pct_low, $r.fps_0_1pct_low, $r.frametime_stddev_ms, $r.present_mode))
         }
     }
+    if ($watchDone) { 'vigia terminada: sin medicion' }
     $ok = $true
 } catch {
     "FALLO: $($_.Exception.Message)"
