@@ -60,6 +60,11 @@ bool OpenKeyForRead(HKEY root, const wchar_t* sub_key, HKEY& key) {
     return RegOpenKeyExW(root, sub_key, 0, KEY_READ | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS;
 }
 
+bool IsNotFound(LONG rc) { return rc == ERROR_FILE_NOT_FOUND || rc == ERROR_PATH_NOT_FOUND; }
+
+// What reading one registry key gave: there, not there, or there but unreadable (access denied and the like).
+enum class KeyRead { Ok, Missing, Unreadable };
+
 // A REG_DWORD value; false when the key or value is missing or is not a DWORD.
 bool ReadDword(HKEY root, const wchar_t* sub_key, const wchar_t* name, DWORD& out) {
     HKEY key = nullptr;
@@ -107,18 +112,18 @@ bool IsAbsoluteWindowsPath(const std::wstring& p) {
 // True only when Windows says the file or its folder is not there; "access denied" and the like are not "gone".
 bool FileIsGone(const std::wstring& path) {
     if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
-    const DWORD err = GetLastError();
-    return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    return IsNotFound(static_cast<LONG>(GetLastError()));
 }
 
-// The names of the values of the Vulkan ImplicitLayers key whose data is the DWORD 0 (enabled). False when the key cannot be opened.
-bool EnabledImplicitLayers(HKEY root, std::vector<std::wstring>& out) {
+// The names of the values of the Vulkan ImplicitLayers key whose data is the DWORD 0 (enabled).
+KeyRead EnabledImplicitLayers(HKEY root, std::vector<std::wstring>& out) {
     HKEY key = nullptr;
-    if (!OpenKeyForRead(root, L"SOFTWARE\\Khronos\\Vulkan\\ImplicitLayers", key)) return false;
+    const LONG open_rc = RegOpenKeyExW(root, L"SOFTWARE\\Khronos\\Vulkan\\ImplicitLayers", 0, KEY_READ | KEY_WOW64_64KEY, &key);
+    if (open_rc != ERROR_SUCCESS) return IsNotFound(open_rc) ? KeyRead::Missing : KeyRead::Unreadable;
     DWORD max_name = 0;
     if (RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &max_name, nullptr, nullptr, nullptr) != ERROR_SUCCESS) {
         RegCloseKey(key);
-        return false;
+        return KeyRead::Unreadable;
     }
     std::vector<wchar_t> name(static_cast<size_t>(max_name) + 1);
     for (DWORD i = 0;; ++i) {
@@ -130,7 +135,7 @@ bool EnabledImplicitLayers(HKEY root, std::vector<std::wstring>& out) {
         if (type == REG_DWORD && data == 0) out.emplace_back(name.data(), name_len);
     }
     RegCloseKey(key);
-    return true;
+    return KeyRead::Ok;
 }
 
 std::wstring LowerCase(std::wstring s) {
@@ -140,16 +145,9 @@ std::wstring LowerCase(std::wstring s) {
 
 std::optional<std::vector<std::string>> ProbeOrphanVulkanLayers() {
     std::vector<std::wstring> enabled;
-    const bool machine_ok = EnabledImplicitLayers(HKEY_LOCAL_MACHINE, enabled);
-    const bool user_ok = EnabledImplicitLayers(HKEY_CURRENT_USER, enabled);
-    if (!machine_ok && !user_ok) {
-        // Neither key exists: no implicit layers at all is a normal machine (nothing orphan), but a key that exists and cannot be
-        // read is unknown. Tell them apart by asking whether the machine key is there.
-        HKEY key = nullptr;
-        const LONG rc = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\Vulkan\\ImplicitLayers", 0, KEY_READ | KEY_WOW64_64KEY, &key);
-        if (rc == ERROR_SUCCESS) RegCloseKey(key);
-        if (rc != ERROR_FILE_NOT_FOUND && rc != ERROR_PATH_NOT_FOUND) return std::nullopt;
-    }
+    // A missing key is a normal machine (no layers there); a key that exists but cannot be read makes the whole answer unknown.
+    if (EnabledImplicitLayers(HKEY_LOCAL_MACHINE, enabled) == KeyRead::Unreadable) return std::nullopt;
+    if (EnabledImplicitLayers(HKEY_CURRENT_USER, enabled) == KeyRead::Unreadable) return std::nullopt;
     std::vector<std::string> orphans;
     std::set<std::wstring> seen;
     for (const std::wstring& path : enabled) {
@@ -233,9 +231,19 @@ DoctorMachine WindowsDoctorProbe::ProbeMachine() {
         }
     } catch (...) {}
     try {
-        DWORD v = 0;
-        // No value means the feature was never configured: off.
-        m.hvci = ReadDword(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", L"Enabled", v) ? v == 1 : false;
+        // No key or no value means the feature was never configured: off. Any other failure (access denied) stays unknown.
+        HKEY key = nullptr;
+        const LONG open_rc = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", 0,
+                                           KEY_READ | KEY_WOW64_64KEY, &key);
+        if (IsNotFound(open_rc)) {
+            m.hvci = false;
+        } else if (open_rc == ERROR_SUCCESS) {
+            DWORD type = 0, size = sizeof(DWORD), v = 0;
+            const LONG rc = RegQueryValueExW(key, L"Enabled", nullptr, &type, reinterpret_cast<LPBYTE>(&v), &size);
+            RegCloseKey(key);
+            if (IsNotFound(rc)) m.hvci = false;
+            else if (rc == ERROR_SUCCESS && type == REG_DWORD && size == sizeof(DWORD)) m.hvci = v == 1;
+        }
     } catch (...) {}
     try {
         m.orphan_vulkan_layers = ProbeOrphanVulkanLayers();
