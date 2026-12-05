@@ -2,7 +2,9 @@
 // What `--doctor` reads about the machine, as plain data (the probe fills it, session/doctor builds the report from it).
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace vegaflow {
 
@@ -19,6 +21,25 @@ struct DoctorCacheDir {
     uint64_t bytes = 0;
     uint32_t files = 0;
     bool exists = false;
+};
+
+// The main monitor: what it runs at now and the best it offers at that same resolution.
+struct DoctorDisplay {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t current_hz = 0;
+    uint32_t max_hz = 0; // at width x height; 0 when the mode list could not be read
+};
+
+// The machine facts of `--doctor` (read-only). A fact that could not be read is nullopt: the report says "unknown",
+// never a guess.
+struct DoctorMachine {
+    std::optional<uint32_t> memory_modules; // populated DIMM slots
+    std::optional<DoctorDisplay> display;   // the primary monitor
+    std::optional<bool> hags;               // Hardware-accelerated GPU scheduling
+    std::optional<bool> hvci;               // Memory integrity (hypervisor-enforced code integrity)
+    // Enabled Vulkan implicit layers whose .json is gone (UTF-8 paths); nullopt when the registry could not be read.
+    std::optional<std::vector<std::string>> orphan_vulkan_layers;
 };
 
 } // namespace vegaflow

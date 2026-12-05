@@ -37,7 +37,7 @@ Terms: a **port** is a small interface (for example, "read and write the registr
 
 | What moved | Where it went |
 | --- | --- |
-| The reads of `--doctor` (disks, shader caches, hardware reasons, config.json warning, process list, computer name) | behind the `DoctorProbe` port (`ports/doctor_probe.hpp`); the Windows code is `app/doctor_probe.cpp`, and `session/doctor.cpp` includes nothing from `windows/`, `detect/` or `optimize/` |
+| The reads of `--doctor` (disks, shader caches, hardware reasons, machine facts, config.json warning, process list, computer name) | behind the `DoctorProbe` port (`ports/doctor_probe.hpp`); the Windows code is `app/doctor_probe.cpp`, and `session/doctor.cpp` includes nothing from `windows/`, `detect/` or `optimize/` |
 | What the Juegos buttons change in a game folder (apply, restore, remove DXVK) | behind the `GameFiles` port (`ports/game_files.hpp`); `optimize/game_files_adapter.hpp` forwards to `SteamEngineOptimizer` and `DxvkManager` |
 | UTF-8 ↔ UTF-16 conversion (`text_convert.hpp`) | declared in `ports/`; `windows/text_convert.cpp` still implements it |
 | The plain data of the optimizers (`MemoryPurgeConfig` and the memory reports, `SteamGameEntry` and the engine types, `SystemGraphicsTweaksState`, `ApuPowerMode`) | `model/memory.hpp`, `model/steam.hpp`, `model/tweaks.hpp` |

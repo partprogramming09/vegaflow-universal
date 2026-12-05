@@ -16,7 +16,7 @@ VegaFlow can run as a background service, as a console tool, or as a native desk
 | `--gui, -g` | Opens the native Win32/GDI window as a client of the daemon (a start with no arguments, such as a double-click, is the same): it never asks for Administrator, and the daemon (`--daemon`) must be running (the window offers to start it). Not valid with `--observe`, `--elevate`, `--dry-run`, `--once` or `--monitor` |
 | `--daemon` | The background daemon, said out loud (the autostart task uses it). It serves the pipe the window talks to; `--no-ipc` turns that off. `--ipc` is still accepted and does nothing new |
 | `--system-info` | Exports hardware, UMA and OS telemetry as JSON |
-| `--doctor [--json]` | Read-only diagnosis you can paste in an issue: free disk space, shader caches and manufacturer tools that fight VegaFlow |
+| `--doctor [--json]` | Read-only diagnosis you can paste in an issue: free disk space, shader caches, manufacturer tools that fight VegaFlow, and machine facts (memory modules, monitor refresh rate, HAGS, HVCI, broken Vulkan layers) |
 | `--monitor, -m` | Real-time console monitor (RAM, Standby List, VRAM, and the active game and API) |
 | `--purge-now, -p` | Forces an immediate purge of the Standby memory and a trim |
 | `--mpo-disable` | Disables Multi-Plane Overlay (MPO) in DWM |
@@ -84,9 +84,12 @@ It only reads: it writes nothing and deletes nothing, and it works without admin
 |---|---|
 | Free disk space (system drive, and the drive of the open game when it differs) | `Low` under 20 GiB or under 10 % free; `Critical` under 5 GiB, because the shader cache can no longer grow. Both limits are strict: exactly 20 GiB free of 100 GiB is fine. A failed probe is reported as "could not read", never divided |
 | Shader caches | Info when no cache folder exists; warning when no AMD or NVIDIA cache folder exists, or when the caches are empty on a critical disk; info over 10 GiB (deleting it is safe, the driver rebuilds it, and VegaFlow deletes nothing) |
+| Machine (`machine` in the JSON) | Info, never a warning, so it does not change the exit code: one memory module installed (integrated graphics usually run faster with two, dual channel); the main monitor runs below the highest refresh rate it offers at the same resolution; an enabled Vulkan implicit layer whose file no longer exists. HAGS (hardware-accelerated GPU scheduling) and HVCI (memory integrity) are shown as `on`, `off` or `unknown`, without advice. Any value that cannot be read is `unknown` (`null` in the JSON), never a guess |
 | Manufacturer tools | Warning for each of ASUS Armoury Crate, Lenovo Vantage and Legion Zone, MSI Center and Dragon Center, HP Omen Gaming Hub, MSI Afterburner, RTSS and AMD Ryzen Master that is running, with what it also changes (power plan, fan curves, GPU limits). Matched by file name, any letter case, with or without a path; one tool with three processes is one warning |
 
 The report also says why the hardware profile is what it is ("Hardware profile, why:" in the text, `profile_reasons` in the JSON, and `[WHY THIS PROFILE]` in `--status`): one plain-text line per rule that fired (tier rule, memory pool, thread count, eGPU, no GPU found, ...). They come from a bit mask (`VfDecisionReason`, `reasons` in `VfDeviceProfileDecision`) built by `rust/vegaflow-core/src/policy/device_profile.rs`; `tests/vectors/device_profiles.tsv` holds the expected mask for each machine.
+
+The monitor is read from the desktop session: run over SSH or as a service (session 0, no display attached), "Main monitor" says `unknown`. HAGS is `unknown` when Windows has no `HwSchMode` value in the registry, as on the test laptop (2026-12-05).
 
 The report also lists every shader cache folder that exists (kind, path, size and file count; `shader_caches` in the JSON), so a healthy cache is visible too, not only a problem.
 

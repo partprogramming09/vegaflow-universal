@@ -26,6 +26,8 @@ public:
     virtual std::vector<std::string> RunningProcesses() = 0;
     virtual std::string ComputerName() = 0;
     virtual std::string DomainName() = 0;
+    // Memory modules, main-monitor refresh rate, HAGS, HVCI and orphan Vulkan layers. Each one that cannot be read comes back unknown.
+    virtual DoctorMachine ProbeMachine() = 0;
 };
 
 } // namespace vegaflow
