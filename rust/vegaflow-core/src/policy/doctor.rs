@@ -86,6 +86,29 @@ pub fn shader_cache_advice(dirs: &[CacheDir], disk: DiskAdvice) -> Vec<Finding> 
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MachineCode {
+    OneMemoryModule = 1,
+    RefreshBelowMax = 2,
+    OrphanVulkanLayers = 3,
+}
+
+/// What the machine read says is worth a note (every one is info, none changes the exit code). `dimms` is 0 when the
+/// firmware table could not be read, `cur_hz` or `max_hz` is 0 when the monitor could not be read.
+pub fn machine_advice(dimms: u32, cur_hz: u32, max_hz: u32, orphan_count: u32) -> Vec<MachineCode> {
+    let mut out = Vec::new();
+    if dimms == 1 {
+        out.push(MachineCode::OneMemoryModule);
+    }
+    if cur_hz > 0 && max_hz > 0 && cur_hz < max_hz {
+        out.push(MachineCode::RefreshBelowMax);
+    }
+    if orphan_count > 0 {
+        out.push(MachineCode::OrphanVulkanLayers);
+    }
+    out
+}
+
 pub struct OemTool {
     /// Lower-case executable names.
     pub exes: &'static [&'static str],
@@ -154,6 +177,14 @@ mod tests {
         }
     }
 
+    fn machine_code_name(c: MachineCode) -> &'static str {
+        match c {
+            MachineCode::OneMemoryModule => "one_memory_module",
+            MachineCode::RefreshBelowMax => "refresh_below_max",
+            MachineCode::OrphanVulkanLayers => "orphan_vulkan_layers",
+        }
+    }
+
     fn parse_disk(s: &str) -> DiskAdvice {
         [DiskAdvice::Unknown, DiskAdvice::Ok, DiskAdvice::Low, DiskAdvice::Critical]
             .into_iter()
@@ -180,7 +211,7 @@ mod tests {
 
     #[test]
     fn shared_vectors_match() {
-        let (mut disks, mut caches, mut oems) = (0, 0, 0);
+        let (mut disks, mut caches, mut oems, mut machines) = (0, 0, 0, 0);
         for line in VECTORS.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
             let c: Vec<&str> = line.split('\t').collect();
             match c[0] {
@@ -203,10 +234,17 @@ mod tests {
                     assert_eq!(got, want, "oem: {}", c[1]);
                     oems += 1;
                 }
+                "machine" => {
+                    let n = |i: usize| -> u32 { c[i].parse().unwrap() };
+                    let got: Vec<&str> = machine_advice(n(2), n(3), n(4), n(5)).into_iter().map(machine_code_name).collect();
+                    let want: Vec<&str> = if c[6] == "-" { vec![] } else { c[6].split(',').collect() };
+                    assert_eq!(got, want, "machine: {}", c[1]);
+                    machines += 1;
+                }
                 other => panic!("unknown row kind {other}"),
             }
         }
-        assert!(disks >= 9 && caches >= 8 && oems >= 9, "vectors not read: {disks} {caches} {oems}");
+        assert!(disks >= 9 && caches >= 8 && oems >= 9 && machines >= 8, "vectors not read: {disks} {caches} {oems} {machines}");
     }
 
     #[test]

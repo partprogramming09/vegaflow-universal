@@ -4,6 +4,8 @@
 #          dirs = kind:exists:bytes joined by ";" (kind a|n|g = AMD|NVIDIA|generic D3D; exists 1|0); "-" for no dirs
 #          codes: no_cache_dirs, vendor_cache_missing, empty_cache_low_disk, cache_over_10gib
 # oem    <name> <running processes joined by "|"> <expected products joined by "|", sorted, "-" for none>
+# machine <name> <populated memory modules, 0 unknown> <current Hz, 0 unknown> <max Hz at the same resolution, 0 unknown> <orphan Vulkan layers> <codes, "-" for none>
+#          codes: one_memory_module, refresh_below_max, orphan_vulkan_layers
 disk	4 GiB free of 500	4294967296	536870912000	critical
 disk	exactly 5 GiB free of 100 (low, not critical)	5368709120	107374182400	low
 disk	exactly 20 GiB free of 100 is ok (edge)	21474836480	107374182400	ok
@@ -31,3 +33,13 @@ oem	three different tools	MSIAfterburner.exe|RTSS.exe|LegionZone.exe	Lenovo Legi
 oem	nothing relevant	explorer.exe|notepad.exe	-
 oem	no processes at all		-
 oem	a lookalike is not a match	ArmouryCrateFake.exe.txt	-
+machine	one module	1	144	144	0	one_memory_module
+machine	two modules is dual channel, nothing to say	2	144	144	0	-
+machine	module count unknown (0) says nothing	0	144	144	0	-
+machine	60 Hz of 144 Hz	2	60	144	0	refresh_below_max
+machine	already at the maximum	2	144	144	0	-
+machine	monitor not read (0 Hz)	2	0	144	0	-
+machine	maximum not read (0 Hz)	2	60	0	0	-
+machine	one orphan Vulkan layer	2	144	144	1	orphan_vulkan_layers
+machine	three orphans give one code (C++ lists each path)	2	144	144	3	orphan_vulkan_layers
+machine	everything at once	1	60	144	2	one_memory_module,refresh_below_max,orphan_vulkan_layers

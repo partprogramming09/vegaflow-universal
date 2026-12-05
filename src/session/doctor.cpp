@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <functional>
 #include <iostream>
+#include <optional>
 
 #include "bridge/rust_bridge.h"
 #include "ports/doctor_probe.hpp"
@@ -75,6 +77,55 @@ const char* CacheFindingText(uint8_t code) {
     }
 }
 
+const char* OnOffUnknown(const std::optional<bool>& v) { return !v ? "unknown" : *v ? "on" : "off"; }
+
+std::string HzText(uint32_t hz) { return std::to_string(hz) + " Hz"; }
+
+// One "Machine:" line per fact, in the text.
+std::string MachineText(const DoctorMachine& m, const std::function<std::string(const std::string&)>& hide) {
+    std::string t = "Machine:\n  Memory modules: ";
+    t += m.memory_modules && *m.memory_modules > 0 ? std::to_string(*m.memory_modules) : "unknown";
+    t += "\n  Main monitor: ";
+    if (!m.display) {
+        t += "unknown";
+    } else {
+        const DoctorDisplay& d = *m.display;
+        t += std::to_string(d.width) + "x" + std::to_string(d.height) + " at " + (d.current_hz ? HzText(d.current_hz) : "unknown Hz");
+        if (d.max_hz) t += " (up to " + HzText(d.max_hz) + " at this resolution)";
+    }
+    t += std::string("\n  HAGS: ") + OnOffUnknown(m.hags) + "\n  HVCI: " + OnOffUnknown(m.hvci) + "\n  Vulkan implicit layers pointing to missing files: ";
+    if (!m.orphan_vulkan_layers) {
+        t += "unknown\n";
+    } else if (m.orphan_vulkan_layers->empty()) {
+        t += "none\n";
+    } else {
+        t += std::to_string(m.orphan_vulkan_layers->size()) + "\n";
+        for (const std::string& p : *m.orphan_vulkan_layers) t += "    " + hide(p) + "\n";
+    }
+    return t;
+}
+
+std::string MachineJson(const DoctorMachine& m, const std::function<std::string(const std::string&)>& hide) {
+    const auto tri = [](const std::optional<bool>& v) { return std::string(!v ? "null" : *v ? "true" : "false"); };
+    std::string j = "{\"memory_modules\":" + (m.memory_modules && *m.memory_modules > 0 ? std::to_string(*m.memory_modules) : std::string("null")) + ",\"display\":";
+    if (!m.display) {
+        j += "null";
+    } else {
+        const DoctorDisplay& d = *m.display;
+        j += "{\"width\":" + std::to_string(d.width) + ",\"height\":" + std::to_string(d.height) + ",\"current_hz\":" + std::to_string(d.current_hz) +
+             ",\"max_hz\":" + std::to_string(d.max_hz) + "}";
+    }
+    j += ",\"hags\":" + tri(m.hags) + ",\"hvci\":" + tri(m.hvci) + ",\"orphan_vulkan_layers\":";
+    if (!m.orphan_vulkan_layers) {
+        j += "null";
+    } else {
+        j += "[";
+        for (size_t i = 0; i < m.orphan_vulkan_layers->size(); ++i) j += std::string(i ? "," : "") + JsonString(hide((*m.orphan_vulkan_layers)[i]));
+        j += "]";
+    }
+    return j + "}";
+}
+
 } // namespace
 
 DoctorReport BuildDoctorReport(const DoctorInputs& in) {
@@ -139,6 +190,30 @@ DoctorReport BuildDoctorReport(const DoctorInputs& in) {
         findings.push_back({kWarn, info.substr(0, tab) + " is running and also changes the " + info.substr(tab + 1) + ": it can fight VegaFlow over them"});
     }
 
+    // I3: the machine facts. All info: none of them changes the exit code. The rules are in Rust; the words are here.
+    {
+        const DoctorMachine& m = in.machine;
+        const uint32_t dimms = m.memory_modules.value_or(0);
+        const uint32_t cur_hz = m.display ? m.display->current_hz : 0;
+        const uint32_t max_hz = m.display ? m.display->max_hz : 0;
+        const std::vector<std::string> no_orphans;
+        const std::vector<std::string>& orphans = m.orphan_vulkan_layers ? *m.orphan_vulkan_layers : no_orphans;
+        uint8_t out[8] = {};
+        const size_t n = vf_rust_doctor_machine_findings(dimms, cur_hz, max_hz, static_cast<uint32_t>(orphans.size()), out, sizeof out);
+        for (size_t i = 0; i < std::min<size_t>(n, sizeof out / 2); ++i) {
+            switch (out[2 * i + 1]) {
+            case 1: findings.push_back({kInfo, "One memory module installed; integrated graphics usually run faster with two (dual channel)."}); break;
+            case 2:
+                findings.push_back({kInfo, "The main monitor runs at " + HzText(cur_hz) + " but offers up to " + HzText(max_hz) + " at this resolution."});
+                break;
+            case 3:
+                for (const std::string& p : orphans) findings.push_back({kInfo, "A Vulkan implicit layer is enabled but its file is missing: " + p});
+                break;
+            default: break;
+            }
+        }
+    }
+
     DoctorReport r;
     int worst = 0;
     for (const Finding& f : findings) worst = std::max(worst, static_cast<int>(f.severity));
@@ -159,6 +234,7 @@ DoctorReport BuildDoctorReport(const DoctorInputs& in) {
                        ",\"bytes\":" + std::to_string(c.bytes) + ",\"files\":" + std::to_string(c.files) + "}";
     }
     if (in.caches_probed && caches_json.empty()) r.text += "  none found\n";
+    r.text += MachineText(in.machine, hide);
     std::string reasons_json;
     if (!in.profile_reasons.empty()) r.text += "Hardware profile, why:\n";
     for (size_t i = 0; i < in.profile_reasons.size(); ++i) {
@@ -175,7 +251,7 @@ DoctorReport BuildDoctorReport(const DoctorInputs& in) {
         findings_json += std::string(i ? "," : "") + "{\"severity\":\"" + SeverityWord(findings[i].severity) + "\",\"text\":" + JsonString(t) + "}";
     }
     r.json = "{\"version\":" + JsonString(hide(in.version)) + ",\"elevated\":" + (in.elevated ? "true" : "false") +
-             ",\"exit_code\":" + std::to_string(r.exit_code) + ",\"disks\":[" + disks_json + "],\"shader_caches\":[" + caches_json + "],\"profile_reasons\":[" + reasons_json +
+             ",\"exit_code\":" + std::to_string(r.exit_code) + ",\"disks\":[" + disks_json + "],\"shader_caches\":[" + caches_json + "],\"machine\":" + MachineJson(in.machine, hide) + ",\"profile_reasons\":[" + reasons_json +
              "],\"findings\":[" + findings_json + "]}";
     return r;
 }
@@ -204,6 +280,13 @@ DoctorReport ReadDoctorReport(const std::string& version, DoctorProbe& probe) {
         in.profile_reasons = probe.ProfileReasons();
     } catch (...) {
         in.profile_reasons.clear(); // the section is left out; the rest of the report stands
+    }
+
+    // I3: the machine facts; a probe that throws leaves them unknown.
+    try {
+        in.machine = probe.ProbeMachine();
+    } catch (...) {
+        in.machine = DoctorMachine{};
     }
 
     in.config_warning = probe.ConfigWarning();

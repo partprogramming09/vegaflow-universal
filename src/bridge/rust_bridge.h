@@ -514,6 +514,11 @@ uint8_t vf_rust_doctor_disk_advice(uint64_t free_bytes, uint64_t total_bytes);
 size_t vf_rust_doctor_cache_findings(const uint8_t* kind_exists, const uint64_t* bytes, size_t count, uint8_t disk,
                                      uint8_t* out, size_t cap);
 
+/* --doctor machine section: dimms = populated memory modules (0 unknown); cur_hz / max_hz = main monitor now and its best
+   at the same resolution (0 unknown); orphan_count = Vulkan implicit layers whose .json is gone. Writes up to cap/2 pairs
+   (severity 0 info, code 1 one_memory_module, 2 refresh_below_max, 3 orphan_vulkan_layers) and returns how many there are. */
+size_t vf_rust_doctor_machine_findings(uint32_t dimms, uint32_t cur_hz, uint32_t max_hz, uint32_t orphan_count, uint8_t* out, size_t cap);
+
 /* names_nul: process names or paths in UTF-8, each ended by NUL. Writes up to cap indexes of OEM tools (each once);
    returns how many there are. */
 size_t vf_rust_doctor_oem_conflicts(const uint8_t* names_nul, size_t len, uint32_t* out, size_t cap);
