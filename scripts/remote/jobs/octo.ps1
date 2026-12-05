@@ -247,6 +247,12 @@ try {
                             $f.Length, $f.LastWriteTime, $h, (Test-Path -LiteralPath $bak), $first
                         Start-Sleep -Seconds 1
                     }
+                    # Keep the file as it ended the phase, to see whether the game duplicated the block's lines.
+                    Copy-Item -LiteralPath $ini -Destination (Join-Path $results "$Prefix-$phase-Engine.ini") -Force
+                    "vigia {0} fin marcadores={1} screenpercentage={2} secciones_systemsettings={3}" -f $phase,
+                        @(Select-String -LiteralPath $ini -SimpleMatch '; [VegaFlowUMA_Start]').Count,
+                        @(Select-String -LiteralPath $ini -Pattern '^r\.ScreenPercentage=').Count,
+                        @(Select-String -LiteralPath $ini -SimpleMatch '[SystemSettings]').Count
                 }
                 $watchDone = $true
                 break
