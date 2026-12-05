@@ -26,6 +26,12 @@ StdinKind ClassifyStdin() {
     }
 }
 
+void ReleaseConsoleIfOwnedAlone() {
+    DWORD ids[2] = {};
+    // 0: no console; 1: only this process (the console closes with FreeConsole); 2 or more: a terminal shares it.
+    if (GetConsoleProcessList(ids, 2) == 1) FreeConsole();
+}
+
 KeyRead ConsoleKeyInput::Next(std::chrono::milliseconds max_wait) {
     HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
     if (WaitForSingleObject(in, static_cast<DWORD>(max_wait.count())) != WAIT_OBJECT_0) return {KeyRead::Kind::Timeout, 0};

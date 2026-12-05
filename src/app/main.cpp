@@ -87,7 +87,10 @@ int main(int argc, char* argv[]) {
     if (const auto exit_code = RunOneShotCommand(opts, argc, argv)) return *exit_code;
 
     // --gui (also a start with no arguments) is the window as a client of the daemon's pipe: no config, hardware, journal or privileges of its own.
-    if (opts.gui_flag) return RunGuiRemoteMode();
+    if (opts.gui_flag) {
+        vegaflow::ReleaseConsoleIfOwnedAlone(); // no black console behind the window on a double-click
+        return RunGuiRemoteMode();
+    }
 
     // One path, next to the executable; it is only read when no account without administrator rights could write it.
     vegaflow::SafeFileSystem config_fs;
