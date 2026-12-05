@@ -50,7 +50,7 @@ vegaflow-universal/
 │   │   ├── main.cpp              # Entry point: reads the command line and picks the mode
 │   │   ├── cli.*                 # One-shot flags and commands (--status, --purge-now, --version, ...)
 │   │   ├── daemon_loop.*         # Default mode: the daemon loop and clean shutdown
-│   │   ├── gui_mode.*            # --gui: native window with tray; assembles `session/` and connects the buttons (see 3.3b)
+│   │   ├── gui_remote_mode.*     # --gui (and a start with no arguments): native window with tray, a client of the daemon's pipe (see 3.3b)
 │   │   ├── monitor.*             # --monitor: live console panel
 │   │   ├── doctor_probe.*        # Windows adapter of the `DoctorProbe` port (`WindowsDoctorProbe`; the port is `ports/doctor_probe.hpp`): disks, caches, hardware, config, processes
 │   │   ├── app_state.*           # Shared state and the Ctrl+C handler

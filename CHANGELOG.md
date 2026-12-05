@@ -3,6 +3,16 @@
 All notable changes to VegaFlow Universal. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+One window instead of two: a double-click now opens the window that asks the daemon, and the old elevated window is gone.
+
+### Changed
+- Starting the program with no arguments (double-click) opens `--gui`, the window that asks the daemon through the pipe. It no longer asks for administrator rights; if the daemon is not running, the window offers to start it.
+
+### Removed
+- `--gui-local` (the old in-process window that asked for administrator rights and applied changes itself). Passing it is now an unknown-option error (exit code 2), like any other option that does not exist.
+
 ## [0.3.3] - 2026-12-04
 
 The window gets its own icon, a dark title bar and a glyph beside each menu entry, and the saving count no longer counts processes that Windows refused.

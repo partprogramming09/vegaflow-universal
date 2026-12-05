@@ -42,20 +42,19 @@ Then open the window with `--gui`. Opening the window never shows a UAC prompt.
 | `--daemon` | The daemon, said out loud. It serves the pipe the window uses |
 | `--no-ipc` | The daemon does not serve the pipe. The window then cannot connect. Only valid for the daemon |
 | `--ipc` | Still accepted for old scripts. It changes nothing: the daemon serves the pipe by default. Together with `--once` or `--dry-run` it is an error |
-| `--gui-local` | The old window: its own process, asks for administrator rights, and applies the changes itself. It is for debugging and cannot run next to the daemon, because both use the same single-instance name |
 
 Options that cannot be combined with `--gui`, and why. The window only asks the daemon, so these make no sense with it; the program stops with a usage error:
 
 | Option | Use instead |
 |---|---|
-| `--observe` | `--gui-local --observe` (the daemon decides in `--gui`) |
-| `--elevate` | `--gui-local` (the window never elevates) |
-| `--dry-run` | `--gui-local --dry-run` |
+| `--observe` | `--daemon --observe` (the daemon decides, not the window) |
+| `--elevate` | Not available: the window never elevates |
+| `--dry-run` | `--dry-run` on its own, or `--daemon --dry-run` |
 | `--once` | Not available with the window |
 | `--monitor` | `--monitor` on its own |
 | `--no-ipc` | Not available: the window needs the pipe |
 
-`--daemon` cannot be combined with `--gui` or `--monitor`. `--gui-local` cannot be combined with `--ipc` or `--no-ipc`.
+`--daemon` cannot be combined with `--gui` or `--monitor`.
 
 ## Closing the window
 
@@ -75,7 +74,6 @@ The daemon never shows a dialog itself. If it finds something to ask at start-up
 | The window says there is no daemon | The daemon is not running | Press Activar and accept the UAC prompt, or start `--daemon` as administrator |
 | You refused the UAC prompt | The daemon did not start | Nothing changes on the system; start the daemon again when you are ready |
 | The window cannot connect for a while | Another process holds the pipe's only slot | Wait and retry; close the other program |
-| You need the old behavior | Debugging | Use `--gui-local` as administrator |
 
 ## Evidence
 
