@@ -288,8 +288,27 @@ def chart_webview2():
            "2026-12-04 · laptop de pruebas, WebView2 Runtime 158.0.4370.61, daemon de prueba con --observe · "
            "fuente: 2026-12-04-webview2-prototipo.md. Una lectura por ventana tras asentarse; escalas distintas por panel.")
 
+# --- 2026-12-05: I2 lector de disco de fondo, sin y con prioridad de E/S muy baja --
+def chart_i2_disco():
+    # (FPS medio, 1 % Low) de las 3 capturas por condición; copiado de 2026-12-05-i2-disco-fondo.md
+    caps = [("Sin lector de fondo", GRAY, [(29.85, 27.35), (29.76, 25.90), (29.80, 27.29)]),
+            ("Lector, E/S normal", BLUE, [(28.87, 26.35), (28.85, 26.24), (28.89, 26.21)]),
+            ("Lector, E/S muy baja", BLUE, [(28.86, 26.03), (28.86, 26.27), (28.88, 26.36)])]
+
+    def rows(i):
+        return [row(lb, statistics.mean(v), min(v), max(v), c)
+                for lb, c, cs in caps for v in [[x[i] for x in cs]]]
+    fig, ((a1, a2),) = make_fig("El lector de fondo quita ~1 FPS; bajarle la prioridad de disco no lo devuelve "
+                                "(diferencia 0,03 %, dentro del ruido)", 3, ncols=2)
+    panel(a1, rows(0), "FPS medio (3 × 60 s; bigote: rango)", xmax=40)
+    panel(a2, rows(1), "1 % Low", xmax=40)
+    hide_ylabels(a2)
+    finish(fig, "i2-disco-fondo.png",
+           "2026-12-05 · Octopath Traveler II, D3D11, Engine.ini de fábrica (escena cerca de 30 FPS), daemon apagado, "
+           "lector de 1,4 GB/s sin caché, condiciones rotadas · fuente: 2026-12-05-i2-disco-fondo.md.")
+
 
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
-              chart_i1, chart_i1d, chart_webview2):
+              chart_i1, chart_i1d, chart_webview2, chart_i2_disco):
         f()

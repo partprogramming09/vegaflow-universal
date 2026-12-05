@@ -13,8 +13,11 @@
       factory   no [SystemSettings] block (the Engine.ini the job found)
       streaming r.ShaderPipelineCache.Enabled, the 7 r.Streaming.* and r.OneFrameThreadLag (lines 144 and 164-171)
       visual    the 18 quality cuts, r.SceneColorFringeQuality .. r.MaxAnisotropy (lines 172-189)
+      vshadow / vlight / vpost  the visual cuts split: the 6 r.Shadow.* lines; translucency volume, volumetric fog, SSR and the 2 AO
+                lines (5); the other 7 (fringe, grain, motion blur, depth of field, bloom, anti-aliasing, anisotropy)
       async     r.RDG.AsyncCompute and D3D12.AsyncCompute (lines 190-191)
       full      all 29 lines, as the GUI wrote them on 2026-11-15 (the batch that passed the regression gate)
+      fullcap   full + t.MaxFPS=39 (90 % of the 42.9 FPS full average, 2026-12-04): does a cap below the average steady the frames?
       keep      leaves Engine.ini as it is
       fullres85 / fullres75  full + r.ScreenPercentage=85/75 + r.TemporalAA.Upsampling=1, with AntiAliasing=2 (TAA) instead of 1
       fullres85fxaa          full + r.ScreenPercentage=85, FXAA kept, no temporal upsampling
@@ -37,7 +40,7 @@
     open. Run the octo-close job to put both back.
 #>
 param(
-    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)(,(factory|streaming|visual|async|full|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)){0,19}$')][string]$Conditions,
+    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|vshadow|vlight|vpost|async|full|fullcap|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)(,(factory|streaming|visual|vshadow|vlight|vpost|async|full|fullcap|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)){0,19}$')][string]$Conditions,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]{1,20}$')][string]$Prefix,
     [ValidateRange(0, 5)][int]$Captures = 1,
     [ValidateRange(10, 300)][int]$Seconds = 120,
@@ -73,6 +76,13 @@ $groups = [ordered]@{
     async     = @('r.RDG.AsyncCompute=0', 'D3D12.AsyncCompute=0')
 }
 $allLines = @($groups.Values | ForEach-Object { $_ })
+# The 18 visual cuts split in three tiers (shadows, lighting, post): each tier alone against factory says which cut pays.
+$tiers = [ordered]@{
+    vshadow = @($groups.visual | Where-Object { $_ -like 'r.Shadow.*' })
+    vlight  = @($groups.visual | Where-Object { $_ -match '^r\.(TranslucencyLightingVolumeDim|VolumetricFog|SSR\.Quality|AmbientOcclusionLevels|AOQuality)=' })
+}
+$tiers.vpost = @($groups.visual | Where-Object { $tiers.vshadow -notcontains $_ -and $tiers.vlight -notcontains $_ })
+if (($tiers.vshadow.Count + $tiers.vlight.Count + $tiers.vpost.Count) -ne 18 -or $tiers.vshadow.Count -ne 6 -or $tiers.vlight.Count -ne 5) { throw 'Los grupos visuales deben ser 6 + 5 + 7.' }
 if ($allLines.Count -ne 29) { throw "El preset debe tener 29 lineas y tiene $($allLines.Count)." }
 # Internal resolution (I1 step 0): full with fewer pixels; TAAU rebuilds the image with temporal AA (AntiAliasing=2).
 function Get-ResLines($pct, $taau) {
@@ -143,7 +153,7 @@ function Set-EngineIni($cond) {
     if ($cond -eq 'keep') { return -1 }
     $lines = switch ($cond) {
         'factory' { @() } 'full' { $allLines } 'fullres85' { Get-ResLines 85 $true } 'fullres75' { Get-ResLines 75 $true }
-        'fullres85fxaa' { Get-ResLines 85 $false } default { $groups[$cond] }
+        'fullres85fxaa' { Get-ResLines 85 $false } { $_ -in 'vshadow', 'vlight', 'vpost' } { $tiers[$cond] } 'fullcap' { @($allLines) + 't.MaxFPS=39' } default { $groups[$cond] }
     }
     $script:presetLines = @($lines)
     $text = $script:orig
