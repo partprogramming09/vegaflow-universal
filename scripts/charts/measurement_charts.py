@@ -308,7 +308,27 @@ def chart_i2_disco():
            "lector de 1,4 GB/s sin caché, condiciones rotadas · fuente: 2026-12-05-i2-disco-fondo.md.")
 
 
+def chart_recortes_niveles():
+    # (FPS medio, 1 % Low) de las 4 capturas por condición; copiado de 2026-12-05-recortes-niveles.md
+    caps = [("Fábrica", GRAY, [(29.81, 26.33), (29.87, 27.07), (29.95, 25.76), (30.12, 27.39)]),
+            ("Solo sombras (6)", BLUE, [(30.90, 25.82), (31.05, 27.80), (30.70, 26.52), (30.86, 27.82)]),
+            ("Solo luz (5)", BLUE, [(34.92, 29.65), (34.97, 31.17), (35.25, 31.80), (35.28, 31.89)]),
+            ("Solo posproceso (7)", BLUE, [(34.06, 30.33), (34.08, 30.75), (33.50, 28.31), (33.78, 30.52)]),
+            ("Los 18 juntos", BLUE, [(41.93, 34.60), (42.02, 37.27), (42.67, 38.04), (42.79, 38.01)])]
+
+    def rows(i):
+        return [row(lb, statistics.mean(v), min(v), max(v), c)
+                for lb, c, cs in caps for v in [[x[i] for x in cs]]]
+    fig, ((a1, a2),) = make_fig("Luz (+17 %) y posproceso (+13 %) dan casi toda la ganancia; las sombras, +3 %", 5, ncols=2)
+    panel(a1, rows(0), "FPS medio (4 × 120 s; bigote: rango)", xmax=50)
+    panel(a2, rows(1), "1 % Low", xmax=50)
+    hide_ylabels(a2)
+    finish(fig, "recortes-niveles.png",
+           "2026-12-05 · Octopath Traveler II, D3D11, cada grupo de recortes solo sobre el Engine.ini de fábrica, "
+           "daemon apagado, ABBA de 2 lanzamientos por condición · fuente: 2026-12-05-recortes-niveles.md.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
-              chart_i1, chart_i1d, chart_webview2, chart_i2_disco):
+              chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles):
         f()
