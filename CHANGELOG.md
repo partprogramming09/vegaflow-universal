@@ -13,6 +13,9 @@ One window instead of two: a double-click now opens the window that asks the dae
 ### Removed
 - `--gui-local` (the old in-process window that asked for administrator rights and applied changes itself). Passing it is now an unknown-option error (exit code 2), like any other option that does not exist.
 
+### Fixed
+- A double-click no longer leaves a black console window open behind the window; starting `--gui` from a terminal keeps that terminal.
+
 ## [0.3.3] - 2026-12-04
 
 The window gets its own icon, a dark title bar and a glyph beside each menu entry, and the saving count no longer counts processes that Windows refused.
