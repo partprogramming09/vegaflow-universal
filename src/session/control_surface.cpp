@@ -13,7 +13,7 @@ using ipc::Reject;
 
 namespace {
 
-// How each action says "it worked" (read from gui_mode.cpp, which only shows the sentence on the status bar):
+// How each action says "it worked" (the old in-process window only showed the sentence on the status bar):
 //  - ConfigActions (numbers, toggles, categories, exceptions, manual games): a refused edit returns the reason, a saved one
 //    returns "Guardado en config.json."; Reset returns "Configuración restablecida...". Success = the sentence starts with
 //    one of those two. The tests drive the real ConfigActions, so a rewording of those sentences fails them.

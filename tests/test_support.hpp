@@ -212,9 +212,9 @@ void Test197();  // security review: write-order cooldown and ExcludeGame cap (p
 void Test196();  // security review: GiveBackAll keeps --observe (pure)
 void Test195();  // security review: restricted pipe clients refused (pure)
 void Test189();  // F6.4d daemon start-up recovery (journal revert/discard, restore-point offer)
-void Test202();  // F6.5 --gui is the remote GUI, --gui-local, --daemon serves the pipe by default, --no-ipc (pure)
+void Test202();  // F6.5 --gui is the pipe client, --daemon serves the pipe by default, --no-ipc (pure)
 void Test205();  // F6 last-fix: idle VRAM sample cache is per adapter (pure)
-void Test204();  // F6 last-fix: --gui/--gui-local/one-shot usage errors (pure)
+void Test204();  // F6 last-fix: --gui/one-shot usage errors (pure)
 void Test206();  // the isolation status counts EcoQoS and secondary-core processes separately (pure)
 void Test207();  // G2 every order the GUI builds reaches the daemon, and the GUI covers all 27 (pure)
 void Test208();  // a background process whose EcoQoS was refused is not counted as saving
@@ -222,6 +222,8 @@ void Test209();  // A1 the policy is rebound on a power wake, a new adapter set 
 void Test210();  // A1 start-up tweaks: safe mode none, otherwise migration plus the two config opt-ins (pure)
 void Test211();  // A1 SnapOf maps every read op back to its snapshot, other ops to none (pure)
 void Test212();  // A1 dashboard VRAM: the local reading only when the daemon sent no budget (pure)
+void Test213();  // A2 no arguments = --gui: window flag, no pipe, never elevated; with arguments nothing changes (pure)
+void Test214();  // A2 the --gui usage-error texts name nothing retired (pure)
 void Test203();  // F6.5 a stored status proves the link: no "Conectando" banner over data (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
 

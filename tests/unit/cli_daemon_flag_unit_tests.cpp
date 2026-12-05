@@ -21,11 +21,10 @@ void Test173() {
     CliOptions daemon_monitor;  daemon_monitor.daemon_flag = true;  daemon_monitor.monitor_flag = true;
     CliOptions gui_only;  gui_only.gui_flag = true;
     CliOptions monitor_gui;  monitor_gui.monitor_flag = true;  monitor_gui.gui_flag = true; // F6.5: --gui is the pipe client, no monitor
-    CliOptions monitor_gui_local = monitor_gui;  monitor_gui_local.gui_local_flag = true;     // the old window cannot run as the monitor either
 
     const bool ok = !ModeFlagConflict(none) && !ModeFlagConflict(daemon) && !ModeFlagConflict(daemon_dry) &&
                     ModeFlagConflict(daemon_gui) && ModeFlagConflict(daemon_monitor) && !ModeFlagConflict(gui_only) &&
-                    ModeFlagConflict(monitor_gui) && ModeFlagConflict(monitor_gui_local) && !none.daemon_flag;
+                    ModeFlagConflict(monitor_gui) && !none.daemon_flag;
     RecordResult(ok, "Test 173: --daemon alone or with --dry-run is valid; with --gui or --monitor it is a usage error");
 }
 
@@ -60,22 +59,19 @@ void Test181() {
                      !vegaflow::app::NothingToRunAfterElevate(elevate_daemon) && !vegaflow::app::NothingToRunAfterElevate(elevate_status),
                  "Test 181b: --elevate --ipc (already elevated) still starts the daemon; bare --elevate has nothing to run");
 
-    // F6.5: plain --gui never elevates (it is the remote GUI); the daemon and --gui-local relaunch with runas as before.
+    // F6.5: --gui never elevates (it is the pipe client); the daemon relaunches with runas as before.
     CliOptions gui;  gui.gui_flag = true;
-    CliOptions gui_local;  gui_local.gui_flag = true;  gui_local.gui_local_flag = true;
-    CliOptions daemon_default;  // no flags: the daemon
-    const bool relaunch = !vegaflow::app::ShouldRelaunchElevated(gui, false) && vegaflow::app::ShouldRelaunchElevated(gui_local, false) && vegaflow::app::ShouldRelaunchElevated(daemon_default, false) &&
+    CliOptions daemon_default;  // no mode flags: the daemon
+    const bool relaunch = !vegaflow::app::ShouldRelaunchElevated(gui, false) && vegaflow::app::ShouldRelaunchElevated(daemon_default, false) &&
                           vegaflow::app::ShouldRelaunchElevated(ipc, false) && !vegaflow::app::ShouldRelaunchElevated(ipc_gui, false) &&
-                          !vegaflow::app::ShouldRelaunchElevated(gui_local, true) && !vegaflow::app::ShouldRelaunchElevated(ipc_dry, false);
-    RecordResult(relaunch && vegaflow::app::IsRemoteGui(ipc_gui) && vegaflow::app::IsRemoteGui(gui) && !vegaflow::app::IsRemoteGui(gui_local) && !vegaflow::app::IsRemoteGui(ipc),
-                 "Test 181c: the daemon and --gui-local relaunch with runas; plain --gui and --gui --ipc never elevate (remote GUI)");
+                          !vegaflow::app::ShouldRelaunchElevated(ipc_dry, false);
+    RecordResult(relaunch, "Test 181c: the daemon relaunches with runas; --gui and --gui --ipc never elevate (pipe client)");
 }
 
-// F6.5: --gui is the remote GUI, --gui-local the old window, --daemon serves the pipe by default, --no-ipc turns it off.
+// F6.5: --gui is the pipe client, --daemon serves the pipe by default, --no-ipc turns it off.
 void Test202() {
     using vegaflow::app::CliOptions;
     using vegaflow::app::DaemonServesPipe;
-    using vegaflow::app::IsRemoteGui;
     using vegaflow::app::ModeFlagConflict;
     using vegaflow::app::ShouldRelaunchElevated;
 
@@ -83,7 +79,6 @@ void Test202() {
     const CliOptions none;
     const CliOptions gui = make([](CliOptions& o) { o.gui_flag = true; });
     const CliOptions gui_ipc = make([](CliOptions& o) { o.gui_flag = true; o.ipc_flag = true; }); // old scripts: same as --gui
-    const CliOptions local = make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; });
     const CliOptions daemon = make([](CliOptions& o) { o.daemon_flag = true; });
     const CliOptions daemon_no_ipc = make([](CliOptions& o) { o.daemon_flag = true; o.no_ipc_flag = true; });
     const CliOptions daemon_once = make([](CliOptions& o) { o.daemon_flag = true; o.once_flag = true; });
@@ -92,22 +87,19 @@ void Test202() {
     const CliOptions ipc_alone = make([](CliOptions& o) { o.ipc_flag = true; });
     const CliOptions no_ipc_alone = make([](CliOptions& o) { o.no_ipc_flag = true; });
 
-    // Who is the remote GUI, who serves the pipe.
-    RecordResult(IsRemoteGui(gui) && IsRemoteGui(gui_ipc) && !IsRemoteGui(local) && !IsRemoteGui(daemon) && !IsRemoteGui(none),
-                 "Test 202a: --gui (with or without the no-op --ipc) is the remote GUI; --gui-local and the daemon are not");
+    // Who is the window, who serves the pipe.
+    RecordResult(gui.gui_flag && gui_ipc.gui_flag && !daemon.gui_flag && !none.gui_flag,
+                 "Test 202a: --gui (with or without the no-op --ipc) is the window; the daemon and no flags are not");
     RecordResult(DaemonServesPipe(daemon) && DaemonServesPipe(daemon_observe) && DaemonServesPipe(ipc_alone) && !DaemonServesPipe(daemon_no_ipc) &&
                      !DaemonServesPipe(daemon_once) && !DaemonServesPipe(daemon_dry) && !DaemonServesPipe(none) && !DaemonServesPipe(no_ipc_alone) &&
-                     !DaemonServesPipe(gui) && !DaemonServesPipe(local),
+                     !DaemonServesPipe(gui),
                  "Test 202b: --daemon serves the pipe by default; --no-ipc, --once, --dry-run, no flags (as before) and the windows do not");
 
     // Valid combinations.
-    const bool valid = !ModeFlagConflict(gui) && !ModeFlagConflict(gui_ipc) && !ModeFlagConflict(local) && !ModeFlagConflict(daemon) &&
+    const bool valid = !ModeFlagConflict(gui) && !ModeFlagConflict(gui_ipc) && !ModeFlagConflict(daemon) &&
                        !ModeFlagConflict(daemon_no_ipc) && !ModeFlagConflict(daemon_once) && !ModeFlagConflict(daemon_dry) &&
-                       !ModeFlagConflict(daemon_observe) && !ModeFlagConflict(no_ipc_alone) && !ModeFlagConflict(ipc_alone) &&
-                       !ModeFlagConflict(make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; o.observe_flag = true; })) &&
-                       !ModeFlagConflict(make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; o.elevate_flag = true; })) &&
-                       !ModeFlagConflict(make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; o.dry_run_flag = true; }));
-    RecordResult(valid, "Test 202c: --gui, --gui --ipc, --gui-local (with --observe/--elevate/--dry-run), --daemon (with --no-ipc/--once/--dry-run/--observe), --ipc and --no-ipc alone are valid");
+                       !ModeFlagConflict(daemon_observe) && !ModeFlagConflict(no_ipc_alone) && !ModeFlagConflict(ipc_alone);
+    RecordResult(valid, "Test 202c: --gui, --gui --ipc, --daemon (with --no-ipc/--once/--dry-run/--observe), --ipc and --no-ipc alone are valid");
 
     // Conflicts.
     auto with = [&](CliOptions base, auto fn) { fn(base); return ModeFlagConflict(base) != nullptr; };
@@ -115,47 +107,40 @@ void Test202() {
         with(gui, [](CliOptions& o) { o.observe_flag = true; }) && with(gui, [](CliOptions& o) { o.elevate_flag = true; }) &&
         with(gui, [](CliOptions& o) { o.dry_run_flag = true; }) && with(gui, [](CliOptions& o) { o.once_flag = true; }) &&
         with(gui, [](CliOptions& o) { o.monitor_flag = true; }) && with(gui, [](CliOptions& o) { o.no_ipc_flag = true; }) &&
-        with(gui, [](CliOptions& o) { o.daemon_flag = true; }) && with(local, [](CliOptions& o) { o.daemon_flag = true; }) &&
-        with(local, [](CliOptions& o) { o.ipc_flag = true; }) && with(local, [](CliOptions& o) { o.no_ipc_flag = true; }) &&
+        with(gui, [](CliOptions& o) { o.daemon_flag = true; }) &&
         with(daemon, [](CliOptions& o) { o.ipc_flag = true; o.no_ipc_flag = true; }) && with(daemon, [](CliOptions& o) { o.monitor_flag = true; }) &&
         with(no_ipc_alone, [](CliOptions& o) { o.monitor_flag = true; }) && with(daemon, [](CliOptions& o) { o.ipc_flag = true; o.once_flag = true; });
-    RecordResult(conflicts, "Test 202d: --gui with --observe/--elevate/--dry-run/--once/--monitor/--no-ipc/--daemon, --gui-local with --daemon/--ipc/--no-ipc, --ipc with --no-ipc, are usage errors");
+    RecordResult(conflicts, "Test 202d: --gui with --observe/--elevate/--dry-run/--once/--monitor/--no-ipc/--daemon, --ipc with --no-ipc, are usage errors");
 
-    // Elevation: only the daemon and the old window relaunch; --status, --dry-run and an elevated process never do.
-    const bool relaunch = ShouldRelaunchElevated(daemon, false) && ShouldRelaunchElevated(none, false) && ShouldRelaunchElevated(local, false) &&
+    // Elevation: only the daemon relaunches; --gui, --status, --dry-run and an elevated process never do.
+    const bool relaunch = ShouldRelaunchElevated(daemon, false) && ShouldRelaunchElevated(none, false) &&
                           !ShouldRelaunchElevated(gui, false) && !ShouldRelaunchElevated(gui_ipc, false) && !ShouldRelaunchElevated(daemon_dry, false) &&
-                          !ShouldRelaunchElevated(daemon, true) && !ShouldRelaunchElevated(local, true);
-    RecordResult(relaunch, "Test 202e: --daemon, no flags and --gui-local relaunch through UAC; --gui, --dry-run and an elevated process do not");
+                          !ShouldRelaunchElevated(daemon, true);
+    RecordResult(relaunch, "Test 202e: --daemon and a bare options struct relaunch through UAC; --gui, --dry-run and an elevated process do not");
     CliOptions elevate_no_ipc;  elevate_no_ipc.elevate_flag = true;  elevate_no_ipc.no_ipc_flag = true;
     RecordResult(!vegaflow::app::NothingToRunAfterElevate(elevate_no_ipc), "Test 202f: --elevate --no-ipc (already elevated) still starts the daemon");
 }
 
-// F6 last-fix: --gui with --gui-local, --gui-local with --monitor/--once, and --gui with a one-shot command are usage errors.
+// F6 last-fix: --gui with a one-shot command is a usage error.
 void Test204() {
     using vegaflow::app::CliOptions;
     using vegaflow::app::ModeFlagConflict;
     auto make = [](auto fn) { CliOptions o; fn(o); return o; };
-    const CliOptions gui = make([](CliOptions& o) { o.gui_flag = true; o.gui_plain_flag = true; });
-    const CliOptions local = make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; });
+    const CliOptions gui = make([](CliOptions& o) { o.gui_flag = true; });
     struct Row { const char* name; CliOptions opts; bool conflict; };
     const Row rows[] = {
         {"--gui", gui, false},
-        {"--gui-local", local, false},
-        {"--gui --gui-local (either order)", make([](CliOptions& o) { o.gui_flag = true; o.gui_plain_flag = true; o.gui_local_flag = true; }), true},
-        {"--gui-local --monitor", make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; o.monitor_flag = true; }), true},
-        {"--gui-local --once", make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; o.once_flag = true; }), true},
-        {"--gui --mpo-disable", make([](CliOptions& o) { o = CliOptions(); o.gui_flag = true; o.gui_plain_flag = true; o.mpo_disable_flag = true; }), true},
-        {"--gui --status", make([](CliOptions& o) { o.gui_flag = true; o.gui_plain_flag = true; o.status_flag = true; }), true},
-        {"--gui --purge-now", make([](CliOptions& o) { o.gui_flag = true; o.gui_plain_flag = true; o.purge_now_flag = true; }), true},
-        {"--gui --dxvk-remove X", make([](CliOptions& o) { o.gui_flag = true; o.gui_plain_flag = true; o.dxvk_remove_path = "X"; }), true},
-        {"--gui-local --mpo-disable (elevated one-shot as before)", make([](CliOptions& o) { o.gui_flag = true; o.gui_local_flag = true; o.mpo_disable_flag = true; }), false},
+        {"--gui --mpo-disable", make([](CliOptions& o) { o = CliOptions(); o.gui_flag = true; o.mpo_disable_flag = true; }), true},
+        {"--gui --status", make([](CliOptions& o) { o.gui_flag = true; o.status_flag = true; }), true},
+        {"--gui --purge-now", make([](CliOptions& o) { o.gui_flag = true; o.purge_now_flag = true; }), true},
+        {"--gui --dxvk-remove X", make([](CliOptions& o) { o.gui_flag = true; o.dxvk_remove_path = "X"; }), true},
         {"--mpo-disable alone", make([](CliOptions& o) { o.mpo_disable_flag = true; }), false},
     };
     bool ok = true;
     for (const Row& r : rows) {
         if ((ModeFlagConflict(r.opts) != nullptr) != r.conflict) { ok = false; std::fprintf(stderr, "  Test 204 row failed: %s\n", r.name); }
     }
-    RecordResult(ok, "Test 204: --gui + --gui-local, --gui-local + --monitor/--once and --gui + a one-shot command are usage errors; the rest stays valid");
+    RecordResult(ok, "Test 204: --gui + a one-shot command is a usage error; --gui alone and a one-shot command alone stay valid");
 }
 
 // F6 last-fix: the window's idle VRAM read is not reused for another adapter (luid 0 before the hardware read ends, then the real one).
@@ -176,6 +161,69 @@ void Test205() {
         if (IdleVramNeedsRead(r.have, r.sampled, r.luid, milliseconds(r.age_ms)) != r.read) { ok = false; std::fprintf(stderr, "  Test 205 row failed: %s\n", r.name); }
     }
     RecordResult(ok, "Test 205: idle VRAM sample is re-read when none, adapter changed or 2 s old; reused otherwise");
+}
+
+// A2: a start with no arguments (double-click) is --gui: the window, never elevated, no pipe served, no conflict; with arguments nothing changes.
+void Test213() {
+    using vegaflow::app::ApplyBareStartDefault;
+    using vegaflow::app::CliOptions;
+    using vegaflow::app::DaemonServesPipe;
+    using vegaflow::app::HasOneShotCommand;
+    using vegaflow::app::ModeFlagConflict;
+    using vegaflow::app::NothingToRunAfterElevate;
+    using vegaflow::app::ShouldRelaunchElevated;
+
+    CliOptions bare;  ApplyBareStartDefault(bare, 1);
+    // The same answers whether or not the process is already elevated.
+    const bool as_gui = bare.gui_flag && !ModeFlagConflict(bare) && !HasOneShotCommand(bare) && !DaemonServesPipe(bare) &&
+                        !ShouldRelaunchElevated(bare, false) && !ShouldRelaunchElevated(bare, true);
+    RecordResult(as_gui, "Test 213a: no arguments equals --gui: window flag set, no conflict, no pipe served, never relaunched through UAC (elevated or not)");
+
+    // With any argument the default does not apply: each of these keeps today's meaning.
+    struct Row { const char* name; CliOptions opts; };
+    auto make = [](auto fn) { CliOptions o; fn(o); return o; };
+    const Row rows[] = {
+        {"--daemon", make([](CliOptions& o) { o.daemon_flag = true; })},
+        {"--monitor", make([](CliOptions& o) { o.monitor_flag = true; })},
+        {"--once", make([](CliOptions& o) { o.once_flag = true; })},
+        {"--dry-run", make([](CliOptions& o) { o.dry_run_flag = true; })},
+        {"--elevate", make([](CliOptions& o) { o.elevate_flag = true; })},
+        {"--status", make([](CliOptions& o) { o.status_flag = true; })},
+    };
+    bool ok = true;
+    for (const Row& r : rows) {
+        CliOptions o = r.opts;
+        ApplyBareStartDefault(o, 2);
+        if (o.gui_flag) { ok = false; std::fprintf(stderr, "  Test 213b row failed: %s\n", r.name); }
+    }
+    CliOptions daemon = rows[0].opts;
+    ApplyBareStartDefault(daemon, 2);
+    ok = ok && DaemonServesPipe(daemon) && ShouldRelaunchElevated(daemon, false);
+    RecordResult(ok, "Test 213b: with any argument (--daemon, --monitor, --once, --dry-run, --elevate, --status) the bare-start default does not apply");
+
+    // A bare --elevate still relaunches and, once elevated, has nothing to run (it does not turn into the window).
+    CliOptions elevate = rows[4].opts;
+    ApplyBareStartDefault(elevate, 2);
+    RecordResult(ShouldRelaunchElevated(elevate, false) && NothingToRunAfterElevate(elevate) && !elevate.gui_flag,
+                 "Test 213c: --elevate alone still relaunches through UAC and has nothing to run once elevated");
+}
+
+// A2: the usage-error texts for --gui no longer point at an option that does not exist.
+void Test214() {
+    using vegaflow::app::CliOptions;
+    using vegaflow::app::ModeFlagConflict;
+    auto text = [](auto fn) { CliOptions o; o.gui_flag = true; fn(o); const char* c = ModeFlagConflict(o); return std::string(c ? c : ""); };
+    const std::string texts[] = {
+        text([](CliOptions& o) { o.observe_flag = true; }),
+        text([](CliOptions& o) { o.elevate_flag = true; }),
+        text([](CliOptions& o) { o.dry_run_flag = true; }),
+        text([](CliOptions& o) { o.status_flag = true; }),
+    };
+    bool ok = true;
+    for (const std::string& t : texts) {
+        if (t.empty() || t.find("local") != std::string::npos) { ok = false; std::fprintf(stderr, "  Test 214 text failed: '%s'\n", t.c_str()); }
+    }
+    RecordResult(ok, "Test 214: every --gui usage error is reported and none points at a retired window option");
 }
 
 } // namespace vftest

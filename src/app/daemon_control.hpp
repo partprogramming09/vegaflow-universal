@@ -8,7 +8,7 @@
 // GetStatus shows them in StartupPending. ShutdownDaemon with revert_all=false is Refused here too ("leave everything active" is
 // closing the GUI without sending anything); with revert_all=true it is the normal stop of the daemon, which already
 // reverts everything on cleanup.
-// Temporary duplication: the actions and the reads are wired the way app/gui_mode.cpp wires them. It disappears in F6.4.
+// The daemon is now the only place that wires the actions and the reads: the window asks for them through the pipe.
 
 #include <cstdint>
 #include <functional>

@@ -1,6 +1,6 @@
 #pragma once
 // F6.4b: `--gui --ipc`: the GUI as a CLIENT of the daemon's named pipe, not elevated, with no hardware or registry access of
-// its own. Plain `--gui` (app/gui_mode) is untouched until F6.5.
+// its own. Since A2 this is the only window: `--gui`, and also a start with no arguments (double-click).
 //
 // THREADS: the window thread (this function's caller) never waits for the pipe. One transport thread, started here, is the only
 // caller of IpcPipeClient. They meet in a session::remote::RemoteCache: the window reads its snapshots and queues orders (each

@@ -44,7 +44,7 @@ struct DaemonControl::Impl {
 
     DaemonControlDeps d;
     WindowsSystemUndo undo;  // the same port Undo and GiveBackAll use; the start-up questions share it
-    // Duplicated temporarily from gui_mode.cpp, disappears in F6.4: the same objects the Juegos / Ajustes / Configuración screens use.
+    // The objects behind the Juegos / Ajustes / Configuración screens, built once here for the daemon.
     DxvkManager dxvk;
     SteamEngineOptimizer steam;
     OptimizeGameFiles game_files;

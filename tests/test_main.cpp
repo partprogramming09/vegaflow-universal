@@ -241,9 +241,9 @@ int main() {
         {197, vftest::Test197},  // security review: write-order cooldown and ExcludeGame cap (pure)
         {196, vftest::Test196},  // security review: GiveBackAll keeps --observe (pure)
         {195, vftest::Test195},  // security review: restricted pipe clients refused (pure)
-        {202, vftest::Test202},  // F6.5 GUI by default is the remote client; --gui-local, --no-ipc (pure)
+        {202, vftest::Test202},  // F6.5 GUI by default is the remote client; --no-ipc (pure)
         {205, vftest::Test205},  // F6 last-fix: idle VRAM cache per adapter (pure)
-        {204, vftest::Test204},  // F6 last-fix: --gui/--gui-local/one-shot usage errors (pure)
+        {204, vftest::Test204},  // F6 last-fix: --gui/one-shot usage errors (pure)
         {203, vftest::Test203},  // F6.5 stored status proves the link (pure)
         {206, vftest::Test206},  // isolation status counts EcoQoS and secondary cores apart (pure)
         {207, vftest::Test207},  // G2 every order the GUI builds reaches the daemon (pure)
@@ -252,6 +252,8 @@ int main() {
         {210, vftest::Test210},  // A1 start-up tweaks plan (pure)
         {211, vftest::Test211},  // A1 SnapOf is the inverse of ReadOp (pure)
         {212, vftest::Test212},  // A1 dashboard VRAM source (pure)
+        {213, vftest::Test213},  // A2 no arguments = --gui, unelevated (pure)
+        {214, vftest::Test214},  // A2 --gui usage errors name nothing retired (pure)
         {144, vftest::Test144},  // F4.2 memory tab model, thread-map keys, sidebar order
         {150, vftest::Test150},  // F4.7 window size limited to the work area (175 % scale no longer hides the status bar)
         {160, vftest::Test160},  // F5.3/F5.4 Epic and GOG readers on the shared vectors

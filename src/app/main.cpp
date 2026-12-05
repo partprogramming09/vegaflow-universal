@@ -21,12 +21,10 @@
 #include "session/restore.hpp"
 #include "session/startup_prompts.hpp"
 #include "app/daemon_loop.hpp"
-#include "app/gui_mode.hpp"
 #include "app/gui_remote_mode.hpp"
 #include "app/monitor.hpp"
 #include "session/reports.hpp"
 #include "app/report_commands.hpp"
-#include "ui/app_identity.hpp"
 #include "ports/text_convert.hpp"
 #include "windows/change_journal.hpp"
 #include "windows/command_line.hpp"
@@ -40,9 +38,8 @@ using namespace vegaflow::app;
 
 namespace {
 
-// Single-instance names per role (F6.5). The daemon and the in-process `--gui-local` window apply changes, so they share the
-// daemon's name and cannot run together. The pipe-client `--gui` has its own (kRemoteGuiInstanceMutex, taken in
-// app/gui_remote_mode), so it runs next to the daemon.
+// Single-instance names per role (F6.5). The daemon and the `--monitor` dashboard share this name and cannot run together.
+// The pipe-client `--gui` has its own (kRemoteGuiInstanceMutex, taken in app/gui_remote_mode), so it runs next to the daemon.
 constexpr const wchar_t* kDaemonInstanceMutex = L"Local\\VegaFlowUniversal_SingleInstance";
 
 LONG WINAPI VegaFlowCrashHandler(EXCEPTION_POINTERS* /*ep*/) {
@@ -89,8 +86,8 @@ int main(int argc, char* argv[]) {
     if (const auto exit_code = ParseCommandLine(argc, argv, opts)) return *exit_code;
     if (const auto exit_code = RunOneShotCommand(opts, argc, argv)) return *exit_code;
 
-    // F6.5: plain --gui is the GUI as a client of the daemon's pipe: no config, hardware, journal or privileges of its own.
-    if (IsRemoteGui(opts)) return RunGuiRemoteMode();
+    // --gui (also a start with no arguments) is the window as a client of the daemon's pipe: no config, hardware, journal or privileges of its own.
+    if (opts.gui_flag) return RunGuiRemoteMode();
 
     // One path, next to the executable; it is only read when no account without administrator rights could write it.
     vegaflow::SafeFileSystem config_fs;
@@ -111,14 +108,9 @@ int main(int argc, char* argv[]) {
     if (!opts.once_flag) {
         g_single_instance_mutex = CreateMutexW(nullptr, FALSE, kDaemonInstanceMutex);
         if (g_single_instance_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-            // Only the in-process window can be focused; a second daemon says so and leaves (the remote GUI window is not its owner).
-            HWND hExisting = opts.gui_local_flag ? FindWindowW(vegaflow::ui::kWindowClass, nullptr) : nullptr;
-            if (!opts.gui_local_flag && !opts.monitor_flag) {
+            // A second daemon or monitor says so and leaves; the window (--gui) is not an owner of this name.
+            if (!opts.monitor_flag) {
                 std::cout << "[INFO] VegaFlow daemon is already running. Exiting this second copy.\n";
-            } else if (hExisting) {
-                PostMessageW(hExisting, RegisterWindowMessageW(vegaflow::ui::kRestoreWindowMessage), 0, 0);
-                SetForegroundWindow(hExisting);
-                std::cout << "[INFO] VegaFlow Universal is already running. Focusing existing instance.\n";
             } else {
                 std::cout << "[INFO] VegaFlow Universal is already running in the background (no window to show).\n";
             }
@@ -130,7 +122,7 @@ int main(int argc, char* argv[]) {
 
     using namespace vegaflow;
     PrivilegeStatus priv = PrivilegeManager::EnableRequiredPrivileges(false);
-    SystemHardwareProfile hw = HardwareProfiler::DetectHardware(opts.gui_flag);
+    SystemHardwareProfile hw = HardwareProfiler::DetectHardware();
     ApuOptimizationPolicy boot_policy = HardwareProfiler::BuildOptimizationPolicy(hw);
 
     SteadyClock journal_clock;
@@ -138,43 +130,23 @@ int main(int argc, char* argv[]) {
     WindowsSystemUndo system_undo(config_fs);
     journal.Load();
     StartupJournalEvaluation journal_eval = vegaflow::session::EvaluateStartupJournal(journal);
-    std::string journal_warning;
 
     if (journal_eval.corrupt) {
-        journal_warning = "Diario de cambios corrupto (" + journal_eval.corrupt_reason +
-                          "). VegaFlow arrancó igualmente; usa --restore-registry para devolver valores.";
-        std::cerr << "[WARN] " << journal_warning << "\n";
+        std::cerr << "[WARN] Diario de cambios corrupto (" << journal_eval.corrupt_reason
+                  << "). VegaFlow arrancó igualmente; usa --restore-registry para devolver valores.\n";
     } else if (journal_eval.previous_unclean_exit || journal_eval.unclosed_or_unreverted_count > 0) {
         std::string rec_notice = "Se detectó un cierre anterior no limpio (" +
                                  std::to_string(journal_eval.unclosed_or_unreverted_count) +
                                  " cambios sin cerrar en el diario).";
         std::cout << "[WARN] " << rec_notice << "\n";
-        if (opts.gui_flag) {
-            std::wstring body = Utf8ToWide(
-                rec_notice +
-                (journal_eval.safe_mode ? "\n\nModo Seguro activado tras 2+ cierres anormales." : "") +
-                "\n\n¿Deseas devolver todos esos cambios a como estaban antes ahora?");
-            int btn = MessageBoxW(nullptr, body.c_str(), L"VegaFlow Universal — Recuperación", MB_YESNO | MB_ICONWARNING);
-            if (btn == IDYES) {
-                auto rep = vegaflow::session::RestoreAllRecordedChanges(journal, system_undo, opts.dry_run_flag);
-                WindowsRegistryPort().RestoreAllBackups();
-                journal_warning = rep.summary_message;
-                journal_eval = vegaflow::session::EvaluateStartupJournal(journal);
-            } else if (journal_eval.safe_mode) {
-                journal_warning = "Modo Seguro activo tras 2+ cierres anormales seguidos. Sin cambios aplicados.";
-            } else {
-                journal_warning = rec_notice;
-            }
+        if (vegaflow::session::ShouldRevertPending(
+                AskPerson("¿Devolver los cambios pendientes a como estaban? [S/n] (30 s): ", opts.once_flag))) {
+            auto rep = vegaflow::session::RestoreAllRecordedChanges(journal, system_undo, opts.dry_run_flag);
+            WindowsRegistryPort().RestoreAllBackups();
+            std::cout << "[Restore] " << rep.summary_message << "\n";
+            journal_eval = vegaflow::session::EvaluateStartupJournal(journal);
         } else {
-            if (vegaflow::session::ShouldRevertPending(
-                    AskPerson("¿Devolver los cambios pendientes a como estaban? [S/n] (30 s): ", opts.once_flag))) {
-                auto rep = vegaflow::session::RestoreAllRecordedChanges(journal, system_undo, opts.dry_run_flag);
-                WindowsRegistryPort().RestoreAllBackups();
-                std::cout << "[Restore] " << rep.summary_message << "\n";
-                journal_eval = vegaflow::session::EvaluateStartupJournal(journal);
-            } else {
-                std::cout << "[INFO] Puedes recuperarlos luego con --restore-registry.\n";
-            }
+            std::cout << "[INFO] Puedes recuperarlos luego con --restore-registry.\n";
         }
     }
 
@@ -187,20 +159,7 @@ int main(int argc, char* argv[]) {
     vegaflow::session::StartupBaseline startup_baseline;
     if (!journal_eval.corrupt) {
         if (!safe_mode && !opts.dry_run_flag && vegaflow::session::ShouldOfferRestorePoint(journal)) {
-            if (opts.gui_flag) {
-                int rp_btn = MessageBoxW(
-                    nullptr,
-                    L"¿Quieres crear un punto de restauración de Windows antes de que VegaFlow realice el primer cambio en el registro?",
-                    L"VegaFlow Universal — Punto de restauración opcional",
-                    MB_YESNO | MB_ICONQUESTION);
-                std::string rp_msg;
-                vegaflow::session::ExecuteRestorePointOffer(
-                    journal, system_undo, rp_btn == IDYES,
-                    "VegaFlow Universal - Antes del primer cambio del registro", &rp_msg);
-                if (!rp_msg.empty() && journal_warning.empty()) {
-                    journal_warning = rp_msg;
-                }
-            } else if (!opts.once_flag) {
+            if (!opts.once_flag) {
                 // No answer leaves the journal unmarked: the next attended start offers it again.
                 if (const auto accepted = vegaflow::session::RestorePointAnswer(AskPerson(
                         "¿Crear un punto de restauración de Windows antes del primer cambio del registro? [s/N] (30 s): ", opts.once_flag))) {
@@ -241,10 +200,6 @@ int main(int argc, char* argv[]) {
             g_single_instance_mutex = nullptr;
         }
         return 0;
-    }
-
-    if (opts.gui_flag) {
-        return RunGuiMode(config, config_store, hw, cpu_orchestrator, mem_mgr, safe_mode, journal_warning);
     }
 
     return RunDaemon(config, config_store, hw, cpu_orchestrator, mem_mgr, priv, opts.once_flag, DaemonServesPipe(opts), safe_mode, safe_reason, opts.observe_flag, std::move(startup_baseline));

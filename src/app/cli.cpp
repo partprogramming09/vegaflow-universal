@@ -85,10 +85,6 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             opts.monitor_flag = true;
         } else if (arg == "--gui" || arg == "-g") {
             opts.gui_flag = true;
-            opts.gui_plain_flag = true;
-        } else if (arg == "--gui-local") {
-            opts.gui_flag = true;
-            opts.gui_local_flag = true;
         } else if (arg == "--daemon") {
             opts.daemon_flag = true;
         } else if (arg == "--ipc") {
@@ -125,9 +121,8 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             std::cout << "  --create-restore-point   Attempt to create a Windows System Restore Point now.\n";
             std::cout << "  --dxvk-remove <path>     Remove DXVK (installed by an earlier version) and restore the original DirectX 11 runtime.\n";
             std::cout << "  --monitor, -m            Real-time console dashboard displaying live RAM and VRAM telemetry.\n";
-            std::cout << "  --observe                In the daemon, --monitor and --gui-local: no automatic changes and no restore-point offer (safe mode on demand).\n";
+            std::cout << "  --observe                In the daemon and --monitor: no automatic changes and no restore-point offer (safe mode on demand).\n";
             std::cout << "  --gui, -g                Open the window as a client of the daemon (never elevates; the daemon must be running, the window offers to start it). Not valid with --daemon, --monitor, --observe, --elevate, --dry-run, --once.\n";
-            std::cout << "  --gui-local              The old window: runs in this process, elevated, and applies the changes itself (debugging; it takes the daemon's single-instance lock).\n";
             std::cout << "  --daemon                 Run the background daemon (explicit; used by the autostart task); it serves the GUI<->daemon pipe by default (needs Administrator). Not valid with --gui or --monitor.\n";
             std::cout << "  --ipc                    Accepted for old scripts: the daemon already serves the pipe, and with --gui it changes nothing. Not valid with --monitor, --dry-run, --once or --no-ipc.\n";
             std::cout << "  --no-ipc                 Daemon only: do not serve the GUI<->daemon pipe.\n";
@@ -141,6 +136,8 @@ std::optional<int> ParseCommandLine(int argc, char* argv[], CliOptions& opts) {
             return 2;
         }
     }
+
+    ApplyBareStartDefault(opts, argc); // a double-click with no arguments is --gui (never elevated)
 
     if (const char* conflict = ModeFlagConflict(opts)) {
         std::cerr << "[ERROR] " << conflict << " (see --help)\n";
@@ -179,11 +176,7 @@ std::optional<int> RunOneShotCommand(const CliOptions& opts, int argc, char* arg
     // relaunch immediately with elevated privileges via UAC (runas) to open natively as Administrator.
     auto forwarded_args = [&]() { return vegaflow::BuildForwardedArgs(argc, argv); };
     if (ShouldRelaunchElevated(opts, vegaflow::PrivilegeManager::IsProcessElevated())) {
-        std::wstring forward_args = forwarded_args();
-        if (forward_args.empty()) {
-            forward_args = L"--gui-local"; // a bare double-click keeps today's elevated window
-        }
-        if (vegaflow::PrivilegeManager::RelaunchAsAdmin(forward_args, false)) {
+        if (vegaflow::PrivilegeManager::RelaunchAsAdmin(forwarded_args(), false)) {
             return 0;
         }
     }
