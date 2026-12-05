@@ -501,9 +501,8 @@ function Step-N {
 function Step-U {
     Say '== U: la opcion de la ventana retirada es desconocida y el arranque sin argumentos abre la ventana sin pedir UAC =='
     Stop-All | ForEach-Object { Say "limpieza previa: $_" }
-    # 1) The retired window option is refused like any other unknown one: exit code 2, nothing started, no UAC. Its name is spelled in two
-    #    parts so that the retirement check (rg over scripts/) finds no live mention.
-    $retired = '--gui-' + 'local'
+    # 1) The retired window option is refused like any other unknown one: exit code 2, nothing started, no UAC.
+    $retired = '--gui-local'
     $errFile = Join-Path $work 'u-unknown.err'
     $p = Start-Process -FilePath $exe -ArgumentList $retired -WorkingDirectory $work -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $errFile
     $errText = if (Test-Path $errFile) { (Get-Content $errFile -Raw) } else { '' }
