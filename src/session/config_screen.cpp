@@ -122,6 +122,12 @@ bool ApplyConfigNumber(app::AppConfig& cfg, const std::string& id, const std::st
         cfg.poll_interval_ms = static_cast<uint32_t>(v);
         return true;
     }
+    if (id == "unreal_internal_resolution") {
+        if (!WholeNumber(t, &v)) return fail("Escribe un número entero, sin signos ni letras.");
+        if (v != 0 && (v < 50 || v > 100)) return fail("Escribe 0 (apagado) o un porcentaje entre 50 y 100.");
+        cfg.unreal_internal_resolution = static_cast<uint32_t>(v);
+        return true;
+    }
     if (id != "min_free_ram" && id != "min_standby" && id != "cooldown" && id != "max_disk_read") return fail("Ese ajuste no existe.");
     if (!WholeNumber(t, &v)) return fail("Escribe un número entero, sin signos ni letras.");
     if (id == "min_free_ram") cfg.memory.min_free_ram_mb = v;

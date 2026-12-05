@@ -52,6 +52,7 @@ const char* NumberText(ipc::ConfigNumberId id) {
         case ipc::ConfigNumberId::MinStandby: return "min_standby";
         case ipc::ConfigNumberId::Cooldown: return "cooldown";
         case ipc::ConfigNumberId::MaxDiskRead: return "max_disk_read";
+        case ipc::ConfigNumberId::InternalResolution: return "unreal_internal_resolution";
     }
     return nullptr;
 }
@@ -137,6 +138,7 @@ bool NumberHolds(const app::AppConfig& c, ipc::ConfigNumberId id, uint32_t v) {
         case ipc::ConfigNumberId::MinStandby: return c.memory.min_standby_mb == v;
         case ipc::ConfigNumberId::Cooldown: return c.memory.cooldown_seconds == v;
         case ipc::ConfigNumberId::MaxDiskRead: return c.memory.max_game_disk_read_bytes_per_sec == v * kMb;
+        case ipc::ConfigNumberId::InternalResolution: return c.unreal_internal_resolution == v;
     }
     return false;
 }
