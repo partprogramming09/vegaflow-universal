@@ -61,14 +61,13 @@ int RunDaemon(
     if (safe_mode) {
         std::cout << "[WARN] MODO SEGURO ACTIVO (" << safe_reason << "): "
                   << "Arrancando sin aplicar ajustes del sistema. Usa --restore-registry si necesitas revertir.\n";
-    } else {
-        const session::StartupTweaks startup = session::PlanStartupTweaks(safe_mode, config);
-        if (startup.migrate_prefs) gfx.DxgiFlip().MigrateLegacyPreferences(false);
-        // E2.2: opt-in in config.json.
-        if (startup.game_dvr_off) gfx.Display().SetGameDvrCaptureDisabled(true, false);
-        if (startup.power_profile && gfx.PowerMode()) {
-            gfx.PowerMode()->SetApuLaptopPowerProfile(true, policy, false);
-        }
+    }
+    // Safe mode applies nothing: the plan says so, and the opt-ins in config.json follow it.
+    const session::StartupTweaks startup = session::PlanStartupTweaks(safe_mode, config);
+    if (startup.migrate_prefs) gfx.DxgiFlip().MigrateLegacyPreferences(false);
+    if (startup.game_dvr_off) gfx.Display().SetGameDvrCaptureDisabled(true, false);
+    if (startup.power_profile && gfx.PowerMode()) {
+        gfx.PowerMode()->SetApuLaptopPowerProfile(true, policy, false);
     }
 
     // The ONE way back, shared by --once and the daemon's cleanup; what it puts back is decided by session::PlanShutdownReverts.

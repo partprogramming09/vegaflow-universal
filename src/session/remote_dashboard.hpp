@@ -1,6 +1,6 @@
 #pragma once
 // The pure rule of the remote window's dashboard: where its VRAM numbers come from. The rest of the status -> GuiDashboardData
-// mapping stays in app/gui_remote_mode because GuiDashboardData lives in ui/ (it pulls windows.h in, and session/ may not).
+// mapping stays in app/gui_remote_mode because GuiDashboardData lives in ui/, which session/ may not include (layer rule).
 
 #include <cstdint>
 #include <functional>
