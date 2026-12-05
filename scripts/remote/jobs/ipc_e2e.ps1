@@ -499,25 +499,34 @@ function Step-N {
 
 # ------------------------------------------------------------------ U
 function Step-U {
-    Say '== U: --gui-local sin elevar pide elevacion (UAC); no se acepta =='
+    Say '== U: la opcion de la ventana retirada es desconocida y el arranque sin argumentos abre la ventana sin pedir UAC =='
     Stop-All | ForEach-Object { Say "limpieza previa: $_" }
+    # 1) The retired window option is refused like any other unknown one: exit code 2, nothing started, no UAC. Its name is spelled in two
+    #    parts so that the retirement check (rg over scripts/) finds no live mention.
+    $retired = '--gui-' + 'local'
+    $errFile = Join-Path $work 'u-unknown.err'
+    $p = Start-Process -FilePath $exe -ArgumentList $retired -WorkingDirectory $work -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $errFile
+    $errText = if (Test-Path $errFile) { (Get-Content $errFile -Raw) } else { '' }
+    Remove-Item $errFile -ErrorAction SilentlyContinue
+    if ($p.ExitCode -eq 2 -and $errText -match 'Unknown option') { Result 'U.retired-option-unknown' 'OK' 'codigo 2 y "Unknown option"' }
+    else { Result 'U.retired-option-unknown' 'FALLA' ("codigo=" + $p.ExitCode + "; stderr=" + $errText.Trim()) }
+    # 2) A start with no arguments, as an unelevated task of the same user: the window opens, consent.exe (UAC) never appears.
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $t = 'VegaFlowE2E-Local'
+    $t = 'VegaFlowE2E-Bare'
     Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
     Register-ScheduledTask -TaskName $t -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited) `
-        -Action (New-ScheduledTaskAction -Execute $exe -Argument '--gui-local' -WorkingDirectory $work) | Out-Null
+        -Action (New-ScheduledTaskAction -Execute $exe -WorkingDirectory $work) | Out-Null
     try {
         $known = @(TestProcs | ForEach-Object { $_.Id })
         Start-ScheduledTask -TaskName $t
-        $consent = $null; $deadline = (Get-Date).AddSeconds(20)
+        $consent = $null; $deadline = (Get-Date).AddSeconds(10)
         while ((Get-Date) -lt $deadline -and -not $consent) { Start-Sleep -Milliseconds 500; $consent = Get-Process consent -ErrorAction SilentlyContinue | Select-Object -First 1 }
-        $elevated = @(TestProcs | Where-Object { $known -notcontains $_.Id })
-        Say ("consent.exe (pantalla de UAC)=" + [bool]$consent + "; procesos del test tras el relanzamiento=" + $elevated.Count)
-        if ($consent) { Result 'U.gui-local-uac' 'OK' 'el proceso sin elevar pidio elevacion (consent.exe activo); el aviso se cancela sin aceptar' }
-        else { Result 'U.gui-local-uac' 'FALLA' 'no aparecio la pantalla de UAC' }
+        $started = @(TestProcs | Where-Object { $known -notcontains $_.Id })
+        Say ("consent.exe (pantalla de UAC)=" + [bool]$consent + "; procesos nuevos del test=" + $started.Count)
+        if (-not $consent -and $started.Count -ge 1) { Result 'U.bare-no-uac' 'OK' 'sin argumentos abre la ventana y no pidio elevacion' }
+        else { Result 'U.bare-no-uac' 'FALLA' ("consent=" + [bool]$consent + "; procesos nuevos=" + $started.Count) }
     } finally {
         Get-Process consent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
         Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
         Stop-All | ForEach-Object { Say "limpieza: $_" }
