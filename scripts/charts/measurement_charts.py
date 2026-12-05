@@ -250,6 +250,26 @@ def chart_i1():
            "calentamiento que no cuenta · fuente: 2026-12-04-i1-resolucion.md. Menos resolución = imagen menos nítida.")
 
 
+def chart_i1d():
+    # (FPS medio, 1 % Low) de las 6 capturas por condición; copiado de 2026-12-04-i1-resolucion.md (i1d)
+    caps = [("Daemon, preset full", GRAY, [(42.85, 35.53), (42.94, 38.95), (42.88, 36.89), (43.02, 38.95),
+                                          (42.69, 37.44), (42.67, 37.12)]),
+            ("Daemon + opción 85 % FXAA", BLUE, [(53.35, 44.99), (53.56, 47.98), (53.41, 45.85), (53.26, 44.76),
+                                                (53.01, 45.09), (53.24, 47.78)])]
+
+    def rows(i):
+        return [row(lb, statistics.mean(v), min(v), max(v), c)
+                for lb, c, cs in caps for v in [[x[i] for x in cs]]]
+    fig, ((a1, a2),) = make_fig("La opción del daemon da lo mismo que la edición a mano: +24 % de FPS medio "
+                                "y +23 % de 1 % Low", 2.5, ncols=2)
+    panel(a1, rows(0), "FPS medio (6 × 120 s; bigote: rango)")
+    panel(a2, rows(1), "1 % Low")
+    hide_ylabels(a2)
+    finish(fig, "i1d-daemon.png",
+           "2026-12-04 · Octopath Traveler II, D3D11, daemon encendido, 3 lanzamientos por condición intercalados "
+           "tras uno de calentamiento · fuente: 2026-12-04-i1-resolucion.md (i1d). vfregress: PASS.")
+
+
 # --- 2026-12-04: A3a prototipo WebView2 frente a la ventana Win32 -------------
 def chart_webview2():
     # MB copiados de 2026-12-04-webview2-prototipo.md (trabajo gui-mem y webproto, laptop, ventana abierta).
@@ -271,5 +291,5 @@ def chart_webview2():
 
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
-              chart_i1, chart_webview2):
+              chart_i1, chart_i1d, chart_webview2):
         f()

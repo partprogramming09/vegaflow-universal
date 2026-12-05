@@ -89,9 +89,11 @@ Las cuatro siguen limitadas por la GPU: al bajar los píxeles baja el tiempo de 
 
 Después de esta medición manual, la variante `fullres85fxaa` se programó como opción del daemon (`unreal_internal_resolution` a 85 dentro del preset automático de Unreal). Esta segunda corrida comprueba que el daemon da la misma ganancia que el `Engine.ini` escrito a mano.
 
+![Barras de FPS medio y 1 % Low con el daemon: preset full 42,84 FPS; con la opción al 85 % FXAA 53,30 FPS (media de las capturas)](img/i1d-daemon.png)
+
 - Condiciones: `daemon0` (daemon con el preset automático y sin resolución interna) y `daemon85fxaa` (el mismo daemon con la opción al 85 %). En las dos, el daemon escribe el bloque en `Engine.ini` y el juego se mide con el daemon encendido.
 - Orden: un lanzamiento de calentamiento (`daemon0`, no cuenta), luego `daemon0`, `daemon85fxaa`, `daemon85fxaa`, `daemon0`, `daemon0` y `daemon85fxaa`. 2 capturas de 120 s por lanzamiento. Modo `Hardware: Legacy Flip` en las 12.
-- El registro de `octo.ps1` contó las líneas en el bloque de cada lanzamiento (30 en `daemon0`, 31 en `daemon85fxaa`) y las encontró de nuevo tras arrancar el juego (60 y 62). Al terminar, `config.json` y `Engine.ini` volvieron con su SHA-256 original.
+- El registro de `octo.ps1` contó las líneas en el bloque de cada lanzamiento (30 en `daemon0`, 31 en `daemon85fxaa`) y tras arrancar el juego encontró el doble (60 y 62): Unreal reescribe el archivo con los mismos valores en su propia sección `[SystemSettings]` y el daemon vuelve a añadir su bloque (ver «Vigilancia del bloque» abajo). Al terminar, `config.json` y `Engine.ini` volvieron con su SHA-256 original.
 - Trabajo `j20261205T034758-fdea89`, salida 0.
 
 | Captura | FPS medio | 1 % Low | 0,1 % Low | Desv. frametime (ms) | Tirones |
@@ -115,7 +117,7 @@ Después de esta medición manual, la variante `fullres85fxaa` se programó como
 |---|---|---|---|---|
 | `daemon85fxaa` | 53,31 | +24,27 % (límite −2,56 %) | +23,36 % (límite −8,29 %) | PASS |
 
-Mediana de `MsGPUBusy`: 22,99 ms en `daemon0` y 18,38 ms en `daemon85fxaa` (frame medio de 23,31 y 18,76 ms).
+Mediana de `MsGPUBusy`: 22,99 ms en `daemon0` y 18,38 ms en `daemon85fxaa` (para comparar: 1000 / FPS medio da 23,31 y 18,76 ms; es una cuenta, no una medición).
 
 **Qué significa:** la opción del daemon da lo mismo que la edición manual (+24,27 % contra +23,82 %). La diferencia queda dentro del ruido.
 
@@ -124,6 +126,8 @@ Mediana de `MsGPUBusy`: 22,99 ms en `daemon0` y 18,38 ms en `daemon85fxaa` (fram
 - En el primer arranque, el juego tocó el archivo en el segundo 2 y el daemon escribió el bloque en el segundo 3.
 - En el segundo arranque, el juego reescribió el archivo en el segundo 3 y el bloque siguió dentro hasta el final.
 
-El daemon ahora también revisa el bloque cada 3 ciclos durante 40 ciclos, y lo repone como máximo 2 veces si desaparece. En estas corridas no hizo falta reponerlo, así que ese camino solo está probado en las pruebas unitarias (146.6 y 146.7).
+El daemon ahora también revisa el bloque cada 3 ciclos durante 40 ciclos, y lo repone como máximo 2 veces si desaparece.
+
+**Reposición en vivo (`i1x` e `i1x2`, `daemon85fxaa`):** en `i1x` (trabajo `j20261205T043909-218cc3`), en el segundo arranque el juego reescribió el archivo en el segundo 2 sin el bloque (sin marca, 0 líneas, 2362 bytes) y el daemon lo volvió a escribir 0,45 s después (marca presente, 31 líneas, 3257 bytes), y así siguió hasta el segundo 61. Antes del arreglo, el daemon veía la copia `.vegaflow.bak` y no lo reponía. `i1x2` (trabajo `j20261205T044258-1b0045`) guardó el archivo final: la reescritura de Unreal conserva los 30 valores sin los comentarios del bloque, y el daemon añade el suyo debajo. Quedan dos secciones `[SystemSettings]` con valores idénticos (comprobado con `diff`), por eso la cuenta sale doble. No cambia lo que lee el juego y, al restaurar, el original sale de la copia `.bak` (SHA-256 igual al de antes). El registro no dice qué camino del daemon repuso el bloque (sesión nueva o revisión periódica).
 
 **Límites de esta corrida:** los mismos de arriba. Además, son 3 lanzamientos por condición y no se juzgó la imagen de nuevo: es la misma variante FXAA al 85 %.
