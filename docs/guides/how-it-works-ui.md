@@ -15,7 +15,7 @@ So the code is split in two. The layering is described in [code layers](./module
 - `session/<name>_screen.cpp` builds a **model**: plain data, such as "53 % in use" and the sentences of the screen. It has no window code.
 - `ui/<name>_view.cpp` **paints** that model and creates its buttons.
 
-The window is a plain Win32 window. Win32 is Windows' own API for windows and buttons; GDI (Graphics Device Interface) is its basic drawing layer. No UI framework is used: the project rules in `CLAUDE.md` forbid Qt, wxWidgets and Boost, and keep the idle daemon under 15 MB.
+The window is a plain Win32 window. Win32 is Windows' own API for windows and buttons; GDI (Graphics Device Interface) is its basic drawing layer. No UI framework is used: the [project rules](./vision-and-principles.md#_7-instructions-for-assistants-and-developers) forbid Qt, wxWidgets and Boost, and keep the idle daemon under 15 MB.
 
 ## A concrete example
 
