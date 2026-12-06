@@ -402,8 +402,48 @@ def chart_calor_cpu():
            "fuente: assets/2026-12-06-calor-cpu/heatlog.csv.")
 
 
+def chart_purga_standby():
+    # Bars per arm from summary.csv, plus the memory log so the reader sees both arms really differed in free RAM.
+    src = MEAS / "assets/2026-12-06-purga-standby"
+    runs = list(csv.DictReader(open(src / "summary.csv")))
+
+    def rows(key):
+        out = []
+        for mode, label, color in (("off", "Sin purga", GRAY), ("on", "Con purga", BLUE)):
+            v = [float(r[key]) for r in runs if r["mode"] == mode]
+            out.append(row(label, statistics.mean(v), min(v), max(v), color))
+        return out
+    mem = [r for r in csv.DictReader(open(src / "memlog.csv")) if int(r["t_s"]) >= 256]  # 256 s = start of b01
+    t = [(int(r["t_s"]) - 256) / 60 for r in mem]
+    fig, ((a1, a2), (a3, _)) = make_fig("La purga de standby libera memoria pero no sube los FPS: "
+                                        "29,60 frente a 29,66, y un cuadro de ~62 ms en 2 de 4 purgas",
+                                        8, ncols=2, ratios=[1, 1.4])
+    panel(a1, rows("avg_fps"), "FPS medio (4 × 150 s; bigote: rango)", xmax=40)
+    panel(a2, rows("fps_1pct_low"), "1 % Low", xmax=40)
+    hide_ylabels(a2)
+    _.remove()
+    a3.set_position([0.07, a3.get_position().y0, 0.905, a3.get_position().height])
+    a3.plot(t, [int(r["free_mb"]) for r in mem], color=BLUE, lw=1.4, label="Libre (MB)")
+    a3.plot(t, [int(r["standby_mb"]) for r in mem], color=GRAY, lw=1.4, label="Standby (MB)")
+    for i, r in enumerate(mem):
+        if r["mode"] == "on" and (i == 0 or mem[i - 1]["mode"] != "on"):
+            j = next((k for k in range(i, len(mem)) if mem[k]["mode"] != "on"), len(mem) - 1)
+            a3.axvspan(t[i], t[j], color=BLUE, alpha=0.07, lw=0)
+    a3.set_xlim(0, t[-1])
+    a3.set_ylim(0, 4500)
+    a3.set_title("Memoria en las 8 capturas, MB (línea azul: libre; gris: standby; franjas: con purga)", fontsize=12, color=INK, loc="left", pad=8)
+    a3.set_xlabel("minutos", fontsize=11, color=MUTED)
+    a3.tick_params(labelsize=10, colors=MUTED)
+    a3.grid(color="#e6e8eb", zorder=0)
+    for s in ("top", "right"):
+        a3.spines[s].set_visible(False)
+    finish(fig, "purga-standby.png",
+           "2026-12-06 · Octopath Traveler II, D3D11, un lanzamiento, carga de memoria al 80 % en uso, ABBA de 8 capturas, "
+           "regla de purga del daemon replicada en PowerShell · fuente: assets/2026-12-06-purga-standby/.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
               chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
-              chart_calor_cpu):
+              chart_calor_cpu, chart_purga_standby):
         f()
