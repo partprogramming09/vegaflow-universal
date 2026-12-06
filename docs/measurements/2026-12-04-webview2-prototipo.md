@@ -64,4 +64,4 @@ Reparto del prototipo (working set / privado, MB):
 
 ## Decisión
 
-El 2026-12-04 el usuario eligió quedarse en Win32/GDI («Win32, dale y arregla la consola negra»). La regla «GUI Win32/GDI» de `CLAUDE.md` no cambia, y la rama del prototipo se borró.
+El 2026-12-04 el usuario eligió quedarse en Win32/GDI («Win32, dale y arregla la consola negra»). La regla del proyecto «GUI Win32/GDI» no cambia, y la rama del prototipo se borró.

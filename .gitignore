@@ -42,6 +42,7 @@ __pycache__/
 
 # Private agent notes and tool state (kept out of git by the repo itself)
 .claude/
+CLAUDE.md
 .DS_Store
 
 # OS generated files
