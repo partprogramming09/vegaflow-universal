@@ -207,6 +207,17 @@ OrderBuild BuildException(const std::string& exe, ipc::Action action, bool remov
 
 OrderBuild BuildManualGame(const std::string& exe, bool remove) { return Make(ipc::Op::EditManualGame, ipc::ManualGameArgs{exe, remove}); }
 
+OrderBuild BuildGameResolution(const std::string& exe, const std::string& text) {
+    const auto start = text.find_first_not_of(" \t");
+    const std::string t = start == std::string::npos ? std::string() : text.substr(start, text.find_last_not_of(" \t") - start + 1);
+    if (t.empty() || t.rfind("global", 0) == 0) return Make(ipc::Op::SetGameInternalResolution, ipc::GameResolutionArgs{exe, 0, true});
+    const auto value = ParseScaled(t, 0);
+    if (!value) return Fail("Escribe un número entero, o «global» para volver al valor general");
+    if (*value > UINT32_MAX || !ipc::NumberAllowed(ipc::ConfigNumberId::InternalResolution, static_cast<uint32_t>(*value)))
+        return Fail("Ese valor no sirve: 0 (apagado) o entre 50 y 100 %");
+    return Make(ipc::Op::SetGameInternalResolution, ipc::GameResolutionArgs{exe, static_cast<uint8_t>(*value), false});
+}
+
 OrderBuild BuildGameOrder(ipc::Op op, uint32_t app_id) {
     switch (op) {
         case ipc::Op::ApplyEnginePreset:
@@ -286,6 +297,7 @@ uint8_t AffectedSnaps(ipc::Op op) {
         case ipc::Op::SetCategoryAction: return St | Pr;
         case ipc::Op::EditException: return Pr;
         case ipc::Op::EditManualGame: return Pr | Ga;
+        case ipc::Op::SetGameInternalResolution: return St | Co;
         case ipc::Op::FactoryResetConfig: return St | Co | Pr;
         case ipc::Op::RescanGames:
         case ipc::Op::ApplyEnginePreset:

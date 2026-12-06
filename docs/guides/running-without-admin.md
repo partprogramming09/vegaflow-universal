@@ -22,7 +22,9 @@ Two terms used below:
 | Daemon | `vegaflow_daemon.exe --daemon` | Administrator (elevated) | Makes the changes, runs the background loop, answers the window over the pipe |
 | Window | `vegaflow_daemon.exe --gui` | Normal user | Draws the window, sends orders, reads the state the daemon reports |
 
-The window never writes to the registry, the power plan or a process itself. Each time it needs a change, it sends one order from a list of 27 and reads the answer. Example: to show the RAM figure, it asks for a status snapshot once in a while; the daemon sends the numbers back.
+The window never writes to the registry, the power plan or a process itself. Each time it needs a change, it sends one order from a list of 28 and reads the answer. Example: to show the RAM figure, it asks for a status snapshot once in a while; the daemon sends the numbers back.
+
+One of those orders is the "Resolución interna (este juego)" row of Ajustes. The row appears only while a game is open; it saves the Unreal internal resolution for that game's `.exe` in `config.json` (`unreal_internal_resolution_per_game`), and the global value stays as the fallback. The window only sends the order: the daemon accepts it only for the game it detects at that moment.
 
 ## How they start
 

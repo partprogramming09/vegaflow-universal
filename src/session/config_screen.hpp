@@ -34,7 +34,12 @@ struct ConfigScreenModel {
     std::vector<ConfigGroup> groups;
 };
 
-ConfigScreenModel BuildConfigScreen(const app::AppConfig& cfg);
+// F1: id of the extra row of "Juegos Unreal" that exists only while a game is running. Its value is the percent saved for
+// that game, or "global (N %)" while the game has no entry of its own; typing "global" (or nothing) removes the entry.
+inline constexpr const char* kGameResolutionRowId = "unreal_internal_resolution_game";
+
+// `active_game_exe`: the game detected now (empty = none, and then the per-game row is not built).
+ConfigScreenModel BuildConfigScreen(const app::AppConfig& cfg, const std::wstring& active_game_exe = std::wstring());
 
 // Sets one number from what the person typed. False, with `error` in plain Spanish and `cfg` untouched, when the text is
 // not a whole number (seconds of the poll interval also take one comma or dot and up to three decimals) or the id is unknown.

@@ -481,7 +481,13 @@ int RunGuiRemoteMode() {
             transport.Wake();
             return cache.Config();
         };
-        cb.on_SetConfigNumber = [&](const std::string& id, const std::string& text) { return submit(R::BuildConfigNumber(id, text)); };
+        cb.on_SetConfigNumber = [&](const std::string& id, const std::string& text) {
+            if (id == session::kGameResolutionRowId) {
+                const auto st = cache.Status();  // the order names the game the window shows; the daemon refuses any other
+                return submit(R::BuildGameResolution(st.active_game_name, text));
+            }
+            return submit(R::BuildConfigNumber(id, text));
+        };
         cb.on_SetConfigToggle = [&](const std::string& id, bool on) { return submit(R::BuildConfigToggle(id, on)); };
         cb.on_ResetConfig = [&] { return submit(R::BuildNoArgs(ipc::Op::FactoryResetConfig)); };
 

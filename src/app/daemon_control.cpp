@@ -325,11 +325,13 @@ DaemonControl::DaemonControl(DaemonControlDeps deps) : impl_(std::make_unique<Im
         return ok;
     };
 
+    hooks.active_game_exe = [&m] { return m.d.game_active ? WideToUtf8(m.d.active_game_exe) : std::string(); };
+
     session::ReadSources sources;
     sources.status = [&m] { return m.Status(); };
     sources.settings = [&m] { return m.Settings(); };
     sources.history = [&m](uint64_t since) { return m.History(since); };
-    sources.config = [&m] { return session::BuildConfigScreen(m.d.config); };
+    sources.config = [&m] { return session::BuildConfigScreen(m.d.config, m.d.game_active ? m.d.active_game_exe : std::wstring()); };
     sources.programs = [&m] { return session::BuildProgramsScreen(m.d.config); };
     sources.games = [&m] { return m.games->Poll(); };
 
