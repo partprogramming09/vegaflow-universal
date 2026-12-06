@@ -20,6 +20,15 @@
 
 namespace vegaflow::app {
 
+// F1: the internal resolution chosen for one game (0 = off for it, else 50..100), keyed by its exe name.
+struct GameResolution {
+    std::wstring exe_name;
+    uint32_t percent = 0;
+};
+
+// config.json holds at most this many per-game resolutions (the Rust core rejects more).
+constexpr size_t kMaxGameResolutions = 64;
+
 struct AppConfig {
     uint32_t poll_interval_ms = 1500;
     bool restrict_game_cpu_sets = false; // false: the game uses all threads and only the background is confined
@@ -31,11 +40,18 @@ struct AppConfig {
     bool auto_engine_presets = false; // F2.3: the 28 Unreal Engine values of Engine.ini (a game file), same rule
     uint32_t unreal_internal_resolution = 0; // 0 = off, else 50..100: r.ScreenPercentage in the Unreal preset
     bool unreal_resolution_taau = false;     // false = fxaa (factory), true = taau upsampling
+    std::vector<GameResolution> unreal_internal_resolution_per_game; // F1: wins over the global value for that exe
     vegaflow::MemoryPurgeConfig memory{};
     vegaflow::ProcessPolicyConfig process_policy{};
     std::vector<std::wstring> custom_game_exes;
     std::vector<std::wstring> user_custom_game_exes; // Original exes from config.json
 };
+
+// The entry of this game (exe name compared without case), or nullptr when it has none.
+const GameResolution* FindGameResolution(const AppConfig& cfg, const std::wstring& exe_name);
+
+// The internal resolution to apply for this game: its own entry, else the global value.
+uint32_t EffectiveInternalResolution(const AppConfig& cfg, const std::wstring& exe_name);
 
 // F4.4: what is wrong with config.json, the most serious first.
 enum class ConfigProblem { None, UntrustedFolder, Unreadable, Corrupt, Rejected, NewerVersion };

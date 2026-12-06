@@ -315,6 +315,53 @@ void Test111() {
                      fs_res_save.files[kPath].find("\"unreal_resolution_upscaler\": \"fxaa\"") != std::string::npos,
                  "Test 111.12: unreal_internal_resolution/upscaler default to off and fxaa, reach the preset only with auto_engine_presets, bad values are rejected with a warning, and they save back");
 
+    // F1: the per-game internal resolution. config.json -> AppConfig -> the value the preset gets for that exe (own entry wins over
+    // the global one, off for a game is a real 0), bad entries are rejected like any key, and the map saves back.
+    FakeFileSystem fs_pg;
+    fs_pg.files[kPath] = "{\n  \"version\": 1,\n  \"auto_engine_presets\": true,\n  \"unreal_internal_resolution\": 60,\n"
+                         "  \"unreal_internal_resolution_per_game\": {\"game.EXE\": 85, \"Other.exe\": 0}\n}\n";
+    ConfigStore store_pg(fs_pg, kPath, true);
+    const AppConfig pg_cfg = store_pg.Load();
+    AppConfig pg_other = pg_cfg; // a game that has no entry falls back to the global 60
+    pg_other.unreal_internal_resolution_per_game.clear();
+    const RecordingEnv pg_own = RunOneGame(pg_cfg, vegaflow::RenderApi::DirectX12, true);
+    const RecordingEnv pg_global = RunOneGame(pg_other, vegaflow::RenderApi::DirectX12, true);
+    struct BadPg { const char* json; };
+    const BadPg bad_pg[] = {{"{\"C:\\\\Games\\\\a.exe\": 85}"}, {"{\"notes.txt\": 85}"}, {"{\"Game.exe\": 30}"}, {"{\"Game.exe\": \"85\"}"}, {"[85]"}};
+    bool bad_all = true;
+    for (const auto& b : bad_pg) {
+        FakeFileSystem fs_b;
+        fs_b.files[kPath] = std::string("{\n  \"version\": 1,\n  \"unreal_internal_resolution_per_game\": ") + b.json + "\n}\n";
+        ConfigStore store_b(fs_b, kPath, true);
+        const AppConfig c = store_b.Load();
+        bad_all = bad_all && c.unreal_internal_resolution_per_game.empty() &&
+                  (store_b.Report().rejected_keys & VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME) != 0 && !store_b.Report().CanSave();
+    }
+    std::string too_many = "{";
+    for (int i = 0; i < 65; ++i) too_many += std::string(i ? "," : "") + "\"g" + std::to_string(i) + ".exe\": 70";
+    too_many += "}";
+    FakeFileSystem fs_many;
+    fs_many.files[kPath] = "{\n  \"version\": 1,\n  \"unreal_internal_resolution_per_game\": " + too_many + "\n}\n";
+    ConfigStore store_many(fs_many, kPath, true);
+    const AppConfig many = store_many.Load();
+    const bool many_rejected = many.unreal_internal_resolution_per_game.empty() &&
+                               (store_many.Report().rejected_keys & VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME) != 0;
+    FakeFileSystem fs_pg_save;
+    fs_pg_save.files[kPath] = "{\n  \"version\": 1\n}\n";
+    ConfigStore store_pg_save(fs_pg_save, kPath, true);
+    AppConfig pg_edit = store_pg_save.Load();
+    pg_edit.unreal_internal_resolution_per_game.push_back({L"Game.exe", 90});
+    const bool pg_saved = store_pg_save.Save(pg_edit);
+    ConfigStore store_pg_back(fs_pg_save, kPath, true);
+    const AppConfig pg_back = store_pg_back.Load();
+    RecordResult(pg_cfg.unreal_internal_resolution_per_game.size() == 2 && vegaflow::app::EffectiveInternalResolution(pg_cfg, L"GAME.exe") == 85 &&
+                     vegaflow::app::EffectiveInternalResolution(pg_cfg, L"other.exe") == 0 && vegaflow::app::EffectiveInternalResolution(pg_cfg, L"Z.exe") == 60 &&
+                     pg_own.preset_calls == 1 && pg_own.preset_policy.ue_screen_percentage == 85 &&
+                     pg_global.preset_calls == 1 && pg_global.preset_policy.ue_screen_percentage == 60 &&
+                     bad_all && many_rejected && pg_saved && pg_back.unreal_internal_resolution_per_game.size() == 1 &&
+                     pg_back.unreal_internal_resolution_per_game[0].percent == 90,
+                 "Test 111.13: unreal_internal_resolution_per_game beats the global value for its exe, bad names/values/65 entries are rejected, and it saves back");
+
     // 10 (plan #10). In safe mode nothing is applied: the startup and session code stays behind `!safe_mode`, unchanged.
     // Checked on the laptop (daemon started with --safe-mode); there is no seam to run RunDaemon here.
 }

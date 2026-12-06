@@ -188,6 +188,17 @@ pub struct VfProcessExceptionEntry {
     pub action: u8,
 }
 
+/// I1 per game: one exe name and its percent (0 = off, else 50..=100).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VfGameResolutionEntry {
+    pub exe_ptr: *const u8,
+    pub exe_len: usize,
+    pub percent: u32,
+}
+
+pub type VfGameResolutionFn = Option<unsafe extern "C" fn(ctx: *mut c_void, exe: *const u8, len: usize, percent: u32)>;
+
 pub type VfProcessExceptionFn = Option<unsafe extern "C" fn(ctx: *mut c_void, exe: *const u8, len: usize, action: u8)>;
 
 #[no_mangle]
@@ -199,6 +210,7 @@ pub extern "C" fn vf_rust_config_load_ex(
     on_game_exe: VfUtf8Fn,
     on_excluded_game_exe: VfUtf8Fn,
     on_exception: VfProcessExceptionFn,
+    on_game_resolution: VfGameResolutionFn,
     ctx: *mut c_void,
 ) -> bool {
     ffi_guard(false, || {
@@ -233,6 +245,11 @@ pub extern "C" fn vf_rust_config_load_ex(
                 unsafe { callback(ctx, exe.as_ptr(), exe.len(), *action) };
             }
         }
+        if let Some(callback) = on_game_resolution {
+            for (exe, percent) in &loaded.settings.unreal_internal_resolution_per_game {
+                unsafe { callback(ctx, exe.as_ptr(), exe.len(), *percent) };
+            }
+        }
         true
     })
 }
@@ -249,6 +266,8 @@ pub extern "C" fn vf_rust_config_save_ex(
     excluded_game_exes_len: usize,
     exceptions: *const VfProcessExceptionEntry,
     exceptions_count: usize,
+    game_resolutions: *const VfGameResolutionEntry,
+    game_resolutions_count: usize,
     on_text: VfUtf8Fn,
     ctx: *mut c_void,
 ) -> u32 {
@@ -259,6 +278,7 @@ pub extern "C" fn vf_rust_config_save_ex(
             || (game_exes.is_null() && game_exes_len != 0)
             || (excluded_game_exes.is_null() && excluded_game_exes_len != 0)
             || (exceptions.is_null() && exceptions_count != 0)
+            || (game_resolutions.is_null() && game_resolutions_count != 0)
         {
             return VF_CONFIG_SAVE_INVALID;
         }
@@ -288,6 +308,19 @@ pub extern "C" fn vf_rust_config_save_ex(
                 process_exceptions.push((name.to_string(), e.action));
             }
         }
+        let mut unreal_internal_resolution_per_game: Vec<(String, u32)> = Vec::with_capacity(game_resolutions_count.min(64));
+        if game_resolutions_count > 0 {
+            let slice = unsafe { core::slice::from_raw_parts(game_resolutions, game_resolutions_count) };
+            for e in slice {
+                let Some(bytes) = (unsafe { bytes_or_empty(e.exe_ptr, e.exe_len) }) else {
+                    return VF_CONFIG_SAVE_INVALID;
+                };
+                let Ok(name) = std::str::from_utf8(bytes) else {
+                    return VF_CONFIG_SAVE_INVALID;
+                };
+                unreal_internal_resolution_per_game.push((name.to_string(), e.percent));
+            }
+        }
         let s = unsafe { &*settings };
         let p = unsafe { &*policy };
         let Some(unreal_resolution_upscaler) = upscaler_from_ffi(s.unreal_resolution_upscaler) else {
@@ -311,6 +344,7 @@ pub extern "C" fn vf_rust_config_save_ex(
             auto_power_profile: s.auto_power_profile,
             auto_engine_presets: s.auto_engine_presets,
             unreal_internal_resolution: s.unreal_internal_resolution,
+            unreal_internal_resolution_per_game,
             unreal_resolution_upscaler,
         };
         match config_file::save(original, &settings) {

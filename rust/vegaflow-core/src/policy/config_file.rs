@@ -42,8 +42,11 @@ pub const VF_CONFIG_KEY_AUTO_ENGINE_PRESETS: u32 = 1 << 17;
 // I1: the internal resolution (percent) and the upscaler that go with the Unreal preset.
 pub const VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION: u32 = 1 << 18;
 pub const VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER: u32 = 1 << 19;
+// I1 per game: the `unreal_internal_resolution_per_game` map (exe name -> percent).
+pub const VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME: u32 = 1 << 20;
 
 const INTERNAL_RESOLUTION_KEY: &str = "unreal_internal_resolution";
+const INTERNAL_RESOLUTION_PER_GAME_KEY: &str = "unreal_internal_resolution_per_game";
 const RESOLUTION_UPSCALER_KEY: &str = "unreal_resolution_upscaler";
 // Off is 0 (factory); otherwise the percent must stay in this rule. Below 50 the picture is not worth the gain.
 const INTERNAL_RESOLUTION: NumberRule =
@@ -88,6 +91,7 @@ impl ResolutionUpscaler {
 
 pub const CURRENT_VERSION: u64 = 1;
 pub const MAX_PROCESS_EXCEPTIONS: usize = 256;
+pub const MAX_PER_GAME_RESOLUTIONS: usize = 64;
 
 /// Every setting VegaFlow reads from `config.json`.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,6 +115,8 @@ pub struct Settings {
     pub auto_engine_presets: bool,
     // 0 = off; otherwise 50..=100 percent, written to Engine.ini only with `auto_engine_presets`.
     pub unreal_internal_resolution: u32,
+    // I1 per game: (exe name, 0 = off or 50..=100 percent); the entry for the running game beats the global value.
+    pub unreal_internal_resolution_per_game: Vec<(String, u32)>,
     pub unreal_resolution_upscaler: ResolutionUpscaler,
 }
 
@@ -134,6 +140,7 @@ impl Default for Settings {
             auto_power_profile: false,
             auto_engine_presets: false,
             unreal_internal_resolution: 0,
+            unreal_internal_resolution_per_game: Vec::new(),
             unreal_resolution_upscaler: ResolutionUpscaler::Fxaa,
         }
     }
@@ -350,6 +357,25 @@ pub fn load(bytes: &[u8]) -> Loaded {
         },
         Some(_) => rejected |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION,
     }
+    match root.get(INTERNAL_RESOLUTION_PER_GAME_KEY) {
+        None => {}
+        Some(Value::Object(entries)) if entries.len() <= MAX_PER_GAME_RESOLUTIONS => {
+            for (exe, val) in entries {
+                let percent = match val {
+                    Value::Number(t) => internal_resolution_in_range(t),
+                    _ => None,
+                };
+                let taken = out.settings.unreal_internal_resolution_per_game.iter().any(|(n, _)| n.eq_ignore_ascii_case(exe));
+                match percent {
+                    Some(n) if rules::is_allowed_game_exe(exe) && !taken => {
+                        out.settings.unreal_internal_resolution_per_game.push((exe.clone(), n))
+                    }
+                    _ => rejected |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME,
+                }
+            }
+        }
+        Some(_) => rejected |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME,
+    }
     match root.get(RESOLUTION_UPSCALER_KEY) {
         None => {}
         Some(Value::String(t)) => match ResolutionUpscaler::from_text(t) {
@@ -451,6 +477,13 @@ fn invalid_settings(s: &Settings) -> u32 {
     if !internal_resolution_is_valid(s.unreal_internal_resolution) {
         bits |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION;
     }
+    let per_game = &s.unreal_internal_resolution_per_game;
+    if per_game.len() > MAX_PER_GAME_RESOLUTIONS
+        || !per_game.iter().all(|(n, pct)| rules::is_allowed_game_exe(n) && internal_resolution_is_valid(*pct))
+        || per_game.iter().enumerate().any(|(i, (n, _))| per_game[..i].iter().any(|(m, _)| m.eq_ignore_ascii_case(n)))
+    {
+        bits |= VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME;
+    }
     if !s.process_category_actions.are_valid() {
         bits |= VF_CONFIG_KEY_PROCESS_CATEGORY_ACTIONS;
     }
@@ -521,6 +554,14 @@ pub fn save(original: &[u8], settings: &Settings) -> Result<String, SaveRefused>
         set_member(&mut root, key, Value::Bool(get(settings)));
     }
     set_member(&mut root, INTERNAL_RESOLUTION_KEY, Value::Number(settings.unreal_internal_resolution.to_string()));
+    if !settings.unreal_internal_resolution_per_game.is_empty() || root.iter().any(|(k, _)| k == INTERNAL_RESOLUTION_PER_GAME_KEY) {
+        let members = settings
+            .unreal_internal_resolution_per_game
+            .iter()
+            .map(|(k, pct)| (k.clone(), Value::Number(pct.to_string())))
+            .collect();
+        set_member(&mut root, INTERNAL_RESOLUTION_PER_GAME_KEY, Value::Object(members));
+    }
     set_member(&mut root, RESOLUTION_UPSCALER_KEY, Value::String(settings.unreal_resolution_upscaler.as_text().to_string()));
 
     let names = settings.custom_game_exes.iter().cloned().map(Value::String).collect();
@@ -882,6 +923,88 @@ mod tests {
             s.unreal_internal_resolution = bad;
             assert_eq!(save(b"", &s), Err(SaveRefused::InvalidSetting(VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION)), "{bad}");
         }
+    }
+
+    fn per_game(text: &str) -> Loaded {
+        load(format!("{{\"version\": 1, \"unreal_internal_resolution_per_game\": {text}}}").as_bytes())
+    }
+
+    #[test]
+    fn the_per_game_resolution_is_read_and_saved_back() {
+        let l = per_game(r#"{"Octopath.exe": 85, "Other.exe": 0, "Max.exe": 100, "Min.exe": 50}"#);
+        assert_eq!((l.status, l.rejected_keys), (0, 0));
+        assert_eq!(
+            l.settings.unreal_internal_resolution_per_game,
+            vec![("Octopath.exe".into(), 85), ("Other.exe".into(), 0), ("Max.exe".into(), 100), ("Min.exe".into(), 50)]
+        );
+        assert!(load(b"{\"version\": 1}").settings.unreal_internal_resolution_per_game.is_empty());
+
+        let mut s = defaults();
+        s.unreal_internal_resolution_per_game = vec![("Octopath.exe".into(), 85), ("Off.exe".into(), 0)];
+        let saved = save(b"{\"note\": \"keep\"}", &s).unwrap();
+        assert!(saved.contains("\"unreal_internal_resolution_per_game\"") && saved.contains("\"Octopath.exe\": 85"));
+        assert_eq!(load(saved.as_bytes()).settings, s);
+        assert_eq!(save(saved.as_bytes(), &s).unwrap(), saved);
+    }
+
+    #[test]
+    fn an_empty_per_game_map_is_written_only_if_the_key_was_already_there() {
+        assert!(!save(b"", &defaults()).unwrap().contains("per_game"));
+        let mut s = defaults();
+        s.unreal_internal_resolution_per_game = vec![("A.exe".into(), 70)];
+        let with_key = save(b"", &s).unwrap();
+        let emptied = save(with_key.as_bytes(), &defaults()).unwrap();
+        assert!(emptied.contains("\"unreal_internal_resolution_per_game\": {}"), "{emptied}");
+        assert!(load(emptied.as_bytes()).settings.unreal_internal_resolution_per_game.is_empty());
+    }
+
+    #[test]
+    fn a_broken_per_game_entry_is_dropped_and_blocks_saving() {
+        let bit = VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME;
+        assert_eq!(bit, 1 << 20);
+        // name with a path, not an .exe, empty; value out of range, as text, fractional, null, bool; whole key not an object
+        for bad in [
+            r#"{"C:\\g\\Game.exe": 85}"#, r#"{"..\\Game.exe": 85}"#, r#"{"Game.txt": 85}"#, r#"{"": 85}"#,
+            r#"{"Game.exe": 30}"#, r#"{"Game.exe": 101}"#, r#"{"Game.exe": -5}"#, r#"{"Game.exe": "85"}"#,
+            r#"{"Game.exe": 85.5}"#, r#"{"Game.exe": null}"#, r#"{"Game.exe": true}"#,
+            r#"{"Game.exe": 85, "game.EXE": 70}"#, r#"[]"#, r#""Game.exe""#, "85",
+        ] {
+            let l = per_game(bad);
+            assert_eq!(l.rejected_keys, bit, "{bad}");
+            assert_ne!(l.status & VF_CONFIG_BLOCKS_SAVE, 0, "{bad}");
+            assert!(l.settings.unreal_internal_resolution_per_game.len() <= 1, "{bad}");
+            assert!(save(format!("{{\"version\": 1, \"unreal_internal_resolution_per_game\": {bad}}}").as_bytes(), &defaults()).is_err(), "{bad}");
+        }
+        // one good entry survives next to a bad one
+        let l = per_game(r#"{"Good.exe": 90, "Bad.exe": 30}"#);
+        assert_eq!(l.settings.unreal_internal_resolution_per_game, vec![("Good.exe".to_string(), 90)]);
+    }
+
+    #[test]
+    fn the_per_game_map_holds_at_most_64_entries() {
+        let entries = |n: usize| format!("{{{}}}", (0..n).map(|i| format!("\"G{i}.exe\": 80")).collect::<Vec<_>>().join(", "));
+        assert_eq!(per_game(&entries(64)).settings.unreal_internal_resolution_per_game.len(), 64);
+        let l = per_game(&entries(65));
+        assert_eq!(l.rejected_keys, VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME);
+        assert!(l.settings.unreal_internal_resolution_per_game.is_empty());
+
+        let mut s = defaults();
+        s.unreal_internal_resolution_per_game = (0..65).map(|i| (format!("G{i}.exe"), 80)).collect();
+        assert_eq!(save(b"", &s), Err(SaveRefused::InvalidSetting(VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME)));
+        s.unreal_internal_resolution_per_game.truncate(64);
+        assert!(save(b"", &s).is_ok());
+    }
+
+    #[test]
+    fn saving_refuses_a_bad_per_game_entry() {
+        for entry in [("C:\\x\\G.exe", 80u32), ("G.txt", 80), ("G.exe", 30), ("G.exe", 101), ("G.exe", u32::MAX)] {
+            let mut s = defaults();
+            s.unreal_internal_resolution_per_game = vec![(entry.0.to_string(), entry.1)];
+            assert_eq!(save(b"", &s), Err(SaveRefused::InvalidSetting(VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME)), "{entry:?}");
+        }
+        let mut s = defaults();
+        s.unreal_internal_resolution_per_game = vec![("G.exe".into(), 80), ("g.EXE".into(), 90)];
+        assert!(save(b"", &s).is_err(), "case-insensitive duplicate");
     }
 
     /// Reads `tests/vectors/config_rules.tsv`: one file per row, holding only that key.
