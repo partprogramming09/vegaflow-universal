@@ -388,7 +388,7 @@ def chart_calor_cpu():
     for key, label, color in (("passive_limit", "% Passive Limit", BLUE), ("perf_limit", "% Performance Limit", GRAY)):
         a3.plot(t, [float(r[key]) for r in data], color=color, lw=1.6, label=label)
     a3.set_ylim(0, 110)
-    a3.legend(loc="lower right", fontsize=10, frameon=False)
+    a3.legend(loc="lower center", ncol=3, fontsize=10, frameon=False)
     a3.set_title("Límites (100 = sin límite; el aviso cuenta las muestras < 100)", fontsize=12, color=INK, loc="left", pad=8)
     for ax in (a1, a2, a3):
         ax.set_xlim(0, 10)
@@ -442,8 +442,45 @@ def chart_purga_standby():
            "regla de purga del daemon replicada en PowerShell · fuente: assets/2026-12-06-purga-standby/.")
 
 
+def chart_reinicio():
+    # One launch per boot: stock, MPO off, stock again. The memory panel shows why the RAM settings were never exercised.
+    src = MEAS / "assets/2026-12-06-reinicio"
+    runs = list(csv.DictReader(open(src / "summary.csv")))
+    arms = (("rb1", "Stock (arranque 1)", GRAY), ("rb2", "MPO apagado (arranque 2)", BLUE), ("rb3", "Stock (arranque 3)", GRAY))
+
+    def rows(key):
+        out = []
+        for boot, label, color in arms:
+            v = [float(r[key]) for r in runs if r["boot"] == boot]
+            out.append(row(label, statistics.mean(v), min(v), max(v), color))
+        return out
+    fig, ((a1, a2), (a3, _)) = make_fig("Apagar MPO no sube los FPS: 29,96 frente a 30,14 de los dos arranques stock; "
+                                        "el juego presenta en Legacy Flip, donde MPO no actúa", 8.5, ncols=2, ratios=[1, 1.4])
+    panel(a1, rows("avg_fps"), "FPS medio (3 × 120 s; bigote: rango)", xmax=40)
+    panel(a2, rows("fps_1pct_low"), "1 % Low", xmax=40)
+    hide_ylabels(a2)
+    _.remove()
+    a3.set_position([0.07, a3.get_position().y0, 0.905, a3.get_position().height])
+    for (boot, label, color), ls in zip(arms, ("-", "-", "--")):
+        mem = list(csv.DictReader(open(src / f"memlog-{boot}.csv")))
+        a3.plot([int(r["t_s"]) / 60 for r in mem], [int(r["commit_pct"]) for r in mem], color=color, lw=1.4, ls=ls, label=label)
+    a3.axhline(92, color=INK, lw=1, ls=":")
+    a3.text(0.2, 93, "92 %: tope de carga sin rozar el límite de commit", fontsize=10, color=INK)
+    a3.set_ylim(40, 100)
+    a3.legend(loc="lower center", ncol=3, fontsize=10, frameon=False)
+    a3.set_title("Commit en uso, % del límite (16 813 MB): el juego solo ya lo lleva al 75–84 %", fontsize=12, color=INK, loc="left", pad=8)
+    a3.set_xlabel("minutos desde el inicio del registro", fontsize=11, color=MUTED)
+    a3.tick_params(labelsize=10, colors=MUTED)
+    a3.grid(color="#e6e8eb", zorder=0)
+    for s in ("top", "right"):
+        a3.spines[s].set_visible(False)
+    finish(fig, "reinicio-mpo.png",
+           "2026-12-06 · Octopath Traveler II, D3D11, un lanzamiento por arranque, OverlayTestMode=5 solo en el arranque 2, "
+           "registro de memoria PDH cada ~2 s · fuente: assets/2026-12-06-reinicio/.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
               chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
-              chart_calor_cpu, chart_purga_standby):
+              chart_calor_cpu, chart_purga_standby, chart_reinicio):
         f()
