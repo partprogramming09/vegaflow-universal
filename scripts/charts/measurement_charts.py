@@ -373,7 +373,37 @@ def chart_calor():
            "fuente: assets/2026-12-05-calor-octopath/heatlog.csv.")
 
 
+def chart_calor_cpu():
+    # Same question as chart_calor, under the worst CPU load: does any limit counter drop below 100?
+    data = list(csv.DictReader(open(MEAS / "assets/2026-12-06-calor-cpu/heatlog.csv")))
+    t = [float(r["t_s"]) / 60 for r in data]
+    fig, ((a1,), (a2,), (a3,)) = make_fig("10 min de CPU al 100 % a 77–84 °C: ninguna muestra con límite; "
+                                          "la frecuencia baja sola del 132 % al 106 %", 10.5, ratios=[1, 1, 1])
+    a1.plot(t, [float(r["temp_k"]) - 273.15 for r in data], color=BLUE, lw=1.6)
+    a1.set_ylim(60, 100)
+    a1.set_title("Temperatura de la zona térmica (°C)", fontsize=12, color=INK, loc="left", pad=8)
+    a2.plot(t, [float(r["proc_perf"]) for r in data], color=BLUE, lw=1.6)
+    a2.set_ylim(80, 140)
+    a2.set_title("% Processor Performance (100 = frecuencia base)", fontsize=12, color=INK, loc="left", pad=8)
+    for key, label, color in (("passive_limit", "% Passive Limit", BLUE), ("perf_limit", "% Performance Limit", GRAY)):
+        a3.plot(t, [float(r[key]) for r in data], color=color, lw=1.6, label=label)
+    a3.set_ylim(0, 110)
+    a3.legend(loc="lower right", fontsize=10, frameon=False)
+    a3.set_title("Límites (100 = sin límite; el aviso cuenta las muestras < 100)", fontsize=12, color=INK, loc="left", pad=8)
+    for ax in (a1, a2, a3):
+        ax.set_xlim(0, 10)
+        ax.tick_params(labelsize=10, colors=MUTED)
+        ax.grid(color="#e6e8eb", zorder=0)
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+    a3.set_xlabel("minutos", fontsize=11, color=MUTED)
+    finish(fig, "calor-cpu.png",
+           "2026-12-06 · 12 bucles de PowerShell (uno por CPU lógica), sin juego, enchufado, 245 muestras CIM cada ~2,4 s · "
+           "fuente: assets/2026-12-06-calor-cpu/heatlog.csv.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
-              chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor):
+              chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
+              chart_calor_cpu):
         f()
