@@ -149,6 +149,23 @@ void Test65() {
         RecordResult(rows && group, "Test 65.8: the Juegos Unreal group before Avanzado shows the internal resolution in percent");
     }
 
+    // 7b. F1: the per-game row exists only while a game is open; it shows the own value or "global (N %)".
+    {
+        AppConfig c;
+        c.unreal_internal_resolution = 60;
+        const auto none = cs::BuildConfigScreen(c);
+        const auto global = cs::BuildConfigScreen(c, L"Juego.exe");
+        c.unreal_internal_resolution_per_game.push_back({L"juego.EXE", 85});
+        const auto own = cs::BuildConfigScreen(c, L"Juego.exe");
+        const auto other = cs::BuildConfigScreen(c, L"Otro.exe");
+        const auto* g = Find(global, cs::kGameResolutionRowId);
+        const auto* o = Find(own, cs::kGameResolutionRowId);
+        const auto* x = Find(other, cs::kGameResolutionRowId);
+        RecordResult(!Find(none, cs::kGameResolutionRowId) && g && g->value == "global (60 %)" && g->unit == "%" && g->name.find("Juego.exe") != std::string::npos &&
+                         o && o->value == "85" && x && x->value == "global (60 %)" && Find(own, "unreal_internal_resolution"),
+                     "Test 65.8b: the per-game resolution row shows only with an open game: own value, else global (N %)");
+    }
+
     // 8. I1: the internal resolution accepts 0 (off) and 50..100; a refused text keeps the previous value.
     {
         struct Case { const char* text; bool ok; uint32_t want; const char* why; };

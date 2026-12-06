@@ -71,6 +71,8 @@ OrderBuild BuildConfigToggle(const std::string& id, bool on);
 OrderBuild BuildCategoryAction(const std::string& id, int action); // 0 do not touch, 1 eco only, 2 throttle
 OrderBuild BuildException(const std::string& exe, ipc::Action action, bool remove);
 OrderBuild BuildManualGame(const std::string& exe, bool remove);
+// What the person typed in the per-game resolution row: a whole percent (0 or 50..100), or "global" / nothing to remove the entry.
+OrderBuild BuildGameResolution(const std::string& exe, const std::string& text);
 OrderBuild BuildGameOrder(ipc::Op op, uint32_t app_id);
 OrderBuild BuildNoArgs(ipc::Op op); // purge, isolate, restore affinity, give back all, factory reset, rescan games
 OrderBuild BuildUndoOne(uint64_t journal_id);

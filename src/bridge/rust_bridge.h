@@ -216,6 +216,7 @@ uint32_t vf_rust_gog_install_dir(
 #define VF_CONFIG_KEY_AUTO_ENGINE_PRESETS      (1u << 17) /* F2.3 */
 #define VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION (1u << 18)
 #define VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER (1u << 19)
+#define VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME (1u << 20)
 /* Results of vf_rust_config_save. */
 #define VF_CONFIG_SAVE_OK       0u
 #define VF_CONFIG_SAVE_BLOCKED  1u /* the current file has a VF_CONFIG_BLOCKS_SAVE status */
@@ -268,6 +269,13 @@ typedef struct VfProcessExceptionEntry {
     uint8_t action;
 } VfProcessExceptionEntry;
 
+/* One entry of unreal_internal_resolution_per_game: the game's exe name (UTF-8, not NUL-terminated) and its percent (0 or 50..100). */
+typedef struct VfGameResolutionEntry {
+    const uint8_t* exe_ptr;
+    size_t exe_len;
+    uint32_t percent;
+} VfGameResolutionEntry;
+
 typedef struct VfProcessClassifyInput {
     const uint8_t* full_path_ptr;
     size_t full_path_len;
@@ -311,6 +319,7 @@ typedef struct VfConfigLoad {
 /* Called once per string handed back: UTF-8, not NUL-terminated, valid only during the call. */
 typedef void (*VfUtf8Fn)(void* ctx, const char* utf8, size_t len);
 typedef void (*VfProcessExceptionFn)(void* ctx, const uint8_t* exe, size_t len, uint8_t action);
+typedef void (*VfGameResolutionFn)(void* ctx, const uint8_t* exe, size_t len, uint32_t percent);
 
 /* Reads the text of config.json into `out` and calls on_game_exe once per accepted game name (may be null).
    Returns false only for bad pointers. */
@@ -319,7 +328,7 @@ bool vf_rust_config_load(const char* bytes, size_t len, VfConfigLoad* out, VfUtf
 /* Extended config.json load including Phase 5 process policy, excluded games, and per-exe exceptions. */
 bool vf_rust_config_load_ex(const char* bytes, size_t len, VfConfigLoad* out, VfProcessPolicyConfig* out_policy,
                             VfUtf8Fn on_game_exe, VfUtf8Fn on_excluded_game_exe, VfProcessExceptionFn on_exception,
-                            void* ctx);
+                            VfGameResolutionFn on_game_resolution, void* ctx);
 
 /* The new text of config.json: `original` (the current file) with the settings replaced, unknown keys kept and
    "version" set to the current one. `game_exes` holds each name followed by a NUL. On VF_CONFIG_SAVE_OK calls on_text
@@ -331,8 +340,9 @@ uint32_t vf_rust_config_save(const char* original, size_t original_len, const Vf
 uint32_t vf_rust_config_save_ex(const char* original, size_t original_len, const VfConfigSettings* settings,
                                 const VfProcessPolicyConfig* policy, const uint8_t* game_exes, size_t game_exes_len,
                                 const uint8_t* excluded_game_exes, size_t excluded_game_exes_len,
-                                const VfProcessExceptionEntry* exceptions, size_t exceptions_count, VfUtf8Fn on_text,
-                                void* ctx);
+                                const VfProcessExceptionEntry* exceptions, size_t exceptions_count,
+                                const VfGameResolutionEntry* game_resolutions, size_t game_resolutions_count,
+                                VfUtf8Fn on_text, void* ctx);
 
 /* Pure process classification and action decision (policy/process_class.rs). */
 bool vf_rust_classify_process(const VfProcessClassifyInput* input, VfProcessDecision* out);
@@ -494,7 +504,7 @@ bool vf_rust_evaluate_device_profile(
    VfMemoryPurgeInput, VfMemoryPurgeDecision, VfCpuCoreEntry, VfTopologyPartitionOut, VfTierInput, VfAllowedRoot,
    VfConfigSettings, VfConfigLoad, VfAceEntry, VfIniKv, VfGpuAdapterInput, VfDeviceProfileInput,
    VfDeviceProfileDecision, VfProcessCategoryActions, VfProcessDecision, VfProcessPolicyConfig,
-   VfProcessExceptionEntry, VfProcessClassifyInput, VfProcessTreeNode (the order of vf_rust_bridge_layout in rust/vegaflow-core/src/ffi.rs): its size, its alignment and the offset and size of each field in declaration order. Writes at most `cap`
+   VfProcessExceptionEntry, VfProcessClassifyInput, VfProcessTreeNode, VfGameResolutionEntry (the order of vf_rust_bridge_layout in rust/vegaflow-core/src/ffi.rs): its size, its alignment and the offset and size of each field in declaration order. Writes at most `cap`
    numbers and returns how many there are in total. Checked by C++ Test 34. */
 size_t vf_rust_bridge_layout(size_t* out, size_t cap);
 

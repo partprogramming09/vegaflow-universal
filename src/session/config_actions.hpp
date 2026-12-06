@@ -31,6 +31,9 @@ public:
     std::string RemoveException(const std::string& exe);
     std::string AddManualGame(const std::string& exe);
     std::string RemoveManualGame(const std::string& exe);
+    // The internal resolution for ONE game (0 = off for it, 50..100 = percent); the global value stays as the fallback.
+    std::string SetGameResolution(const std::string& exe, uint32_t percent);
+    std::string RemoveGameResolution(const std::string& exe);
 
 private:
     std::string Save(const app::AppConfig& candidate, const std::string& done);

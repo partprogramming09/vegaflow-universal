@@ -75,6 +75,7 @@ struct Rig {
     vegaflow::app::AppConfig config;
     std::vector<SteamGameEntry> games = {Game(1), Game(4, true)};
     std::vector<std::string> audit, hook_log, engine_log;
+    std::string active_game; // exe of the game the daemon detects now ("" = none)
     int scans = 0;
     bool hook_ok = true;
     std::unique_ptr<gs::SettingsActions> settings;
@@ -105,6 +106,7 @@ struct Rig {
             h.shutdown_daemon = [this](bool revert) { hook_log.push_back(revert ? "shutdown:1" : "shutdown:0"); };
             h.resolve_pending_journal = [this](ipc::JournalChoice c) { hook_log.push_back("resolve:" + std::to_string(static_cast<int>(c))); return hook_ok; };
             h.answer_restore_point_offer = [this](bool a) { hook_log.push_back(a ? "offer:1" : "offer:0"); return hook_ok; };
+            h.active_game_exe = [this] { return active_game; };
         } else {
             h.audit = log;
         }
@@ -528,6 +530,69 @@ void Test174() {
         for (int i = 0; i < 30; ++i) again += OkRead(r.Do(Op::GetStatus, ipc::Empty{})) ? 1 : 0;
         RecordResult(burst && writes_free && again == 20, "Test 174.15: reads are limited to 20/s with a burst of 40, apart from the writes", std::to_string(again));
     }
+
+    // 16. Order 28 (internal resolution of one game): only the exe detected now, 0 or 50..100, 64 entries at most.
+    {
+        namespace app = vegaflow::app;
+        Rig r;
+        auto D = [&r](ipc::Payload p) {
+            r.clock.Advance(std::chrono::milliseconds(150));
+            return r.Do(Op::SetGameInternalResolution, std::move(p));
+        };
+        auto own = [&r](const wchar_t* exe) {
+            const auto* e = app::FindGameResolution(r.config, exe);
+            return e ? static_cast<int>(e->percent) : -1;
+        };
+        r.config.unreal_internal_resolution = 60;
+        // No game detected: Refused, nothing written.
+        const size_t w0 = r.Writes();
+        const bool none = Rejected(D(ipc::GameResolutionArgs{"Juego.exe", 85, false}), Reject::Refused) && r.Writes() == w0 && own(L"Juego.exe") == -1;
+        // Another exe than the active one: Refused, nothing written.
+        r.active_game = "Juego.exe";
+        const bool other = Rejected(D(ipc::GameResolutionArgs{"Otro.exe", 85, false}), Reject::Refused) && r.Writes() == w0 && own(L"Otro.exe") == -1;
+        // The active exe (any case) is saved; the global value stays as the fallback for the others.
+        const bool saved = Ok(D(ipc::GameResolutionArgs{"juego.EXE", 85, false})) && own(L"Juego.exe") == 85 && r.Writes() == w0 + 1 &&
+                           app::EffectiveInternalResolution(r.config, L"JUEGO.exe") == 85 &&
+                           app::EffectiveInternalResolution(r.config, L"Otro.exe") == 60u;
+        // 0 (off for this game) is a real value, not a removal.
+        const bool off = Ok(D(ipc::GameResolutionArgs{"Juego.exe", 0, false})) && own(L"Juego.exe") == 0 && app::EffectiveInternalResolution(r.config, L"Juego.exe") == 0;
+        // A value outside 0 or 50..100 never reaches the config (the decoder rejects it; the action refuses it too).
+        const bool bad_value = r.config_actions->SetGameResolution("Juego.exe", 30).rfind("Guardado", 0) != 0 &&
+                               r.config_actions->SetGameResolution("Juego.exe", 101).rfind("Guardado", 0) != 0 && own(L"Juego.exe") == 0;
+        // Remove deletes the entry; removing a missing one is Refused.
+        const bool removed = Ok(D(ipc::GameResolutionArgs{"Juego.exe", 0, true})) && own(L"Juego.exe") == -1 &&
+                             Rejected(D(ipc::GameResolutionArgs{"Juego.exe", 0, true}), Reject::Refused);
+        RecordResult(none && other && saved && off && bad_value && removed,
+                     "Test 174.16: order 28 accepts only the active game's exe, keeps 0 as a value, rejects 30 and removes the entry");
+    }
+    {
+        namespace app = vegaflow::app;
+        Rig r;
+        r.active_game = "Nuevo.exe";
+        for (size_t i = 0; i < app::kMaxGameResolutions; ++i) r.config.unreal_internal_resolution_per_game.push_back({L"g" + std::to_wstring(i) + L".exe", 70});
+        auto D = [&r](ipc::Payload p) {
+            r.clock.Advance(std::chrono::milliseconds(150));
+            return r.Do(Op::SetGameInternalResolution, std::move(p));
+        };
+        const size_t w = r.Writes();
+        const bool limited = Rejected(D(ipc::GameResolutionArgs{"Nuevo.exe", 85, false}), Reject::LimitReached) && r.Writes() == w &&
+                             r.config.unreal_internal_resolution_per_game.size() == app::kMaxGameResolutions;
+        r.active_game = "g3.exe";
+        const bool change = Ok(D(ipc::GameResolutionArgs{"G3.exe", 90, false})) && app::FindGameResolution(r.config, L"g3.exe")->percent == 90 &&
+                            r.config.unreal_internal_resolution_per_game.size() == app::kMaxGameResolutions;
+        const bool remove = Ok(D(ipc::GameResolutionArgs{"g3.exe", 0, true})) && r.config.unreal_internal_resolution_per_game.size() == app::kMaxGameResolutions - 1;
+        r.active_game = "Nuevo.exe";
+        const bool add_again = Ok(D(ipc::GameResolutionArgs{"Nuevo.exe", 85, false})) && r.config.unreal_internal_resolution_per_game.size() == app::kMaxGameResolutions;
+        RecordResult(limited && change && remove && add_again,
+                     "Test 174.17: at 64 per-game resolutions a new one is LimitReached with nothing written; changing and removing still work");
+    }
+    {
+        // Factory reset empties the per-game map and the "already at factory values" check includes it.
+        Rig r;
+        r.config.unreal_internal_resolution_per_game.push_back({L"Juego.exe", 85});
+        const bool reset = Ok(r.Do(Op::FactoryResetConfig, ipc::Empty{})) && r.config.unreal_internal_resolution_per_game.empty();
+        RecordResult(reset, "Test 174.18: the factory reset empties the per-game internal resolutions");
+    }
 }
 
 // Security review F6 #6: every write order has at least a 100 ms cooldown, ExcludeGame is capped at 256 entries.
@@ -568,7 +633,7 @@ void Test197() {
 }
 
 // G2: every button of the remote GUI builds an order the pipe accepts and the daemon answers, and together they cover
-// the 27 orders of the closed protocol with no orphan. The builders are the exact ones app/gui_remote_mode.cpp submits.
+// the 28 orders of the closed protocol with no orphan. The builders are the exact ones app/gui_remote_mode.cpp submits.
 void Test207() {
     using ipc::Op;
     namespace R = vegaflow::session::remote;
@@ -609,6 +674,7 @@ void Test207() {
          [](Rig& r) { r.config.process_policy.exceptions.push_back({L"Telegram.exe", vegaflow::ProcessAction::DoNotTouch}); }},
         {"on_AddManualGame", R::BuildManualGame("Mine.exe", false), nullptr},
         {"on_RemoveManualGame", R::BuildManualGame("Mine.exe", true), [](Rig& r) { r.config.user_custom_game_exes.push_back(L"Mine.exe"); }},
+        {"on_SetGameResolution", R::BuildGameResolution("Juego.exe", "85"), [](Rig& r) { r.active_game = "Juego.exe"; }},
         {"on_RescanSteamLibrary", R::BuildNoArgs(Op::RescanGames), nullptr},
         {"on_ApplyGameEnginePreset", R::BuildGameOrder(Op::ApplyEnginePreset, 1), nullptr},
         {"on_RestoreGameEngineConfig", R::BuildGameOrder(Op::RestoreGame, 1), nullptr},
@@ -654,8 +720,8 @@ void Test207() {
             }
             if (!good) fail(row.name);
         }
-        RecordResult(rows.size() == 30 && bad == 0,
-                     "Test 207.1: every GUI callback builds an order the pipe round-trips and the daemon answers Ok (30 rows)", first_bad);
+        RecordResult(rows.size() == 31 && bad == 0,
+                     "Test 207.1: every GUI callback builds an order the pipe round-trips and the daemon answers Ok (31 rows)", first_bad);
     }
 
     // 2. The six reads: ReadOp of each Snap encodes, decodes and answers OkRead with its snapshot body.
@@ -684,7 +750,7 @@ void Test207() {
                      "Test 207.2: the six ReadOp snapshots encode, decode and answer OkRead", first_bad);
     }
 
-    // 3. Coverage: the ops built by 1 and 2 are exactly the 27 of the closed list; a missing one is named by number.
+    // 3. Coverage: the ops built by 1 and 2 are exactly the 28 of the closed list; a missing one is named by number.
     {
         std::vector<ipc::Op> seen;
         auto add = [&seen](ipc::Op op) {
@@ -699,8 +765,8 @@ void Test207() {
             if (!missing.empty()) missing += ",";
             missing += std::to_string(static_cast<unsigned>(op));
         }
-        RecordResult(ipc::kAllOps.size() == 27 && seen.size() == ipc::kAllOps.size() && missing.empty(),
-                     "Test 207.3: the GUI covers all 27 orders of kAllOps with no orphan", missing.empty() ? "" : "missing op " + missing);
+        RecordResult(ipc::kAllOps.size() == 28 && seen.size() == ipc::kAllOps.size() && missing.empty(),
+                     "Test 207.3: the GUI covers all 28 orders of kAllOps with no orphan", missing.empty() ? "" : "missing op " + missing);
     }
 }
 

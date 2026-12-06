@@ -96,7 +96,7 @@ Implemented in [`src/windows/sandbox_guard.hpp`](https://github.com/partprogramm
 
 ## 4. The window without administrator rights
 
-**In short:** only the daemon runs as administrator. The window is an ordinary program of the same user, and it can reach the daemon only through a private pipe with a fixed list of 27 orders. A pipe is a named channel between two programs on one computer. For example, a program running with Low integrity, such as a browser's renderer, cannot even open the pipe. How to use it is in [Running without administrator rights](./running-without-admin.md).
+**In short:** only the daemon runs as administrator. The window is an ordinary program of the same user, and it can reach the daemon only through a private pipe with a fixed list of 28 orders. A pipe is a named channel between two programs on one computer. For example, a program running with Low integrity, such as a browser's renderer, cannot even open the pipe. How to use it is in [Running without administrator rights](./running-without-admin.md).
 
 **Reader:** people and agents
 
@@ -110,13 +110,13 @@ Implemented in [`src/windows/sandbox_guard.hpp`](https://github.com/partprogramm
 | Who the server accepts | Only a client of the daemon's own user, or SYSTEM; integrity Medium or higher; not an AppContainer; not a restricted token; same session. Another administrator account is refused |
 | What the window checks | It accepts a daemon of its own user or of SYSTEM. If it cannot read the daemon's token, it checks that the pipe's owner is Administrators |
 | Why the window has no sandbox | The window is a normal Medium-integrity program: no AppContainer and no restricted token. The server refuses those two kinds of client |
-| Closed protocol | 27 typed orders. Settings and ids are enumerations with fixed ranges; the only exception is the Unreal internal resolution, which also accepts 0 (off). No paths, no registry keys and no free text. Games go by AppID. Programs go by a bare `.exe` name of letters, digits, `.`, `_`, `-` and space, up to 64 bytes |
+| Closed protocol | 28 typed orders. Settings and ids are enumerations with fixed ranges; the only exception is the Unreal internal resolution, which also accepts 0 (off), globally and for one game. No paths, no registry keys and no free text. Games go by AppID. Programs go by a bare `.exe` name of letters, digits, `.`, `_`, `-` and space, up to 64 bytes |
 | Frame size | 16-byte header with a magic number, a version (1), the order and a request id. Requests have at most 4096 bytes of payload, answers at most 65536. Unknown versions and orders are refused |
 | Refusals | 12 fixed reasons: bad magic, unknown version, unknown order, payload too large, truncated, trailing bytes, bad enumeration, value out of range, bad name, name too long, refused by the server, limit reached |
-| Server limits | A 100 ms floor between the 14 write orders that have no cooldown; a cap of 256 excluded games; the limits on exceptions and manual games are the server's own rules |
+| Server limits | A 100 ms floor between the 15 write orders that have no cooldown; a cap of 256 excluded games; the limits on exceptions and manual games are the server's own rules |
 | Window limits | Writes of the same kind are spaced by 110 ms; a limit-reached answer is retried once, and while that retry is held, the queue of orders waits behind it |
 
-The 27 orders, by group: reads (6, state snapshots), system (6, for example purge memory, undo one change, give everything back), configuration and programs (5), games by AppID (6), and life cycle (4, for example shutdown with revert).
+The 28 orders, by group: reads (6, state snapshots), system (6, for example purge memory, undo one change, give everything back), configuration and programs (6, one of them sets the Unreal internal resolution of a single game and is accepted only for the `.exe` the daemon detects at that moment, at most 64 games, otherwise refused), games by AppID (6), and life cycle (4, for example shutdown with revert).
 
 ### Residual risks (known, accepted)
 

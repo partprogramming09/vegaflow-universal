@@ -31,6 +31,7 @@ struct LoadExCollector {
     std::vector<std::string> game_exes;
     std::vector<std::string> excluded_game_exes;
     std::vector<std::pair<std::string, uint8_t>> exceptions;
+    std::vector<std::pair<std::string, uint32_t>> game_resolutions;
 };
 
 void CollectGameExe(void* ctx, const char* utf8, size_t len) noexcept {
@@ -45,6 +46,13 @@ void CollectException(void* ctx, const uint8_t* exe, size_t len, uint8_t action)
     RunCallbackGuarded([&] {
         static_cast<LoadExCollector*>(ctx)->exceptions.emplace_back(
             std::string(reinterpret_cast<const char*>(exe), len), action);
+    });
+}
+
+void CollectGameResolution(void* ctx, const uint8_t* exe, size_t len, uint32_t percent) noexcept {
+    RunCallbackGuarded([&] {
+        static_cast<LoadExCollector*>(ctx)->game_resolutions.emplace_back(
+            std::string(reinterpret_cast<const char*>(exe), len), percent);
     });
 }
 
@@ -116,6 +124,9 @@ AppConfig FromBridge(const VfConfigSettings& s, const VfProcessPolicyConfig& p, 
     for (const auto& [exe, act] : col.exceptions) {
         cfg.process_policy.exceptions.push_back({Utf8ToWide(exe), static_cast<vegaflow::ProcessAction>(act)});
     }
+    for (const auto& [exe, percent] : col.game_resolutions) {
+        cfg.unreal_internal_resolution_per_game.push_back({Utf8ToWide(exe), percent});
+    }
     return cfg;
 }
 
@@ -125,7 +136,7 @@ std::string KnownSettings(const std::string& text) {
     VfProcessPolicyConfig policy{};
     LoadExCollector col{};
     const bool loaded = vf_rust_config_load_ex(text.data(), text.size(), &out, &policy, CollectGameExe,
-                                               CollectExcludedExe, CollectException, &col);
+                                               CollectExcludedExe, CollectException, CollectGameResolution, &col);
     // A callback that threw left the game lists incomplete: never use them.
     if (ConsumeCallbackFailure() || !loaded || (out.status & VF_CONFIG_CORRUPT)) {
         return "";
@@ -152,6 +163,9 @@ std::string KnownSettings(const std::string& text) {
     for (const auto& [exe, act] : col.exceptions) {
         key += std::string(1, '\0') + "e:" + exe + "=" + std::to_string(act);
     }
+    for (const auto& [exe, percent] : col.game_resolutions) {
+        key += std::string(1, '\0') + "r:" + exe + "=" + std::to_string(percent);
+    }
     return key;
 }
 
@@ -160,7 +174,7 @@ AppConfig FactoryConfig() {
     VfConfigLoad out{};
     VfProcessPolicyConfig policy{};
     LoadExCollector col{};
-    vf_rust_config_load_ex(nullptr, 0, &out, &policy, nullptr, nullptr, nullptr, nullptr);
+    vf_rust_config_load_ex(nullptr, 0, &out, &policy, nullptr, nullptr, nullptr, nullptr, nullptr);
     return FromBridge(out.settings, policy, col);
 }
 
@@ -186,6 +200,7 @@ std::string RejectedKeyNames(uint32_t bits) {
         {VF_CONFIG_KEY_AUTO_ENGINE_PRESETS, "auto_engine_presets"},
         {VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION, "unreal_internal_resolution"},
         {VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER, "unreal_resolution_upscaler"},
+        {VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME, "unreal_internal_resolution_per_game"},
     };
     std::string names;
     for (const auto& [bit, name] : kNames) {
@@ -195,6 +210,18 @@ std::string RejectedKeyNames(uint32_t bits) {
 }
 
 } // namespace
+
+const GameResolution* FindGameResolution(const AppConfig& cfg, const std::wstring& exe_name) {
+    for (const auto& r : cfg.unreal_internal_resolution_per_game) {
+        if (EqualsIgnoreCase(r.exe_name, exe_name)) return &r;
+    }
+    return nullptr;
+}
+
+uint32_t EffectiveInternalResolution(const AppConfig& cfg, const std::wstring& exe_name) {
+    const GameResolution* own = FindGameResolution(cfg, exe_name);
+    return own ? own->percent : cfg.unreal_internal_resolution;
+}
 
 bool ConfigLoadReport::CanSave() const {
     return folder_trusted && !unreadable && (status & VF_CONFIG_BLOCKS_SAVE) == 0;
@@ -253,7 +280,7 @@ AppConfig ConfigStore::Load() {
     VfProcessPolicyConfig policy{};
     LoadExCollector col{};
     const bool loaded = vf_rust_config_load_ex(text.data(), text.size(), &out, &policy, CollectGameExe,
-                                               CollectExcludedExe, CollectException, &col);
+                                               CollectExcludedExe, CollectException, CollectGameResolution, &col);
     if (ConsumeCallbackFailure() || !loaded) {
         report_.status = VF_CONFIG_CORRUPT;
         return FactoryConfig();
@@ -307,6 +334,19 @@ bool ConfigStore::Save(const AppConfig& cfg, bool dry_run, std::string* why) {
         ex_entries.push_back(e);
     }
 
+    std::vector<std::string> res_strings;
+    res_strings.reserve(cfg.unreal_internal_resolution_per_game.size());
+    std::vector<VfGameResolutionEntry> res_entries;
+    res_entries.reserve(cfg.unreal_internal_resolution_per_game.size());
+    for (const auto& r : cfg.unreal_internal_resolution_per_game) res_strings.push_back(WideToUtf8(r.exe_name));
+    for (size_t i = 0; i < res_strings.size(); ++i) {
+        VfGameResolutionEntry e{};
+        e.exe_ptr = res_strings[i].empty() ? nullptr : reinterpret_cast<const uint8_t*>(res_strings[i].data());
+        e.exe_len = res_strings[i].size();
+        e.percent = cfg.unreal_internal_resolution_per_game[i].percent;
+        res_entries.push_back(e);
+    }
+
     const VfConfigSettings settings = ToBridge(cfg);
     const VfProcessPolicyConfig policy = PolicyToBridge(cfg.process_policy);
     std::vector<std::string> text;
@@ -315,6 +355,7 @@ bool ConfigStore::Save(const AppConfig& cfg, bool dry_run, std::string* why) {
         names.empty() ? nullptr : reinterpret_cast<const uint8_t*>(names.data()), names.size(),
         excluded_names.empty() ? nullptr : reinterpret_cast<const uint8_t*>(excluded_names.data()), excluded_names.size(),
         ex_entries.empty() ? nullptr : ex_entries.data(), ex_entries.size(),
+        res_entries.empty() ? nullptr : res_entries.data(), res_entries.size(),
         CollectUtf8, &text);
     const bool callback_failed = ConsumeCallbackFailure();
     if (result == VF_CONFIG_SAVE_BLOCKED) {

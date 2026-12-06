@@ -5,7 +5,7 @@ namespace vegaflow::ipc {
 namespace {
 
 // Which payload shape an order carries.
-enum class Shape { None, History, Setting, Journal, ConfigNumber, ConfigToggle, CategoryAction, Exception, ManualGame, App, JournalChoice, Flag };
+enum class Shape { None, History, Setting, Journal, ConfigNumber, ConfigToggle, CategoryAction, Exception, GameResolution, ManualGame, App, JournalChoice, Flag };
 
 Shape ShapeOf(Op op) {
     switch (op) {
@@ -17,6 +17,7 @@ Shape ShapeOf(Op op) {
         case Op::SetCategoryAction: return Shape::CategoryAction;
         case Op::EditException: return Shape::Exception;
         case Op::EditManualGame: return Shape::ManualGame;
+        case Op::SetGameInternalResolution: return Shape::GameResolution;
         case Op::ApplyEnginePreset:
         case Op::RestoreGame:
         case Op::ExcludeGame:
@@ -168,6 +169,15 @@ Reject ParsePayload(Op op, const uint8_t* data, size_t size, Payload* out) {
             *out = std::move(a);
             break;
         }
+        case Shape::GameResolution: {
+            GameResolutionArgs a;
+            a.percent = r.U8();
+            if (r.Failed()) return Reject::Truncated;
+            if (!NumberAllowed(ConfigNumberId::InternalResolution, a.percent)) return Reject::OutOfRange;
+            if (!ReadBool(r, &a.remove, &why) || !ReadName(r, &a.exe_name, &why)) return why;
+            *out = std::move(a);
+            break;
+        }
         case Shape::ManualGame: {
             ManualGameArgs a;
             if (!ReadBool(r, &a.remove, &why) || !ReadName(r, &a.exe_name, &why)) return why;
@@ -256,6 +266,9 @@ bool PutPayload(std::vector<uint8_t>& out, Op op, const Payload& p) {
             return false;
         case Shape::Exception:
             if (auto* a = As<ExceptionArgs>(p)) { out.push_back(id(a->action)); out.push_back(a->remove); return PutName(out, a->exe_name); }
+            return false;
+        case Shape::GameResolution:
+            if (auto* a = As<GameResolutionArgs>(p)) { out.push_back(a->percent); out.push_back(a->remove); return PutName(out, a->exe_name); }
             return false;
         case Shape::ManualGame:
             if (auto* a = As<ManualGameArgs>(p)) { out.push_back(a->remove); return PutName(out, a->exe_name); }

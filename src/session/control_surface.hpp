@@ -58,6 +58,7 @@ struct ControlHooks {
     std::function<void(bool)> shutdown_daemon;           // arg: revert_all
     std::function<bool(ipc::JournalChoice)> resolve_pending_journal; // false = nothing was pending
     std::function<bool(bool)> answer_restore_point_offer;            // arg: accepted; false = no offer was open
+    std::function<std::string()> active_game_exe;        // exe (UTF-8) of the game detected now; empty = no game
 };
 
 // Where each read gets its model (called on the handler thread, like Handle). A null function = that read is not available.
@@ -85,6 +86,7 @@ private:
     ipc::Reject Dispatch(const ipc::Request& request);
     ipc::Reject EditException(const ipc::ExceptionArgs& a);
     ipc::Reject EditManualGame(const ipc::ManualGameArgs& a);
+    ipc::Reject SetGameResolution(const ipc::GameResolutionArgs& a);
     ipc::Reject GameOrder(ipc::Op op, uint32_t app_id);
     ipc::Reject Config(const ipc::Request& request);
     bool Cooldown(ipc::Op op);

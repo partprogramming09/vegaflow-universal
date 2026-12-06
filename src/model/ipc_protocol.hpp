@@ -1,5 +1,5 @@
 #pragma once
-// F6.1: the GUI <-> daemon pipe protocol v1 as pure code: closed types for the 27 orders, a binary encoder and a
+// F6.1: the GUI <-> daemon pipe protocol v1 as pure code: closed types for the 28 orders, a binary encoder and a
 // validating decoder. No Windows, no pipe: the server (F6.3) and the client (F6.4) only move these bytes.
 //
 // Wire format, little-endian, every frame = 16-byte header + payload:
@@ -47,7 +47,7 @@ enum class Reject : uint8_t {
     LimitReached = 12, // cardinality or rate limit, decided by the server
 };
 
-// The 27 orders. Values are the wire numbers and never change.
+// The 28 orders. Values are the wire numbers and never change.
 enum class Op : uint16_t {
     // Reads (6): a snapshot of the state
     GetStatus = 1, // state and pending start-up business
@@ -63,12 +63,13 @@ enum class Op : uint16_t {
     RestoreAffinity = 19,
     UndoOne = 20, // one journal entry
     GiveBackAll = 21,
-    // Configuration and programs (5)
+    // Configuration and programs (6)
     SetConfigNumber = 32,
     SetConfigToggle = 33,
     SetCategoryAction = 34,
     EditException = 35,  // add or change (remove=false) or delete (remove=true) one program exception
     EditManualGame = 36, // add or delete one manual game
+    SetGameInternalResolution = 37, // F1: set or delete (remove=true) the internal resolution of the game open NOW
     // Games, by AppID, never by path (6)
     RescanGames = 48,
     ApplyEnginePreset = 49,
@@ -83,11 +84,11 @@ enum class Op : uint16_t {
     ShutdownDaemon = 67,
 };
 
-inline constexpr std::array<Op, 27> kAllOps = {
+inline constexpr std::array<Op, 28> kAllOps = {
     Op::GetStatus,         Op::GetSettings,     Op::GetHistory,       Op::GetConfig,         Op::GetPrograms,
     Op::GetGames,          Op::SetSetting,      Op::PurgeMemory,      Op::IsolateBackground, Op::RestoreAffinity,
     Op::UndoOne,           Op::GiveBackAll,     Op::SetConfigNumber,  Op::SetConfigToggle,   Op::SetCategoryAction,
-    Op::EditException,     Op::EditManualGame,  Op::RescanGames,      Op::ApplyEnginePreset, Op::RestoreGame,
+    Op::EditException,     Op::EditManualGame,  Op::SetGameInternalResolution, Op::RescanGames,      Op::ApplyEnginePreset, Op::RestoreGame,
     Op::ExcludeGame,       Op::IncludeGame,     Op::RemoveDxvk,       Op::ResolvePendingJournal,
     Op::AnswerRestorePointOffer, Op::FactoryResetConfig, Op::ShutdownDaemon,
 };
@@ -189,13 +190,19 @@ struct ExceptionArgs {
     bool remove = false;
     bool operator==(const ExceptionArgs&) const = default;
 };
+struct GameResolutionArgs {
+    std::string exe_name;
+    uint8_t percent = 0; // 0 = off for that game, else 50..100 (as the global value); ignored when remove
+    bool remove = false;
+    bool operator==(const GameResolutionArgs&) const = default;
+};
 struct ManualGameArgs { std::string exe_name; bool remove = false; bool operator==(const ManualGameArgs&) const = default; };
 struct AppArgs { uint32_t app_id = 0; bool operator==(const AppArgs&) const = default; }; // != 0
 struct JournalChoiceArgs { JournalChoice choice = JournalChoice::RevertAll; bool operator==(const JournalChoiceArgs&) const = default; };
 struct FlagArgs { bool value = false; bool operator==(const FlagArgs&) const = default; }; // restore-point accept, revert_all
 
 using Payload = std::variant<Empty, HistoryArgs, SettingArgs, JournalArgs, ConfigNumberArgs, ConfigToggleArgs,
-                             CategoryActionArgs, ExceptionArgs, ManualGameArgs, AppArgs, JournalChoiceArgs, FlagArgs>;
+                             CategoryActionArgs, ExceptionArgs, GameResolutionArgs, ManualGameArgs, AppArgs, JournalChoiceArgs, FlagArgs>;
 
 struct Request {
     uint32_t request_id = 0;

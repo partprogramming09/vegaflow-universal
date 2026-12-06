@@ -4,6 +4,7 @@
 
 #include "bridge/rust_bridge.h"
 #include "model/ipc_protocol.hpp"
+#include "ports/text_convert.hpp"
 
 namespace vegaflow::session {
 
@@ -88,7 +89,7 @@ ConfigRow Toggle(const char* id, const char* name, const char* help, bool on, co
 
 } // namespace
 
-ConfigScreenModel BuildConfigScreen(const app::AppConfig& cfg) {
+ConfigScreenModel BuildConfigScreen(const app::AppConfig& cfg, const std::wstring& active_game_exe) {
     ConfigScreenModel m;
     m.groups.push_back({"Modo de uso", "", {Toggle("heavy_work_as_game", "Tratar los trabajos pesados como un juego",
                                                    "Compilar, renderizar o editar vídeo también recibe la optimización mientras dura.",
@@ -108,6 +109,14 @@ ConfigScreenModel BuildConfigScreen(const app::AppConfig& cfg) {
                         {Number("unreal_internal_resolution", "Resolución interna",
                                 "El juego dibuja a este porcentaje y lo estira: menos trabajo para la gráfica, imagen más blanda. 0 = apagado.",
                                 std::to_string(cfg.unreal_internal_resolution), "%", VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION)}});
+    if (!active_game_exe.empty()) {
+        const app::GameResolution* own = app::FindGameResolution(cfg, active_game_exe);
+        const std::string value = own ? std::to_string(own->percent) : "global (" + std::to_string(cfg.unreal_internal_resolution) + " %)";
+        m.groups.back().rows.push_back(
+            Number(kGameResolutionRowId, ("Resolución interna (este juego: " + app::WideToUtf8(active_game_exe) + ")").c_str(),
+                   "Solo para el juego abierto. Escribe 0 (apagado para este juego), un porcentaje entre 50 y 100, o «global» para volver al valor general.",
+                   value, "%", VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME));
+    }
     m.groups.push_back({"Avanzado", "Cambiar solo si sabes lo que haces",
                         {Toggle("restrict_cpu_sets", "Limitar el juego a sus núcleos",
                                 "Usa CPU Sets para que el juego solo corra en los núcleos que VegaFlow elige. En el equipo de pruebas el juego rindió peor limitado a sus núcleos.",

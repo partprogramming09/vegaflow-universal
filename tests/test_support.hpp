@@ -187,7 +187,7 @@ void Test160();  // F5.3/F5.4 Epic manifests and GOG registry entries give the f
 void Test161();  // F5.3/F5.4 Epic and GOG folders go through SandboxGuard with the Steam checks
 void Test170();  // F5.1 process tree inheritance through the Rust bridge
 void Test171();  // F5.2 windowless target cache, reused PID, two targets, OpenGL
-void Test172();  // F6.1 IPC protocol v1: 27 orders, encoder, validator, closed rejection reasons
+void Test172();  // F6.1 IPC protocol v1: 28 orders, encoder, validator, closed rejection reasons
 void Test173();  // F6.2 --daemon flag conflicts with --gui and --monitor
 void Test174();  // F6.3a ControlSurface: the 21 write orders reach the GUI's actions, with limits
 void Test176();  // F6.3a-2 the six reads: snapshots round-trip field by field, 64 KiB limit, ControlSurface answers
@@ -216,7 +216,7 @@ void Test202();  // F6.5 --gui is the pipe client, --daemon serves the pipe by d
 void Test205();  // F6 last-fix: idle VRAM sample cache is per adapter (pure)
 void Test204();  // F6 last-fix: --gui/one-shot usage errors (pure)
 void Test206();  // the isolation status counts EcoQoS and secondary-core processes separately (pure)
-void Test207();  // G2 every order the GUI builds reaches the daemon, and the GUI covers all 27 (pure)
+void Test207();  // G2 every order the GUI builds reaches the daemon, and the GUI covers all 28 (pure)
 void Test208();  // a background process whose EcoQoS was refused is not counted as saving
 void Test209();  // A1 the policy is rebound on a power wake, a new adapter set or a changed GPU preference (pure)
 void Test210();  // A1 start-up tweaks: safe mode none, otherwise migration plus the two config opt-ins (pure)

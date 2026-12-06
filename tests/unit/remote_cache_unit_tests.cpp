@@ -74,6 +74,26 @@ void Test184() {
                          OrderFailedText(LinkFailure::Timeout).find("no se sabe si") != std::string::npos,
                      "Test 184b: banner and order-failure texts: not sent vs may have been applied");
     }
+    // 2b. F1: the per-game resolution row. "global" or empty removes the entry; 0 and 50..100 set it; the rest never leaves the window.
+    {
+        struct Case { const char* exe; const char* text; bool ok; uint8_t pct; bool remove; };
+        const Case cases[] = {
+            {"Juego.exe", "85", true, 85, false},    {"Juego.exe", " 100 ", true, 100, false}, {"Juego.exe", "0", true, 0, false},
+            {"Juego.exe", "global (60 %)", true, 0, true}, {"Juego.exe", "", true, 0, true},   {"Juego.exe", "30", false, 0, false},
+            {"Juego.exe", "101", false, 0, false},   {"Juego.exe", "mucho", false, 0, false}, {"Juego.exe", "-5", false, 0, false},
+            {"C:\\Games\\a.exe", "85", false, 0, false}, {"a.txt", "85", false, 0, false}, {"", "85", false, 0, false},
+        };
+        size_t bad = 0;
+        std::string first_bad;
+        for (const Case& c : cases) {
+            const auto b = BuildGameResolution(c.exe, c.text);
+            const auto* a = b.request ? std::get_if<ipc::GameResolutionArgs>(&b.request->payload) : nullptr;
+            const bool good = c.ok ? (b.request && a && a->percent == c.pct && a->remove == c.remove && b.request->op == ipc::Op::SetGameInternalResolution)
+                                   : (!b.request && !b.error.empty());
+            if (!good && ++bad == 1) first_bad = std::string(c.exe) + " / " + c.text;
+        }
+        RecordResult(bad == 0, "Test 184c: BuildGameResolution sets 0 or 50..100, removes on 'global', and refuses 30, text and paths", first_bad);
+    }
     // 3. GUI callbacks -> orders (table of cases).
     {
         const auto n1 = BuildConfigNumber("poll_interval", "1,5");

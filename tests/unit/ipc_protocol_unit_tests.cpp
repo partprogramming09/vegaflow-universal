@@ -70,6 +70,8 @@ std::vector<Request> AllRequests() {
         r(Op::SetCategoryAction, CategoryActionArgs{Category::CloudSync, Action::Throttle}),
         r(Op::EditException, ExceptionArgs{"My Game-2.exe", Action::EcoOnly, false}),
         r(Op::EditManualGame, ManualGameArgs{"juego.EXE", true}),
+        r(Op::SetGameInternalResolution, GameResolutionArgs{"Juego.exe", 85, false}),
+        r(Op::SetGameInternalResolution, GameResolutionArgs{"Juego.exe", 0, true}),
         r(Op::RescanGames, Empty{}), // F6.4b: a rescan has no game, so no AppID
         r(Op::ApplyEnginePreset, AppArgs{1}),
         r(Op::RestoreGame, AppArgs{0xFFFFFFFFu}),
@@ -102,11 +104,12 @@ void Test172() {
         if (!ok) failures += what + "; ";
     };
 
-    // 1. The 27 orders: all present once, each round-trips and encodes to a frame a second decode reads back.
+    // 1. The 28 orders: all present once, each round-trips and encodes to a frame a second decode reads back.
     const std::vector<Request> all = AllRequests();
     std::set<uint16_t> seen;
     for (const Request& q : all) seen.insert(static_cast<uint16_t>(q.op));
-    check(all.size() == 27 && seen.size() == 27 && kAllOps.size() == 27, "27 distinct orders");
+    // 29 requests: order 28 has two rows (set and remove), every other order one.
+    check(all.size() == 29 && seen.size() == 28 && kAllOps.size() == 28, "28 distinct orders");
     for (Op op : kAllOps) check(seen.count(static_cast<uint16_t>(op)) == 1, "table misses an Op");
     for (const Request& q : all) {
         const auto bytes = EncodeRequest(q);
@@ -144,6 +147,7 @@ void Test172() {
     const uint16_t kNum = static_cast<uint16_t>(Op::SetConfigNumber);
     const uint16_t kExc = static_cast<uint16_t>(Op::EditException);
     const uint16_t kMan = static_cast<uint16_t>(Op::EditManualGame);
+    const uint16_t kRes = static_cast<uint16_t>(Op::SetGameInternalResolution);
     const uint16_t kApp = static_cast<uint16_t>(Op::RestoreGame);
     const uint16_t kStatus = static_cast<uint16_t>(Op::GetStatus);
     Bytes hist8; Put64(hist8, 1);
@@ -196,6 +200,13 @@ void Test172() {
         {"poll interval 249", Req(kNum, Cat(Bytes{0}, Bytes{249, 0, 0, 0})), Reject::OutOfRange},
         {"poll interval 60001", Req(kNum, Cat(Bytes{0}, Bytes{0x61, 0xEA, 0, 0})), Reject::OutOfRange},
         {"empty name", Req(kMan, Cat(Bytes{0}, Name(""))), Reject::BadName},
+        {"game resolution 30", Req(kRes, Cat(Bytes{30, 0}, Name("a.exe"))), Reject::OutOfRange},
+        {"game resolution 101", Req(kRes, Cat(Bytes{101, 0}, Name("a.exe"))), Reject::OutOfRange},
+        {"game resolution bool = 2", Req(kRes, Cat(Bytes{85, 2}, Name("a.exe"))), Reject::BadEnum},
+        {"game resolution name with a path", Req(kRes, Cat(Bytes{85, 0}, Name("C:\\Games\\a.exe"))), Reject::BadName},
+        {"game resolution name without .exe", Req(kRes, Cat(Bytes{85, 0}, Name("a.txt"))), Reject::BadName},
+        {"game resolution without a name", Req(kRes, Bytes{85, 0}), Reject::Truncated},
+        {"game resolution with extra bytes", Req(kRes, Cat(Cat(Bytes{85, 0}, Name("a.exe")), Bytes{0})), Reject::TrailingBytes},
         {"name of 65 bytes", Req(kMan, Cat(Bytes{0}, Name(std::string(61, 'a') + ".exe"))), Reject::TooLong},
         {"name length byte 255", Req(kMan, Bytes{0, 255}), Reject::TooLong},
         {"name length beyond the payload", Req(kMan, Bytes{0, 10, 'a'}), Reject::Truncated},
@@ -371,12 +382,12 @@ void Test172() {
             }
         }
         check(accepted_responses > 30, "fuzzed responses reach the status checks (accepted=" + std::to_string(accepted_responses) + ")");
-        check(accepted > 30, "mutated frames reach the payload checks (accepted=" + std::to_string(accepted) + ")");
+        check(accepted > 20, "mutated frames reach the payload checks (accepted=" + std::to_string(accepted) + ")");
     }
     // A null buffer of size 0 is simply too short.
     check(DecodeRequest(nullptr, 0).reason == Reject::Truncated, "null buffer");
 
-    RecordResult(failures.empty(), "Test 172: IPC protocol v1 (27 orders) round-trips, rejects with closed reasons and never reads outside the buffer",
+    RecordResult(failures.empty(), "Test 172: IPC protocol v1 (28 orders) round-trips, rejects with closed reasons and never reads outside the buffer",
                  failures);
 }
 

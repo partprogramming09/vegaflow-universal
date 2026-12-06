@@ -366,7 +366,7 @@ void RunGameSessionCycle(
                 if (config.auto_engine_presets) {
                     // The user's resolution option rides on a policy copy; the detected policy stays untouched.
                     ApuOptimizationPolicy preset_policy = static_policy;
-                    preset_policy.ue_screen_percentage = config.unreal_internal_resolution;
+                    preset_policy.ue_screen_percentage = app::EffectiveInternalResolution(config, game.exe_name);
                     preset_policy.ue_temporal_upsampling = config.unreal_resolution_taau;
                     // A leftover .bak is not the block: only the marker in Engine.ini says the preset is in place.
                     if (!inspected.engine_preset_block_present) {

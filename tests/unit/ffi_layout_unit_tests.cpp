@@ -122,6 +122,9 @@ void Test34() {
         VF_FIELD(VfProcessTreeNode, creation_time) VF_FIELD(VfProcessTreeNode, process_class)
         VF_FIELD(VfProcessTreeNode, action) VF_FIELD(VfProcessTreeNode, has_user_exception)
         VF_FIELD(VfProcessTreeNode, has_anticheat_signal)
+        VF_LAYOUT_BEGIN(VfGameResolutionEntry)
+        VF_FIELD(VfGameResolutionEntry, exe_ptr) VF_FIELD(VfGameResolutionEntry, exe_len)
+        VF_FIELD(VfGameResolutionEntry, percent)
 #undef VF_FIELD
 #undef VF_LAYOUT_BEGIN
 

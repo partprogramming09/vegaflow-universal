@@ -1,7 +1,7 @@
 //! What C++ Test 34 checks against rust_bridge.h: struct layouts and the constants the header repeats by hand.
 
 use super::config::{
-    VfConfigLoad, VfConfigSettings, VfProcessExceptionEntry, VfProcessPolicyConfig, VF_CONFIG_SAVE_BLOCKED,
+    VfConfigLoad, VfConfigSettings, VfGameResolutionEntry, VfProcessExceptionEntry, VfProcessPolicyConfig, VF_CONFIG_SAVE_BLOCKED,
     VF_CONFIG_SAVE_INVALID, VF_CONFIG_SAVE_OK,
 };
 use super::ffi_guard;
@@ -83,6 +83,7 @@ fn bridge_layout() -> Vec<usize> {
         excluded_games_nul_ptr, excluded_games_nul_len, heavy_work_as_game, is_foreground_3d, has_anticheat_signal);
     layout!(v, VfProcessTreeNode, pid, parent_pid, creation_time, process_class, action, has_user_exception,
         has_anticheat_signal);
+    layout!(v, VfGameResolutionEntry, exe_ptr, exe_len, percent);
     v
 }
 
