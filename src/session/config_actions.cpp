@@ -1,5 +1,8 @@
 #include "session/config_actions.hpp"
 
+#include <algorithm>
+
+#include "ports/text_convert.hpp"
 #include "session/config_screen.hpp"
 #include "session/programs_screen.hpp"
 
@@ -45,6 +48,7 @@ std::string ConfigActions::Reset() {
     candidate.memory = factory.memory;
     candidate.memory.is_uma_architecture = config_.memory.is_uma_architecture;
     candidate.unreal_internal_resolution = factory.unreal_internal_resolution;
+    candidate.unreal_internal_resolution_per_game = factory.unreal_internal_resolution_per_game;
     candidate.process_policy.heavy_work_as_game = factory.process_policy.heavy_work_as_game;
     return Save(candidate, "Configuración restablecida a los valores de fábrica.");
 }
@@ -85,6 +89,32 @@ std::string ConfigActions::RemoveManualGame(const std::string& exe) {
     return EditPrograms([&](AppConfig& c, std::string*) {
         if (!session::RemoveManualGame(c, exe)) return false;
         app::SyncSteamGamesToCustomExes(games_, c);
+        return true;
+    });
+}
+
+std::string ConfigActions::SetGameResolution(const std::string& exe, uint32_t percent) {
+    if (percent != 0 && (percent < 50 || percent > 100)) return "Ese cambio no existe.";
+    const std::wstring name = app::Utf8ToWide(exe);
+    return EditPrograms([&](AppConfig& c, std::string* e) {
+        for (auto& r : c.unreal_internal_resolution_per_game) {
+            if (app::EqualsIgnoreCase(r.exe_name, name)) { r.percent = percent; return true; }
+        }
+        if (c.unreal_internal_resolution_per_game.size() >= app::kMaxGameResolutions) {
+            *e = "Ya hay " + std::to_string(app::kMaxGameResolutions) + " juegos con resolución propia.";
+            return false;
+        }
+        c.unreal_internal_resolution_per_game.push_back({name, percent});
+        return true;
+    });
+}
+std::string ConfigActions::RemoveGameResolution(const std::string& exe) {
+    const std::wstring name = app::Utf8ToWide(exe);
+    return EditPrograms([&](AppConfig& c, std::string*) {
+        auto& v = c.unreal_internal_resolution_per_game;
+        const auto it = std::find_if(v.begin(), v.end(), [&](const app::GameResolution& r) { return app::EqualsIgnoreCase(r.exe_name, name); });
+        if (it == v.end()) return false;
+        v.erase(it);
         return true;
     });
 }

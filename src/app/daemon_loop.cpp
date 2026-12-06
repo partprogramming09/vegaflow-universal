@@ -207,7 +207,7 @@ int RunDaemon(
         std::string error;
         if (pipe_server->Start(&error)) {
             hooks.drain_commands = [&] { mailbox->Drain(*control); };
-            std::cout << "  IPC pipe      : serving the 27 orders (--ipc)\n";
+            std::cout << "  IPC pipe      : serving the 28 orders (--ipc)\n";
         } else {
             // Name taken or the pipe could not be created: the daemon is useful without it.
             std::cerr << "[WARN] IPC pipe could not start (" << error << "): the daemon continues without --ipc.\n";

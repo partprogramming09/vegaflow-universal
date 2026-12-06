@@ -167,6 +167,7 @@ std::chrono::milliseconds CooldownOf(Op op) {
         case Op::SetCategoryAction:
         case Op::EditException:
         case Op::EditManualGame:
+        case Op::SetGameInternalResolution:
         case Op::ApplyEnginePreset:
         case Op::RestoreGame:
         case Op::ExcludeGame:
@@ -296,6 +297,20 @@ Reject ControlSurface::EditManualGame(const ipc::ManualGameArgs& a) {
     return Saved(config_actions_.AddManualGame(a.exe_name)) && HasManualGame(config_, a.exe_name) ? Reject::None : Reject::Refused; // a duplicate is refused by the action
 }
 
+// Only the game detected now may be edited: the window never names a program the daemon is not looking at.
+Reject ControlSurface::SetGameResolution(const ipc::GameResolutionArgs& a) {
+    const std::string active = hooks_.active_game_exe ? hooks_.active_game_exe() : std::string();
+    if (active.empty() || !SameExe(app::Utf8ToWide(active), a.exe_name)) return Reject::Refused;
+    const std::wstring exe = app::Utf8ToWide(a.exe_name);
+    if (a.remove) return Saved(config_actions_.RemoveGameResolution(a.exe_name)) && !app::FindGameResolution(config_, exe) ? Reject::None : Reject::Refused;
+    if (!app::FindGameResolution(config_, exe) && config_.unreal_internal_resolution_per_game.size() >= app::kMaxGameResolutions) return Reject::LimitReached;
+    const auto holds = [&] {
+        const auto* r = app::FindGameResolution(config_, exe);
+        return r && r->percent == a.percent;
+    };
+    return Saved(config_actions_.SetGameResolution(a.exe_name, a.percent)) && holds() ? Reject::None : Reject::Refused;
+}
+
 // Games: the action says only a sentence, so the answer is the Juegos screen model (Poll) read again after the call.
 Reject ControlSurface::GameOrder(Op op, uint32_t app_id) {
     auto row_of = [&](const GamesScreenModel& screen) -> const GameRow* {
@@ -389,6 +404,10 @@ Reject ControlSurface::Dispatch(const ipc::Request& request) {
             const auto* a = std::get_if<ipc::ManualGameArgs>(&p);
             return a ? EditManualGame(*a) : Reject::Refused;
         }
+        case Op::SetGameInternalResolution: {
+            const auto* a = std::get_if<ipc::GameResolutionArgs>(&p);
+            return a ? SetGameResolution(*a) : Reject::Refused;
+        }
         case Op::RescanGames: // no game: F6.4b gave it an empty payload
             if (!empty) return Reject::Refused;
             games_.Rescan();
@@ -454,6 +473,7 @@ Reject ControlSurface::Config(const ipc::Request& request) {
                                config_.memory.min_free_ram_mb == factory.memory.min_free_ram_mb && config_.memory.min_standby_mb == factory.memory.min_standby_mb &&
                                config_.memory.cooldown_seconds == factory.memory.cooldown_seconds &&
                                config_.unreal_internal_resolution == factory.unreal_internal_resolution &&
+                               config_.unreal_internal_resolution_per_game.empty() &&
                                config_.process_policy.heavy_work_as_game == factory.process_policy.heavy_work_as_game;
             return saved && holds ? Reject::None : Reject::Refused;
         }
