@@ -41,6 +41,7 @@
 ## Límites
 
 - Un juego, una escena con tope cercano a 30 FPS, un lanzamiento. La presión es artificial (lectura constante de archivos ajenos); un juego que carga niveles o hace streaming de texturas podría comportarse distinto, y ese caso no se midió.
+- En una APU, el guardián UMA del daemon ya marca presión con menos de 1536 MB libres (`FREE_RAM_CRITICAL_MB`), antes que los 1200 MB del script. Aquí no cambia nada: la memoria libre estuvo en ~3 MB.
 - El script replica la regla, no el daemon entero: falta el salto por lectura de disco del juego y el recorte del conjunto de trabajo de procesos de fondo que acompaña a cada purga.
 - `memlog.csv` empieza 256 s antes de la primera captura: ese tramo incluye una tanda fallida (el nombre del proceso no llevaba `.exe`) que puso el modo «con purga» sin medir nada. El gráfico y la tabla empiezan en la primera captura válida.
 
