@@ -17,7 +17,8 @@ Start here. Each page answers one question: find yours.
 | Measured | Background isolation under a heavy load: `drawstress` 51.0 → 109.3 FPS (D3D11) and 39.5 → 90.0 (D3D12) | [2026-11 A/B daemon](../measurements/2026-11-ab-daemon.md), [Verification status](../measurements/verification-status.md) |
 | Measured | Event loop: about 20× less CPU at rest (2.0% → 0.1% of one core) | [2026-11-21](../measurements/2026-11-21-bucle-eventos.md), [Verification status](../measurements/verification-status.md) |
 | Measured | Daemon at rest: 2.0 MB private memory, 10.2 MB working set (limit 15 MB) | [Verification status](../measurements/verification-status.md) (2026-11-15 run) |
-| Not measured | DXVK-GPLAsync (no longer installed), DirectFlip/MPO, FSR, the standby purge as a gain, the power figures, a real Epic/GOG game, the eGPU path (fakes only), F6 window latency | [Verification status](../measurements/verification-status.md) |
+| Measured, worse or no gain | DXVK-GPLAsync: −16% average FPS, −19% 1% Low (no longer installed); MPO off and the standby purge: no gain | [2026-12-06 DXVK](../measurements/2026-12-06-dxvk.md), [Verification status](../measurements/verification-status.md) |
+| Not measured | DirectFlip, FSR, the power figures, a real Epic/GOG game, the eGPU path (fakes only), F6 window latency | [Verification status](../measurements/verification-status.md) |
 | Known defect | A hang on the first unattended daemon start (found, not fixed) | [Verification status](../measurements/verification-status.md) |
 
 ## What do you want to do?

@@ -1,0 +1,13 @@
+job,arm,capture,frames,avg_fps,fps_1pct_low,fps_0_1pct_low,frametime_stddev_ms,present_mode
+dx1,native,b02c1,3620,30.18,26.94,24.95,0.981,legacy_flip
+dx1,native,b02c2,3625,30.22,27.22,26.26,0.926,legacy_flip
+dx1,native,b02c3,3622,30.21,27.22,26.21,0.941,legacy_flip
+dx2,dxvk,b02c1,3035,25.32,21.65,18.79,1.379,composed_copy_gpu_gdi
+dx2,dxvk,b02c2,3034,25.31,21.99,20.76,1.261,composed_copy_gpu_gdi
+dx2,dxvk,b02c3,3031,25.29,21.97,20.05,1.322,composed_copy_gpu_gdi
+dx3,dxvk,b02c1,3033,25.30,21.73,19.59,1.309,composed_copy_gpu_gdi
+dx3,dxvk,b02c2,3034,25.31,22.01,20.84,1.264,composed_copy_gpu_gdi
+dx3,dxvk,b02c3,3034,25.31,21.94,20.45,1.276,composed_copy_gpu_gdi
+dx4,native,b02c1,3623,30.21,26.85,24.11,1.004,legacy_flip
+dx4,native,b02c2,3625,30.23,27.01,25.36,0.975,legacy_flip
+dx4,native,b02c3,3624,30.22,26.83,25.25,0.991,legacy_flip

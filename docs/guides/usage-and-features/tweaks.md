@@ -31,7 +31,7 @@
 
 ### 2.3. DXVK removal (VegaFlow no longer installs DXVK)
 
-- VegaFlow used to install DXVK-GPLAsync into games. No gain was measured, so it no longer does; its DLLs are not part of the project.
+- VegaFlow used to install DXVK-GPLAsync into games. Measured on 2026-12-06 in Octopath, it cost 16% of average FPS and 19% of 1% Low, so it no longer does; its DLLs are not part of the project.
 - It can still remove a DXVK that an earlier version installed (`--dxvk-remove`, or the remove button) and put the DirectX 11 backend back.
 - **Your `dxvk.conf` is kept.** If the game folder already had a `dxvk.conf` that is not VegaFlow's, it is copied as `dxvk.conf.vegaflow.bak` before ours is written. The game's own DLLs, as always, are saved as `d3d11.dll.original.bak` and `dxgi.dll.original.bak`. When DXVK is removed, the original `dxvk.conf` goes back to its place. If it could not be restored, the message says so and the copy stays in `dxvk.conf.vegaflow.bak`. If the game had no `dxvk.conf`, removing DXVK deletes VegaFlow's file.
 
