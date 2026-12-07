@@ -14,7 +14,7 @@ On an APU the CPU and the iGPU share the RAM and the thermal budget, and the sys
 
 1. **Shared memory (UMA):** background processes compete with the iGPU for the same DDR4 bus.
 2. **The false 512 MB VRAM limit:** BIOSes report it and game engines take it literally.
-3. **No GPL in AMD's Vega drivers:** shaders compile on the game's own thread. VegaFlow used to install DXVK-GPLAsync to move them to background threads, but no gain was measured, so it no longer installs it (it can still remove one an earlier version installed).
+3. **No GPL in AMD's Vega drivers:** shaders compile on the game's own thread. VegaFlow used to install DXVK-GPLAsync to move them to background threads; measured in a real game, it cost 16% of average FPS, so it no longer installs it (it can still remove one an earlier version installed).
 4. **Windowed DWM composition:** the intermediate copy adds latency; Flip mode avoids it.
 5. **Shared thermal budget (STAPM):** if the CPU draws too much, the GPU lowers its clock.
 

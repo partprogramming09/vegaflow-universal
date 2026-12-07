@@ -479,8 +479,30 @@ def chart_reinicio():
            "registro de memoria PDH cada ~2 s · fuente: assets/2026-12-06-reinicio/.")
 
 
+def chart_dxvk():
+    # ABBA across four launches: native D3D11, DXVK-GPLAsync twice, native again (both arms without the SCSKiller proxy).
+    runs = list(csv.DictReader(open(MEAS / "assets/2026-12-06-dxvk/summary.csv")))
+    arms = (("dx1", "D3D11 nativo (1.º)", GRAY), ("dx2", "DXVK-GPLAsync (2.º)", BLUE),
+            ("dx3", "DXVK-GPLAsync (3.º)", BLUE), ("dx4", "D3D11 nativo (4.º)", GRAY))
+
+    def rows(key):
+        out = []
+        for job, label, color in arms:
+            v = [float(r[key]) for r in runs if r["job"] == job]
+            out.append(row(label, statistics.mean(v), min(v), max(v), color))
+        return out
+    fig, ((a1, a2),) = make_fig("DXVK-GPLAsync baja los FPS un 16 % (25,31 frente a 30,21) y el 1 % Low un 19 %; "
+                             "el juego pasa de Legacy Flip a una copia compuesta", 4.6, ncols=2)
+    panel(a1, rows("avg_fps"), "FPS medio (3 × 120 s; bigote: rango)", xmax=40)
+    panel(a2, rows("fps_1pct_low"), "1 % Low", xmax=40)
+    hide_ylabels(a2)
+    finish(fig, "dxvk-gplasync.png",
+           "2026-12-06 · Octopath Traveler II, Engine.ini de fábrica, daemon apagado, sin el proxy de SCSKiller en ambos brazos, "
+           "DXVK-GPLAsync 2.5.3-1 con enableAsync y gplAsyncCache · fuente: assets/2026-12-06-dxvk/.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
               chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
-              chart_calor_cpu, chart_purga_standby, chart_reinicio):
+              chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk):
         f()

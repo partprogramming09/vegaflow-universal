@@ -23,7 +23,7 @@ VegaFlow can run as a background service, as a console tool, or as a native desk
 | `--mpo-restore` | Restores Multi-Plane Overlay (MPO) to its factory value |
 | `--shader-cache-force` | Forces the AMD driver's on-disk shader cache |
 | `--mem-compression-off` | Disables Windows memory compression |
-| `--dxvk-remove <path>` | Removes a DXVK installed by an earlier version and restores the DirectX 11 backend (VegaFlow no longer installs DXVK: no gain was measured) |
+| `--dxvk-remove <path>` | Removes a DXVK installed by an earlier version and restores the DirectX 11 backend (VegaFlow no longer installs DXVK: measured, it lowered FPS) |
 | `--apu-gpu-priority` | Activates the thermal and power profile with GPU priority (no STAPM frequency cap) |
 | `--apu-balanced` | Restores the standard balanced power profile |
 | `--dry-run, -d` | Simulates evaluation cycles without changing the system |
