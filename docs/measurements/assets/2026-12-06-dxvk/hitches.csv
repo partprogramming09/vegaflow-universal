@@ -1,0 +1,29 @@
+capture,job,launch,arm,frames,seconds,over_50ms,over_100ms,max_ms,present_mode
+chk-dx1-b01-factory,dx1,b01,native,598,19.9,0,0,43.0,Hardware: Legacy Flip
+chk-dx1-b02-factory,dx1,b02,native,599,19.9,0,0,39.6,Hardware: Legacy Flip
+chk-dx2-b01-factory,dx2,b01,dxvk,500,19.8,0,0,45.8,Composed: Copy with GPU GDI
+chk-dx2-b02-factory,dx2,b02,dxvk,502,19.8,0,0,46.4,Composed: Copy with GPU GDI
+chk-dx3-b01-factory,dx3,b01,dxvk,507,19.8,0,0,46.8,Composed: Copy with GPU GDI
+chk-dx3-b02-factory,dx3,b02,dxvk,502,19.8,0,0,48.3,Composed: Copy with GPU GDI
+chk-dx4-b01-factory,dx4,b01,native,595,19.9,0,0,38.0,Hardware: Legacy Flip
+chk-dx4-b02-factory,dx4,b02,native,599,19.9,0,0,38.0,Hardware: Legacy Flip
+dx1-factory-b02c1,dx1,b02,native,3770,124.9,0,0,41.3,Hardware: Legacy Flip
+dx1-factory-b02c2,dx1,b02,native,3775,124.9,0,0,38.5,Hardware: Legacy Flip
+dx1-factory-b02c3,dx1,b02,native,3772,124.9,0,0,38.6,Hardware: Legacy Flip
+dx2-factory-b02c1,dx2,b02,dxvk,3160,124.8,2,0,67.4,Composed: Copy with GPU GDI
+dx2-factory-b02c2,dx2,b02,dxvk,3158,124.8,0,0,48.6,Composed: Copy with GPU GDI
+dx2-factory-b02c3,dx2,b02,dxvk,3155,124.8,1,0,53.2,Composed: Copy with GPU GDI
+dx3-factory-b02c1,dx3,b02,dxvk,3158,124.8,2,0,59.2,Composed: Copy with GPU GDI
+dx3-factory-b02c2,dx3,b02,dxvk,3159,124.8,0,0,48.8,Composed: Copy with GPU GDI
+dx3-factory-b02c3,dx3,b02,dxvk,3159,124.8,0,0,49.4,Composed: Copy with GPU GDI
+dx4-factory-b02c1,dx4,b02,native,3772,124.8,0,0,46.2,Hardware: Legacy Flip
+dx4-factory-b02c2,dx4,b02,native,3774,124.9,0,0,41.0,Hardware: Legacy Flip
+dx4-factory-b02c3,dx4,b02,native,3772,124.9,0,0,40.8,Hardware: Legacy Flip
+wl-dx1-b01-factory,dx1,b01,native,3778,124.9,3,0,62.0,Hardware: Legacy Flip
+wl-dx2-b01-factory,dx2,b01,dxvk,3154,124.8,1,0,58.2,Composed: Copy with GPU GDI
+wl-dx3-b01-factory,dx3,b01,dxvk,3189,124.8,0,0,49.4,Composed: Copy with GPU GDI
+wl-dx4-b01-factory,dx4,b01,native,3743,124.9,1,0,50.1,Hardware: Legacy Flip
+wu-dx1-b02-factory,dx1,b02,native,3759,124.9,2,0,54.8,Hardware: Legacy Flip
+wu-dx2-b02-factory,dx2,b02,dxvk,3160,124.8,0,0,48.5,Composed: Copy with GPU GDI
+wu-dx3-b02-factory,dx3,b02,dxvk,3151,124.8,0,0,47.5,Composed: Copy with GPU GDI
+wu-dx4-b02-factory,dx4,b02,native,3760,124.9,2,0,54.7,Hardware: Legacy Flip
