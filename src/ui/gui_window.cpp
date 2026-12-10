@@ -412,6 +412,30 @@ void HandleActionClick(HWND hwnd, GuiWindowState* state, int id) {
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
+// Scrolls the active screen. Each view moves its native controls one by one, and every move repaints that control
+// at once while the window behind it only repaints later (WM_PAINT waits for an empty queue): mid-scroll the old
+// copies stay on screen as ghosts. Redraw is held off while the controls move, then everything paints in one pass.
+bool ScrollActiveView(HWND hwnd, GuiWindowState* state, int delta_px) {
+    void (*scroll)(GuiWindowState*, int) = nullptr;
+    switch (state->current_tab) {
+        case 0: scroll = ui::HomeViewScroll; break;
+        case 1: scroll = ui::SettingsViewScroll; break;
+        case 2: scroll = ui::MemoryViewScroll; break;
+        case 3: scroll = ui::GamesViewScroll; break;
+        case 4: scroll = ui::HistoryViewScroll; break;
+        case 5: scroll = ui::ConfigViewScroll; break;
+        case 6: scroll = ui::ProgramsViewScroll; break;
+        case 7: scroll = ui::EquipmentViewScroll; break;
+        case 8: scroll = ui::RequirementsViewScroll; break;
+        default: return false;
+    }
+    SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
+    scroll(state, delta_px);
+    SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    return true;
+}
+
 // =============================================================================
 // Win32 Window Procedure (DashboardWndProc)
 // =============================================================================
@@ -545,45 +569,9 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             return 0;
         }
 
-        case WM_MOUSEWHEEL: {
-            if (state && state->current_tab == 1) {
-                ui::SettingsViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 0) {
-                ui::HomeViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 2) {
-                ui::MemoryViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 3) {
-                ui::GamesViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 4) {
-                ui::HistoryViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 5) {
-                ui::ConfigViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 6) {
-                ui::ProgramsViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 7) {
-                ui::EquipmentViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
-            if (state && state->current_tab == 8) {
-                ui::RequirementsViewScroll(state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2);
-                return 0;
-            }
+        case WM_MOUSEWHEEL:
+            if (state && ScrollActiveView(hwnd, state, -GET_WHEEL_DELTA_WPARAM(wParam) / 2)) return 0;
             break;
-        }
 
         case WM_DRAWITEM: {
             auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
@@ -1019,8 +1007,10 @@ int GuiWindow::RunGuiLoop(const GuiCallbacks& callbacks) {
     GuiWindowState state;
     state.callbacks = callbacks;
 
+    // WS_EX_COMPOSITED: Windows paints the window and all its controls off screen and shows them at once, so a scroll
+    // never shows a frame where the background moved but the controls still hold their old pixels.
     HWND hwnd = CreateWindowExW(
-        0,
+        WS_EX_COMPOSITED,
         CLASS_NAME,
         ui::kWindowTitle,
         dwStyle,
@@ -1082,7 +1072,7 @@ int GuiWindow::RunGuiLoop(const GuiCallbacks& callbacks) {
                 continue;
             }
             if (state.current_tab == 2 && (msg.wParam == VK_NEXT || msg.wParam == VK_PRIOR)) {
-                ui::MemoryViewScroll(&state, msg.wParam == VK_NEXT ? 240 : -240);
+                ScrollActiveView(hwnd, &state, msg.wParam == VK_NEXT ? 240 : -240);
                 continue;
             }
         }
@@ -1097,9 +1087,7 @@ int GuiWindow::RunGuiLoop(const GuiCallbacks& callbacks) {
             else if (state.current_tab == 7 && msg.wParam == VK_DOWN) delta = 40;
             else if (state.current_tab == 7 && msg.wParam == VK_UP) delta = -40;
             if (delta != 0) {
-                if (state.current_tab == 0) ui::HomeViewScroll(&state, delta);
-                else if (state.current_tab == 7) ui::EquipmentViewScroll(&state, delta);
-                else ui::RequirementsViewScroll(&state, delta);
+                ScrollActiveView(hwnd, &state, delta);
                 continue;
             }
         }
