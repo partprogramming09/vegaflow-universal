@@ -119,6 +119,8 @@ void Test144() {
         for (const auto& s : ok.bar) s2 += s.fraction;
         RecordResult(ok.bar.size() == 4 && s2 > 0.999 && s2 < 1.001 && ok.bar[0].kind == ms::BarPart::Used && ok.bar[3].kind == ms::BarPart::Free,
                      "Test 144.10: normal numbers fill the bar exactly (used, standby, modified, free)");
+        RecordResult(ok.ram_line.find("En espera: 4096 MB") != std::string::npos && ok.ram_line.find("Standby") == std::string::npos,
+                     "Test 144.16: the RAM line names the standby list in Spanish, like the rest of the tab");
     }
     // 6. Pressure alert: threshold 0 never alerts; at or above the threshold it does; the live guard flag alerts alone.
     {
