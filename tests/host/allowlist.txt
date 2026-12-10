@@ -78,6 +78,7 @@ src src/session/command_mailbox.cpp
 src src/session/welcome.cpp
 
 test tests/unit/contrast_unit_tests.cpp
+test tests/unit/ttl_cache_unit_tests.cpp
 test tests/unit/dxgi_flip_unit_tests.cpp
 test tests/unit/equipment_screen_unit_tests.cpp
 test tests/unit/ffi_callback_guard_unit_tests.cpp

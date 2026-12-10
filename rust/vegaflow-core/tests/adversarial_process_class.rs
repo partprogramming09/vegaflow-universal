@@ -352,3 +352,60 @@ proptest! {
         let _ = classify_process(&inp);
     }
 }
+
+// ============================================================================
+// Launchers / helper hosts that load D3D but are never games
+// ============================================================================
+
+/// Contract: genuine launcher and WebView hosts in their real folders are never boosted,
+/// even when they load a 3D API.
+#[test]
+fn bug_launcher_hosts_with_3d_are_not_games() {
+    for (path, exe) in [
+        (r"C:\Program Files\WindowsApps\Microsoft.GamingApp_2408.1001.0_x64__8wekyb3d8bbwe\XboxPcApp.exe", "XboxPcApp.exe"),
+        (r"C:\Program Files\WindowsApps\Microsoft.GamingServices_1.0_x64__8wekyb3d8bbwe\gamingservices.exe", "gamingservices.exe"),
+        (r"C:\Users\ana\AppData\Local\Playnite\Playnite.DesktopApp.exe", "Playnite.DesktopApp.exe"),
+        (r"C:\Users\ana\AppData\Local\Playnite\Playnite.FullscreenApp.exe", "Playnite.FullscreenApp.exe"),
+        (r"C:\Program Files\Heroic\Heroic.exe", "Heroic.exe"),
+        (r"C:\Users\ana\AppData\Local\Amazon Games\App\Amazon Games.exe", "Amazon Games.exe"),
+        (r"C:\Users\ana\AppData\Local\Amazon Games\App\AmazonGames.exe", "AmazonGames.exe"),
+    ] {
+        let mut i = input(path, exe);
+        i.is_foreground_3d = true;
+        let d = classify_process(&i);
+        assert_ne!(d.action, VF_PROC_ACTION_BOOST_AS_GAME, "{path}");
+        assert_eq!(d.process_class, VF_PROC_CLASS_STORES_LAUNCHERS, "{path}");
+        assert!(d.path_verified, "{path}");
+    }
+}
+
+/// Contract: genuine WebView2 host is never boosted but stays UNKNOWN (the process tree gives it the parent's action).
+#[test]
+fn bug_webview2_host_with_3d_is_not_a_game() {
+    let mut i = input(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\126.0.1\msedgewebview2.exe", "msedgewebview2.exe");
+    i.is_foreground_3d = true;
+    let d = classify_process(&i);
+    assert_eq!((d.process_class, d.action), (VF_PROC_CLASS_UNKNOWN, VF_PROC_ACTION_DO_NOT_TOUCH));
+}
+
+/// Contract: same exe name outside its real folder keeps the anti-spoof rule (not a launcher).
+#[test]
+fn spoofed_launcher_names_in_game_folders_stay_unverified() {
+    for (path, exe) in [
+        (r"C:\Games\x\XboxPcApp.exe", "XboxPcApp.exe"),
+        (r"C:\Games\x\msedgewebview2.exe", "msedgewebview2.exe"),
+    ] {
+        let mut i = input(path, exe);
+        i.is_foreground_3d = true;
+        let d = classify_process(&i);
+        assert_ne!(d.process_class, VF_PROC_CLASS_STORES_LAUNCHERS, "{path}");
+        assert!(!d.path_verified, "{path}");
+    }
+}
+
+#[test]
+fn real_game_with_3d_is_still_boosted() {
+    let mut i = input(r"C:\Games\Foo\foo.exe", "foo.exe");
+    i.is_foreground_3d = true;
+    assert_eq!(classify_process(&i).action, VF_PROC_ACTION_BOOST_AS_GAME);
+}
