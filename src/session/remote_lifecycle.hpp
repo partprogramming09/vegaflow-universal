@@ -133,6 +133,8 @@ public:
     void OnLaunchResult(ports::LaunchOutcome outcome, uint64_t now_ms);
 
     DaemonState State() const { return state_; }
+    // The launcher answered Started (the elevated task is running) and the pipe has not been seen yet.
+    bool LaunchStarted() const { return state_ == DaemonState::Launching && deadline_ms_.has_value(); }
     // The sentence to show next to the button ("" while connected or before the first try).
     std::string Message() const;
     // "Activar" when a click may launch the daemon, else "".
@@ -163,6 +165,18 @@ inline constexpr uint64_t kCloseLaunchWaitMs = 5000;
 enum class LaunchWaitStep { Done, Wait, GiveUp };
 inline constexpr LaunchWaitStep CloseLaunchWait(bool link_up, uint64_t waited_ms) {
     return link_up ? LaunchWaitStep::Done : (waited_ms < kCloseLaunchWaitMs ? LaunchWaitStep::Wait : LaunchWaitStep::GiveUp);
+}
+
+// A close that gave up while the UAC prompt was still open keeps the process alive (no window) until the daemon connects, so the
+// shutdown is not lost. `launch_started`: the launcher already answered Started. `waited_ms`: time in the current phase (since the
+// close gave up while the UAC is open; since the launch started once it has).
+inline constexpr uint64_t kLateShutdownMaxMs = 120000; // an unanswered UAC prompt never holds the process longer than this
+enum class LateShutdownStep { Wait, Send, Quit };
+inline constexpr LateShutdownStep LateShutdown(DaemonState launch_state, bool launch_started, bool link_up, uint64_t waited_ms) {
+    if (link_up) return LateShutdownStep::Send;
+    if (launch_state != DaemonState::Launching) return LateShutdownStep::Quit; // failed, refused or timed out: nothing will connect
+    const uint64_t cap = launch_started ? kCloseLaunchWaitMs : kLateShutdownMaxMs;
+    return waited_ms < cap ? LateShutdownStep::Wait : LateShutdownStep::Quit;
 }
 
 OrderBuild BuildShutdown(bool revert_all);

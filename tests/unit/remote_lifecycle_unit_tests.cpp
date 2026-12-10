@@ -213,6 +213,24 @@ void Test187() {
                         CloseLaunchWait(true, 999999) == LaunchWaitStep::Done && kCloseLaunchWaitMs <= kLaunchWaitMs;
         RecordResult(ok, "F2 close: during a launch it waits for the pipe up to kCloseLaunchWaitMs, then closes anyway");
     }
+    // 3c. A close that gave up on a slow UAC launch still sends the shutdown once the daemon connects.
+    {
+        using S = LateShutdownStep;
+        struct Case { DaemonState st; bool started; bool up; uint64_t waited; S want; const char* name; };
+        const Case cases[] = {
+            {DaemonState::Launching, false, true, 0, S::Send, "link up"},
+            {DaemonState::Connected, true, true, 99999, S::Send, "link up, connected"},
+            {DaemonState::Launching, false, false, 3000, S::Wait, "UAC open for 3 s"},
+            {DaemonState::Launching, false, false, kLateShutdownMaxMs - 1, S::Wait, "UAC open just under the cap"},
+            {DaemonState::Launching, false, false, kLateShutdownMaxMs, S::Quit, "UAC open past the cap"},
+            {DaemonState::NoDaemon, false, false, 0, S::Quit, "launch failed"},
+            {DaemonState::Cancelled, false, false, 0, S::Quit, "UAC refused"},
+            {DaemonState::Launching, true, false, kCloseLaunchWaitMs - 1, S::Wait, "launched, pipe not up yet, inside the wait"},
+            {DaemonState::Launching, true, false, kCloseLaunchWaitMs, S::Quit, "launched, pipe never came"},
+            {DaemonState::Launching, true, false, kCloseLaunchWaitMs + 1, S::Quit, "launched, long past the wait"},
+        };
+        for (const Case& c : cases) RecordResult(LateShutdown(c.st, c.started, c.up, c.waited) == c.want, std::string("F2 late shutdown: ") + c.name);
+    }
     // 4. Notices: each once per session, with the right order behind each button.
     {
         StartupNoticeTracker t;
