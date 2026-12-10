@@ -99,9 +99,9 @@ bool QueryAntiCheatServiceRunning() {
     return found;
 }
 
-// A sweep inspects many PIDs: the Service Control Manager is opened once per ttl, not once per PID.
+// A sweep inspects many PIDs: the Service Control Manager is opened once per ttl (2 s for true, 250 ms for false), not once per PID.
 bool HasActiveAntiCheatService() {
-    static TtlBoolCache cache(std::chrono::seconds(2));
+    static TtlBoolCache cache(std::chrono::seconds(2), std::chrono::milliseconds(250));
     return cache.Get(TtlBoolCache::Clock::now(), QueryAntiCheatServiceRunning);
 }
 
