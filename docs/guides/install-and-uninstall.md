@@ -57,8 +57,8 @@ You should see lines starting with the prefix `[dry-run]`. The first one is `Paq
 | Parameter | What it does |
 | --- | --- |
 | `-InstallDir <path>` | Destination folder. Default: `C:\Program Files\VegaFlow`. It must be inside Program Files, unless you use `-AllowOutsideProgramFiles` |
-| `-Autostart` | Creates the task `VegaFlow`, which starts the daemon when you sign in (highest level, daemon only). **Off by default.** Cannot be combined with `-NoShell` |
-| `-NoShell` | Does not register Add/Remove Programs, the Start menu and desktop shortcuts or the task |
+| `-Autostart` | Adds a logon trigger to the task `VegaFlow`, so the daemon starts when you sign in. **Off by default.** Without it the task is still registered, with no trigger, and the window uses it to start the daemon without a UAC prompt. Cannot be combined with `-NoShell` |
+| `-NoShell` | Does not register Add/Remove Programs, the Start menu and desktop shortcuts or the task. The window then falls back to the UAC prompt |
 | `-AllowOutsideProgramFiles` | Allows a folder outside Program Files. Only use it for a parent folder that no standard user can write: whoever can rename the folder can put their own program where the shortcut and the task point |
 | `-DryRun` | Shows the steps without changing anything |
 
@@ -70,7 +70,7 @@ What it does, in order:
 | 2. Folder | Asks for an absolute path with a drive letter. It must be inside Program Files unless `-AllowOutsideProgramFiles` is given. It rejects a drive root, `SystemRoot`, `ProgramFiles` and `ProgramData` themselves, and any folder that exists, is not empty and is not a VegaFlow installation. A folder that only holds `config` and `logs` (for example after `-KeepConfig`) is fine. A link named `config` or `logs` is not | Doesn't touch the folder |
 | 3. Previous install | If there is one, it stops its processes and runs `vegaflow_daemon.exe --restore-registry` to give back its changes | If that command fails, nothing is replaced |
 | 4. Files | Sets the permissions, writes `install.json` (the list of what was installed), creates `config\` and `logs\`, copies the daemon, `uninstall.ps1`, `VERSION` and `config\config.json` (an existing `config.json` is kept if an administrator owns it), checks the hashes of the copies, and runs `--version` to confirm it matches the package | Stops with the reason |
-| 5. Windows | Registers Add/Remove Programs and the Start menu and public desktop shortcuts (both open `--gui`); with `-Autostart`, also the task | — |
+| 5. Windows | Registers Add/Remove Programs and the Start menu and public desktop shortcuts (both open `--gui`); also the task `VegaFlow` (always; `-Autostart` only adds the logon trigger) | — |
 
 Permissions are set by **SID** (a security identifier, a number that Windows uses for each account and group), so they work on Windows in any language. SYSTEM and Administrators get full control, Users get read and execute only, and the owner is Administrators. An existing `config.json` is **kept only if its owner is SYSTEM or Administrators**. A file planted by another account is not inherited, because the daemon applies the same rule when it reads it (see [`security.md`](./security.md), point 5).
 

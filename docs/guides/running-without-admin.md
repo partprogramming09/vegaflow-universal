@@ -30,11 +30,15 @@ One of those orders is the "Resolución interna (este juego)" row of Ajustes. Th
 
 There are three ways, and the first two need no action from you:
 
-1. **At logon (installer with `-Autostart`).** The scheduled task runs `--daemon` with the highest rights, so the daemon is already there when you open the window. The task names `--daemon` explicitly, so the autostart does not depend on what a run without options does.
-2. **From the window, with the Activar button.** If the window finds no daemon, it offers to start one. Windows shows one UAC prompt; if you accept, the window starts the daemon elevated, from the folder where the daemon's `.exe` is.
+1. **From the window, by itself.** If the window finds no daemon, it starts one through the scheduled task `VegaFlow` that the installer leaves. There is no UAC prompt. If the task is not there, the window falls back to the UAC prompt of the Activar button. On a standard account the task gives a daemon without elevated rights, which is not covered here.
+2. **At logon (installer with `-Autostart`).** The same task also gets a logon trigger, so the daemon is already there when you open the window. The task names `--daemon` explicitly, so the autostart does not depend on what a run without options does.
 3. **By hand.** Open PowerShell as administrator in the folder of the program and run `.\build\vegaflow_daemon.exe --daemon`.
 
-Then open the window with `--gui`. Opening the window never shows a UAC prompt.
+Then open the window with `--gui`. Opening the window never changes the system, and it shows a UAC prompt only when the task is missing.
+
+**Closing the window** stops the daemon and gives everything back, without asking. Closing it is the only thing that does this: the daemon stays up while the window is open.
+
+**The APU mode is remembered.** When you switch the APU mode in the window (Balanced or GPU-PRIORITY), the daemon saves the choice in `config.json` as `apu_gpu_priority_at_start` (true or false, false by default). The next time the daemon starts, it applies the last mode you chose, unless it is in safe mode. Giving everything back does not erase the key: it is what you want, not a change that was applied.
 
 ## Command-line options
 
@@ -73,8 +77,8 @@ The daemon never shows a dialog itself. If it finds something to ask at start-up
 
 | You see | Likely cause | What to do |
 |---|---|---|
-| The window says there is no daemon | The daemon is not running | Press Activar and accept the UAC prompt, or start `--daemon` as administrator |
-| You refused the UAC prompt | The daemon did not start | Nothing changes on the system; start the daemon again when you are ready |
+| The window says there is no daemon | The daemon is not running | Open the window again (it starts the daemon through the task), or reinstall to recreate the task, or start `--daemon` as administrator |
+| You refused the UAC prompt (only shown when the `VegaFlow` task is missing) | The daemon did not start | Nothing changes on the system; start the daemon again when you are ready |
 | The window cannot connect for a while | Another process holds the pipe's only slot | Wait and retry; close the other program |
 
 ## Evidence
