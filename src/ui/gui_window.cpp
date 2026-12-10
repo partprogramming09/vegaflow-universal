@@ -145,6 +145,38 @@ void StatusBarDrawItem(const DRAWITEMSTRUCT* d, GuiWindowState* state) {
     if (d->itemState & ODS_FOCUS) ui::DrawFocusRing(d->hDC, d->rcItem);
 }
 
+// V1: whatever a view placed, no screen control may show outside the content area (it would paint over the status bar).
+// Each view already clips its own controls; this pass enforces the same rule for all of them after a scroll or resize.
+void ClipScreenControls(HWND hwnd, GuiWindowState* state) {
+    struct Ctx {
+        const GuiWindowState* state;
+        RECT content;
+        HWND parent;
+    } ctx{state, ui::ScreenContentRect(hwnd), hwnd};
+    EnumChildWindows(
+        hwnd,
+        [](HWND child, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            if (GetParent(child) != c->parent || !IsWindowVisible(child)) return TRUE;
+            if (child == g_status_daemon_btn || child == g_status_apu_btn) return TRUE;
+            if (std::find(c->state->sidebar_controls.begin(), c->state->sidebar_controls.end(), child) != c->state->sidebar_controls.end()) return TRUE;
+            RECT r{};
+            GetWindowRect(child, &r);
+            MapWindowPoints(nullptr, c->parent, reinterpret_cast<POINT*>(&r), 2);
+            RECT vis{};
+            if (!IntersectRect(&vis, &r, &c->content)) vis = {0, 0, 0, 0};
+            else OffsetRect(&vis, -r.left, -r.top);
+            RECT have{};
+            const int kind = GetWindowRgnBox(child, &have);
+            if (kind != ERROR && kind != NULLREGION && EqualRect(&have, &vis)) return TRUE;
+            if (kind == NULLREGION && IsRectEmpty(&vis)) return TRUE;
+            HRGN rgn = CreateRectRgn(vis.left, vis.top, vis.right, vis.bottom);
+            if (!SetWindowRgn(child, rgn, TRUE)) DeleteObject(rgn);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+}
+
 // Ctrl+1..8: focus goes to the first control of the new screen, or to its sidebar entry when the screen has none to focus.
 void FocusFirstOfTab(HWND hwnd, GuiWindowState* state) {
     if (state->sidebar_controls.empty()) return;
@@ -508,6 +540,7 @@ bool ScrollActiveView(HWND hwnd, GuiWindowState* state, int delta_px) {
     }
     SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
     scroll(state, delta_px);
+    ClipScreenControls(hwnd, state);
     SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
     RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     return true;
@@ -638,6 +671,7 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             else if (state && (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED)) SetShown(hwnd, state, IsWindowVisible(hwnd) != FALSE);
             if (state) ui::SidebarViewRelayout(state);
             if (state) StatusBarPlace(hwnd, state);
+            if (state) ClipScreenControls(hwnd, state);
             if (state && state->current_tab == 2) ui::MemoryViewRelayout(state);
             if (state && state->current_tab == 1) ui::SettingsViewRelayout(state);
             if (state && state->current_tab == 0) ui::HomeViewRelayout(state);
