@@ -843,6 +843,12 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
                 const session::CloseMode mode = state->callbacks.on_RemoteCloseQuery() == session::remote::CloseDecision::GiveBackAndClose
                                                     ? session::CloseMode::GiveBackAndShutdown
                                                     : session::CloseMode::Keep;
+                // F3a: the close may wait seconds on the daemon; hide the window and its tray icon first so it never looks frozen.
+                ShowWindow(hwnd, SW_HIDE);
+                if (state->tray_registered) {
+                    Shell_NotifyIconW(NIM_DELETE, &state->nid);
+                    state->tray_registered = false;
+                }
                 if (state->callbacks.on_RemoteCloseRun) state->callbacks.on_RemoteCloseRun(mode, false);
                 DestroyWindow(hwnd);
                 return 0;
