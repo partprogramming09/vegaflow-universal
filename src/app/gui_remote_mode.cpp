@@ -380,6 +380,7 @@ int RunGuiRemoteMode() {
         SafeFileSystem file_system;
         const std::wstring prefs_path = LocalPrefPath(L"gui_prefs");
         R::StartupNoticeTracker notices;
+        bool link_was_up = true;  // the status carries no daemon instance id: a link that fell and came back is taken as a new daemon
 
         // One launch attempt on a short-lived thread (a UAC prompt blocks); the answer goes back to the lifecycle. The caller has
         // already called BeginActivate (a click) or ShouldAutoActivate (the window's own attempt on opening).
@@ -409,6 +410,8 @@ int RunGuiRemoteMode() {
             {
                 std::lock_guard<std::mutex> l(launch->m);
                 launch->lifecycle.Observe(cache.LinkUp(), cache.LinkDownReason(), now);
+                if (!cache.LinkUp()) link_was_up = false;
+                else if (!link_was_up) { link_was_up = true; notices.Reset(); }
                 // The window opened without a daemon: one automatic attempt (task first, UAC only as fallback). --observe cannot
                 // reach this window (the CLI rejects --gui --observe), so observe_only is always false here.
                 auto_launch = launch->lifecycle.ShouldAutoActivate(false);

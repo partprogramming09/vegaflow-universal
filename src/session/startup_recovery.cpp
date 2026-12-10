@@ -10,6 +10,7 @@ StartupBaseline CaptureStartupBaseline(const ChangeJournal& journal, bool offer_
     StartupBaseline b;
     const StartupJournalEvaluation eval = EvaluateStartupJournal(journal);
     if (eval.corrupt) return b;  // like main.cpp: a corrupt journal asks nothing
+    b.previous_unclean_exit = eval.previous_unclean_exit;
     for (const auto& e : eval.pending_recovery_entries) b.open_entry_ids.push_back(e.id);
     b.offer_restore_point = offer_allowed && ShouldOfferRestorePoint(journal);
     return b;
@@ -17,7 +18,8 @@ StartupBaseline CaptureStartupBaseline(const ChangeJournal& journal, bool offer_
 
 StartupBaseline BeginSessionWithBaseline(ChangeJournal& journal, const std::function<std::vector<RegBackupRef>()>& list_backups, bool offer_allowed) {
     StartupBaseline b = CaptureStartupBaseline(journal, offer_allowed);
-    if (list_backups) b.registry_backups = list_backups();
+    // A clean close ("Mantener") leaves RegBackup records on purpose: they are only pending after an unclean exit or open entries.
+    if (list_backups && (b.previous_unclean_exit || !b.open_entry_ids.empty())) b.registry_backups = list_backups();
     journal.BeginSession();
     return b;
 }

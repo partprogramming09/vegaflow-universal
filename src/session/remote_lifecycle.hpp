@@ -199,6 +199,8 @@ public:
     // The next notice that is pending in `startup` and was not shown yet in this session; nullopt when there is none.
     // Returning a notice marks it shown, so the caller shows it once even when the daemon reconnects.
     std::optional<StartupNotice> Next(const StartupPending& startup);
+    // A new daemon instance: its start-up questions are asked afresh.
+    void Reset() { shown_ = 0; }
 
 private:
     uint8_t shown_ = 0; // a bit per NoticeKind

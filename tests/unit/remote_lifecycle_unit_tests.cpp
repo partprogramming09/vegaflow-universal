@@ -286,6 +286,17 @@ void Test187() {
         RecordResult(a && a->kind == NoticeKind::SafeMode && j && j->kind == NoticeKind::PendingJournal && !extra,
                      "F6.4c notices: safe mode is one notice, folded into the journal one when both apply");
     }
+    // 8. Reset() (the daemon restarted under an open window) lets the same pending data be shown again; before it, not.
+    {
+        StartupNoticeTracker t;
+        StartupPending p;
+        p.unclean_journal_count = 2;
+        const bool first = t.Next(p).has_value();
+        const bool repeat = t.Next(p).has_value();
+        t.Reset();
+        const bool after_reset = t.Next(p).has_value();
+        RecordResult(first && !repeat && after_reset, "F6.4c notices: Reset() shows a notice again for a new daemon");
+    }
     // 5. F6.4b review 2 #2: Wake() wakes the idle wait at once (a flag in the predicate, not only a notify); a wake that came before the
     //    wait is not lost; Stop ends every wait.
     {
