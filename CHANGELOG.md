@@ -5,6 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+A stability release, still beta: the window starts the daemon by itself with no UAC prompt, closing it gives everything back, and the screen controls, status bar and keyboard navigation no longer misbehave.
+
 ### Added
 - The APU mode you choose in the window is remembered: the daemon saves it in `config.json` (`apu_gpu_priority_at_start`, false by default) and applies the last mode when it starts, unless it is in safe mode. Giving everything back keeps the key.
 
