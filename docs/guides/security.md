@@ -118,6 +118,15 @@ Implemented in [`src/windows/sandbox_guard.hpp`](https://github.com/partprogramm
 
 The 28 orders, by group: reads (6, state snapshots), system (6, for example purge memory, undo one change, give everything back), configuration and programs (6, one of them sets the Unreal internal resolution of a single game and is accepted only for the `.exe` the daemon detects at that moment, at most 64 games, otherwise refused), games by AppID (6), and life cycle (4, for example shutdown with revert).
 
+### The `VegaFlow` task and the start of the daemon
+
+The installer always registers the scheduled task `VegaFlow`: it runs for the group Users with RunLevel Highest and has no trigger, except the logon one that `-Autostart` adds. The window starts the daemon by running that task, so there is no UAC prompt. Two things keep this from becoming a way up:
+
+- **The task's descriptor.** Administrators and SYSTEM have full control; interactive users can only read and run it. They cannot change its action, so the task can only start the installed `vegaflow_daemon.exe --daemon`.
+- **The window checks the path.** Before it runs the task, the window checks that the task's action points to the daemon's `.exe` in the protected installation folder; if it does not, it does not run it.
+
+The setting that survives a restart lives in `config.json` inside the installation folder, where only administrators can write. This includes `apu_gpu_priority_at_start`, the APU mode the person last chose. So a process without elevated rights cannot decide what the daemon applies when it starts; it can only ask for a change through the pipe, and the daemon saves it.
+
 ### Residual risks (known, accepted)
 
 These are decided by design review on 2026-11-29: the same user is trusted. None of them gives a process with fewer rights administrator rights, but none has been tested as an attack yet.

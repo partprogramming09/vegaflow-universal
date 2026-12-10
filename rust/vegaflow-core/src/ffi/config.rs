@@ -25,6 +25,8 @@ pub struct VfConfigSettings {
     pub auto_game_dvr_off: bool,
     pub auto_power_profile: bool,
     pub auto_engine_presets: bool,
+    // F3: the APU mode applied at daemon start-up (true = GPU-PRIORITY).
+    pub apu_gpu_priority_at_start: bool,
     // I1: 0 = off, else 50..=100 percent.
     pub unreal_internal_resolution: u32,
     // 0 = fxaa, 1 = taau; any other byte is refused on save.
@@ -60,6 +62,7 @@ fn to_ffi(s: &Settings) -> VfConfigSettings {
         auto_game_dvr_off: s.auto_game_dvr_off,
         auto_power_profile: s.auto_power_profile,
         auto_engine_presets: s.auto_engine_presets,
+        apu_gpu_priority_at_start: s.apu_gpu_priority_at_start,
         unreal_internal_resolution: s.unreal_internal_resolution,
         unreal_resolution_upscaler: match s.unreal_resolution_upscaler {
             ResolutionUpscaler::Fxaa => 0,
@@ -155,6 +158,7 @@ pub extern "C" fn vf_rust_config_save(
             auto_game_dvr_off: s.auto_game_dvr_off,
             auto_power_profile: s.auto_power_profile,
             auto_engine_presets: s.auto_engine_presets,
+            apu_gpu_priority_at_start: s.apu_gpu_priority_at_start,
             unreal_internal_resolution: s.unreal_internal_resolution,
             unreal_resolution_upscaler,
             ..Settings::default()
@@ -343,6 +347,7 @@ pub extern "C" fn vf_rust_config_save_ex(
             auto_game_dvr_off: s.auto_game_dvr_off,
             auto_power_profile: s.auto_power_profile,
             auto_engine_presets: s.auto_engine_presets,
+            apu_gpu_priority_at_start: s.apu_gpu_priority_at_start,
             unreal_internal_resolution: s.unreal_internal_resolution,
             unreal_internal_resolution_per_game,
             unreal_resolution_upscaler,

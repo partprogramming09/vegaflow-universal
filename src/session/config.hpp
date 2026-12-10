@@ -37,6 +37,7 @@ struct AppConfig {
     bool auto_priority_separation = false;
     bool auto_game_dvr_off = false;
     bool auto_power_profile = false;
+    bool apu_gpu_priority_at_start = false; // F3: the last APU mode chosen (true = GPU-PRIORITY); applied at daemon start-up, never a change by itself
     bool auto_engine_presets = false; // F2.3: the 28 Unreal Engine values of Engine.ini (a game file), same rule
     uint32_t unreal_internal_resolution = 0; // 0 = off, else 50..100: r.ScreenPercentage in the Unreal preset
     bool unreal_resolution_taau = false;     // false = fxaa (factory), true = taau upsampling

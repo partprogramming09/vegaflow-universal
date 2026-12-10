@@ -71,7 +71,13 @@ std::string SettingsActions::ToggleApuPowerMode() {
     const std::string on = d_.policy.cpu_stapm_cap_mhz == 0
         ? "Control Térmico APU: perfil sin tope activado (Efficient-Aggressive + EPP 25)"
         : "Control Térmico APU: Modo GPU-Priority Activado (" + std::to_string(d_.policy.cpu_stapm_cap_mhz) + " MHz de techo)";
-    return Said(ok ? (target ? on : std::string("Control Térmico APU: Perfil Balanceado Estándar Restaurado")) : "Fallo al alternar modo de energía APU", "");
+    std::string msg = ok ? (target ? on : std::string("Control Térmico APU: Perfil Balanceado Estándar Restaurado")) : "Fallo al alternar modo de energía APU";
+    // Only a mode that really changed is remembered; a failed save never undoes the change, it is just said.
+    if (ok && d_.remember_apu_mode) {
+        const std::string why = d_.remember_apu_mode(target);
+        if (!why.empty()) msg += " (no se recordó para el próximo arranque: " + why + ")";
+    }
+    return Said(msg, "");
 }
 
 void SettingsActions::ResetAll(size_t* reverted, size_t* total) {

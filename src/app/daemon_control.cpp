@@ -291,6 +291,11 @@ DaemonControl::DaemonControl(DaemonControlDeps deps) : impl_(std::make_unique<Im
             std::string why;
             if (!m.d.store.Save(m.d.config, false, &why)) msg += " (no se guardó en config.json: " + why + ")";
             return msg;
+        },
+        [&m](bool gpu_priority) {
+            m.d.config.apu_gpu_priority_at_start = gpu_priority;
+            std::string why;
+            return m.d.store.Save(m.d.config, false, &why) ? std::string() : why;
         }});
     m.config_actions = std::make_unique<session::ConfigActions>(m.d.config, m.d.store, m.d.steam_games, audit);
 

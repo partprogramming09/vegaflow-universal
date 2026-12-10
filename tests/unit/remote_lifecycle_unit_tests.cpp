@@ -25,7 +25,7 @@ using ports::LaunchOutcome;
 struct FakeLauncher final : ports::DaemonLauncher {
     int calls = 0;
     LaunchOutcome outcome = LaunchOutcome::Started;
-    LaunchOutcome LaunchElevated() override {
+    LaunchOutcome Launch() override {
         ++calls;
         return outcome;
     }
@@ -33,7 +33,7 @@ struct FakeLauncher final : ports::DaemonLauncher {
 
 // One click, as the window runs it: BeginActivate says whether to call the launcher, then the result goes back.
 void Click(DaemonLifecycle& l, FakeLauncher& port, uint64_t now) {
-    if (l.BeginActivate()) l.OnLaunchResult(port.LaunchElevated(), now);
+    if (l.BeginActivate()) l.OnLaunchResult(port.Launch(), now);
 }
 
 const std::optional<LinkFailure> kNoPipe = LinkFailure::NotRunning;
@@ -132,6 +132,39 @@ void Test186() {
         RecordResult(failed && hiccup && l.State() == DaemonState::NoDaemon && l.Message() == "El daemon no está activo",
                      "F6.4c lifecycle: launcher failure, then a lost daemon, each with its sentence");
     }
+    // 10. The automatic attempt: once per opening, only once a missing daemon was seen.
+    {
+        DaemonLifecycle l;
+        const bool before = !l.ShouldAutoActivate(false); // nothing observed yet
+        l.Observe(false, kNoPipe, 0);
+        const bool first = l.ShouldAutoActivate(false) && l.State() == DaemonState::Launching;
+        const bool again = !l.ShouldAutoActivate(false);
+        FakeLauncher port;
+        port.outcome = LaunchOutcome::Failed;
+        l.OnLaunchResult(port.Launch(), 10);
+        l.Observe(false, kNoPipe, 20);
+        const bool no_repeat = !l.ShouldAutoActivate(false) && l.ButtonLabel() == "Activar"; // the button stays as the fallback
+        RecordResult(before && first && again && no_repeat, "F2 auto-start: one attempt per opening after the first 'no daemon', never repeated after a failure");
+    }
+    {
+        DaemonLifecycle l;
+        l.Observe(false, kNoPipe, 0);
+        RecordResult(!l.ShouldAutoActivate(true) && l.State() == DaemonState::NoDaemon, "F2 auto-start: never in observe mode");
+    }
+    {
+        DaemonLifecycle l;
+        l.Observe(true, std::nullopt, 0); // the daemon was already running when the window opened
+        l.Observe(false, kNoPipe, 100);   // and later it went away: no surprise restart
+        RecordResult(!l.ShouldAutoActivate(false), "F2 auto-start: not after the daemon was seen connected");
+    }
+    {
+        DaemonLifecycle l;
+        l.Observe(false, kNoPipe, 0);
+        FakeLauncher port;
+        Click(l, port, 5); // a manual click used the opening's attempt
+        l.OnLaunchResult(LaunchOutcome::Cancelled, 6);
+        RecordResult(!l.ShouldAutoActivate(false) && port.calls == 1, "F2 auto-start: a manual click counts as the attempt (no second UAC)");
+    }
     // 9. BeginActivate is refused while connected.
     {
         DaemonLifecycle l;
@@ -148,10 +181,14 @@ void Test187() {
     give.close = CloseMode::GiveBackAndShutdown;
     // 1. The close decision, as a table.
     {
-        const bool ok = DecideClose(false, ask) == CloseDecision::CloseNow && DecideClose(false, give) == CloseDecision::CloseNow &&
-                        DecideClose(true, ask) == CloseDecision::Ask && DecideClose(true, keep) == CloseDecision::KeepAndClose &&
-                        DecideClose(true, give) == CloseDecision::GiveBackAndClose;
-        RecordResult(ok, "F6.4c close: no daemon closes at once; with one it asks unless a choice was remembered");
+        // Connected always gives back, whatever was saved (a stored close=keep is ignored); no daemon just closes.
+        struct Row { bool connected; bool launching; CloseDecision want; };
+        const Row rows[] = {{false, false, CloseDecision::CloseNow},       {false, true, CloseDecision::GiveBackAndClose},
+                            {true, false, CloseDecision::GiveBackAndClose}, {true, true, CloseDecision::GiveBackAndClose}};
+        bool ok = true;
+        for (const Row& r : rows)
+            for (const GuiPrefs* p : {&ask, &keep, &give}) ok = ok && DecideClose(r.connected, r.launching, *p) == r.want;
+        RecordResult(ok, "F2 close: with a daemon connected it always gives back (saved keep ignored); without one it closes at once");
     }
     // 2. The orders: Keep sends nothing; give back = GiveBackAll then ShutdownDaemon(revert_all = true), in that order.
     {
@@ -168,6 +205,13 @@ void Test187() {
         const bool ok = DrainAction(0, 0) == DrainStep::Done && DrainAction(2, 0) == DrainStep::Wait && DrainAction(1, kCloseDrainMs - 1) == DrainStep::Wait &&
                         DrainAction(1, kCloseDrainMs) == DrainStep::GiveUp && DrainAction(0, 999999) == DrainStep::Done && kCloseDrainMs <= 1000;
         RecordResult(ok, "F6.4c close: waits for the orders at most 1 s, then lets go");
+    }
+    // 3b. A close during the launch waits for the pipe, bounded.
+    {
+        const bool ok = CloseLaunchWait(false, 0) == LaunchWaitStep::Wait && CloseLaunchWait(false, kCloseLaunchWaitMs - 1) == LaunchWaitStep::Wait &&
+                        CloseLaunchWait(false, kCloseLaunchWaitMs) == LaunchWaitStep::GiveUp && CloseLaunchWait(true, 0) == LaunchWaitStep::Done &&
+                        CloseLaunchWait(true, 999999) == LaunchWaitStep::Done && kCloseLaunchWaitMs <= kLaunchWaitMs;
+        RecordResult(ok, "F2 close: during a launch it waits for the pipe up to kCloseLaunchWaitMs, then closes anyway");
     }
     // 4. Notices: each once per session, with the right order behind each button.
     {

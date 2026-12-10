@@ -106,6 +106,36 @@ void Test73() {
                      reg.writes.size() == w_cfg && power.apply_count == p_cfg && no_cb.find("no está disponible") != std::string::npos,
                  "Test 73.5: the engine_presets switch asks the config callback and touches no registry or power plan; without it, it says so");
 
+    // F3. The APU mode the person picks is remembered through the callback: GPU-PRIORITY saves true, Balanced saves
+    // false; a failed save is said but the mode stays changed; with no power mode nothing is saved; ResetAll keeps the wish.
+    {
+        FakeRegistryPort reg_apu;
+        FakePowerPort power_apu;
+        vegaflow::GraphicsOptimizer gfx_apu(hw, policy, reg_apu, &power_apu);
+        std::vector<bool> saved;
+        std::string fail_with;
+        gs::SettingsActionsDeps apu_deps{gfx_apu, policy, [&]() { return policy; }, nullptr};
+        apu_deps.remember_apu_mode = [&](bool on) { saved.push_back(on); return fail_with; };
+        gs::SettingsActions act_apu(apu_deps);
+        act_apu.Set("power_profile", true);
+        act_apu.Set("power_profile", false);
+        const bool both = saved == std::vector<bool>{true, false};
+        fail_with = "disco lleno";
+        const std::string said = act_apu.Set("power_profile", true);
+        const bool still_on = gfx_apu.QuerySystemGraphicsTweaks().apu_power_optimized;
+        const size_t before_reset = saved.size();
+        size_t rev = 0, tot = 0;
+        act_apu.ResetAll(&rev, &tot);
+        vegaflow::GraphicsOptimizer gfx_none(hw, policy, reg_apu, nullptr);
+        std::vector<bool> saved_none;
+        gs::SettingsActionsDeps none_deps{gfx_none, policy, [&]() { return policy; }, nullptr};
+        none_deps.remember_apu_mode = [&](bool on) { saved_none.push_back(on); return std::string(); };
+        gs::SettingsActions act_none(none_deps);
+        act_none.Set("power_profile", true);
+        RecordResult(both && still_on && said.find("disco lleno") != std::string::npos && saved.size() == before_reset && saved_none.empty(),
+                     "Test 73.7: the APU mode is saved as true/false when it changes; a failed save is said and the mode stays; ResetAll and a failed change save nothing");
+    }
+
     // 4. "Volver todo al valor de Windows" puts back what the switches changed: the registry holds again what it held before.
     FakeRegistryPort reg2;
     FakePowerPort power2;

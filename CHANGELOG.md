@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The APU mode you choose in the window is remembered: the daemon saves it in `config.json` (`apu_gpu_priority_at_start`, false by default) and applies the last mode when it starts, unless it is in safe mode. Giving everything back keeps the key.
+
+### Changed
+- The window starts the daemon by itself through the scheduled task `VegaFlow` that the installer always registers, with no UAC prompt; `-Autostart` only adds the logon trigger. Without the task, the window falls back to the UAC prompt.
+- Closing the window stops the daemon and gives everything back, without asking, also when the daemon is still starting (the window waits up to 5 s for it).
+
 ## [0.4.0] - 2026-12-10
 
 One window instead of two: a double-click now opens the window that asks the daemon, and the old elevated window is gone. Unreal Engine games can run at a lower internal resolution, set per game, and the session report says whether the laptop slowed down from heat.
