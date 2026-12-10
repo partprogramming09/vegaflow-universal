@@ -76,9 +76,16 @@ void Test59() {
     const std::string version = vegaflow::ui::kVersion;
     const bool version_ok = version.size() >= 5 && version[0] >= '0' && version[0] <= '9' &&
                             std::count(version.begin(), version.end(), '.') == 2;
-    RecordResult(names_ok && version_ok, "Test 59: window class, title and version are VegaFlow's own",
+    // The app is beta in the window and the tray tip; --version and the title keep their plain names.
+    const std::wstring tray_tip = lower(vegaflow::ui::kTrayTip);
+    const bool beta_ok = std::wstring(vegaflow::ui::kChannel) == L"Beta" &&
+                         tray_tip.find(L"beta") != std::wstring::npos &&
+                         std::wstring(vegaflow::ui::kTrayTip).find(L"VegaFlow") != std::wstring::npos &&
+                         title.find(L"beta") == std::wstring::npos;
+    RecordResult(names_ok && version_ok && beta_ok, "Test 59: window class, title and version are VegaFlow's own",
                  "names: " + std::string(names_ok ? "PASS" : "FAIL") + ", version " + version +
-                     " is MAJOR.MINOR.PATCH: " + (version_ok ? "PASS" : "FAIL"));
+                     " is MAJOR.MINOR.PATCH: " + (version_ok ? "PASS" : "FAIL") +
+                     ", beta channel: " + std::string(beta_ok ? "PASS" : "FAIL"));
 }
 
 } // namespace vftest
