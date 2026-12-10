@@ -5,7 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-One window instead of two: a double-click now opens the window that asks the daemon, and the old elevated window is gone.
+## [0.4.0] - 2026-12-10
+
+One window instead of two: a double-click now opens the window that asks the daemon, and the old elevated window is gone. Unreal Engine games can run at a lower internal resolution, set per game, and the session report says whether the laptop slowed down from heat.
 
 ### Changed
 - Starting the program with no arguments (double-click) opens `--gui`, the window that asks the daemon through the pipe. It no longer asks for administrator rights; if the daemon is not running, the window offers to start it.
@@ -15,10 +17,15 @@ One window instead of two: a double-click now opens the window that asks the dae
 
 ### Added
 - Unreal Engine preset: optional internal resolution, `unreal_internal_resolution` in `config.json` (0 = off, the default; 50 to 100 percent), with `unreal_resolution_upscaler` choosing FXAA (default) or TAAU. It needs `auto_engine_presets`. At 85 with FXAA it gave +24% average FPS in Octopath Traveler II on the Vega 6 test laptop.
+- Per-game internal resolution: `unreal_internal_resolution_per_game` in `config.json` maps a game's exe to 0 or 50..100 (up to 64 games) and falls back to the global value. The window sets it for the game running now (row "Resolución interna (este juego)" in Ajustes) through a new pipe order, the 28th.
+- Session report: a "Calor" line says whether the game ran limited by heat, limited without heat, or not limited, from Windows thermal and performance-limit counters; the effective Windows power mode is also written there, in the daemon log and in `--doctor`.
+- `--doctor` (text and `--json`): a read-only "Machine" section with memory modules, refresh rate, HAGS, HVCI and orphan Vulkan layers. Each fact says unknown when it cannot be read; the exit code does not change.
+- Dev scripts: `vfdev run gui-wheel` turns the real mouse wheel over the test window and grabs frames mid-scroll.
 
 ### Fixed
 - The automatic Unreal Engine preset now survives the game rewriting `Engine.ini` at start: the daemon checks for its marker in the file instead of trusting the `.vegaflow.bak` copy, and puts the block back at most twice per game session.
 - A double-click no longer leaves a black console window open behind the window; starting `--gui` from a terminal keeps that terminal.
+- Window: scrolling any page no longer leaves duplicated controls or half-painted frames; the page and its controls are drawn in one pass.
 
 ## [0.3.3] - 2026-12-04
 
