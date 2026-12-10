@@ -15,8 +15,9 @@ namespace vftest {
 
 namespace {
 
-// Returns the verdict for a definition whose only action is `path` + `args`; sets `built` false when COM could not build it.
-bool VerdictFor(ITaskService* service, const std::wstring& path, const wchar_t* args, const std::wstring& own_exe, bool& built) {
+// Returns the verdict for a definition whose first action is `path` + `args` (plus a second exec of `second_path` when given); sets `built` false when COM could not build it.
+bool VerdictFor(ITaskService* service, const std::wstring& path, const wchar_t* args, const std::wstring& own_exe, bool& built,
+                const wchar_t* second_path = nullptr) {
     built = false;
     ITaskDefinition* definition = nullptr;
     if (FAILED(service->NewTask(0, &definition)) || !definition) return false;
@@ -31,6 +32,16 @@ bool VerdictFor(ITaskService* service, const std::wstring& path, const wchar_t* 
         built = SUCCEEDED(exec->put_Path(p)) && SUCCEEDED(exec->put_Arguments(a));
         SysFreeString(p);
         SysFreeString(a);
+        if (built && second_path) {
+            IAction* extra = nullptr;
+            IExecAction* extra_exec = nullptr;
+            BSTR sp = SysAllocString(second_path);
+            built = SUCCEEDED(actions->Create(TASK_ACTION_EXEC, &extra)) &&
+                    SUCCEEDED(extra->QueryInterface(__uuidof(IExecAction), reinterpret_cast<void**>(&extra_exec))) && SUCCEEDED(extra_exec->put_Path(sp));
+            SysFreeString(sp);
+            if (extra_exec) extra_exec->Release();
+            if (extra) extra->Release();
+        }
         if (built) verdict = vegaflow::IsOwnDaemonAction(definition, own_exe);
     }
     if (exec) exec->Release();
@@ -60,19 +71,20 @@ void Test217() {
     std::wstring other_case = own;
     for (wchar_t& c : other_case) c = (c >= L'a' && c <= L'z') ? static_cast<wchar_t>(c - L'a' + L'A') : c;
 
-    struct Row { const char* name; std::wstring path; const wchar_t* args; bool expected; };
+    struct Row { const char* name; std::wstring path; const wchar_t* args; bool expected; const wchar_t* second = nullptr; };
     const Row rows[] = {
         {"own exe + --daemon", own, L"--daemon", true},
         {"own exe in another letter case", other_case, L"--daemon", true},
         {"own exe + --daemon --ipc", own, L"--daemon --ipc", false},
         {"another exe", L"C:\\Other\\VegaFlow.exe", L"--daemon", false},
+        {"own exe + --daemon, then a second exec action", own, L"--daemon", false, L"C:\\Other\\Evil.exe"},
     };
     bool all = connected;
     std::string detail = connected ? "" : "Task Scheduler not reachable";
     for (const Row& r : rows) {
         if (!connected) break;
         bool built = false;
-        const bool got = VerdictFor(service, r.path, r.args, own, built);
+        const bool got = VerdictFor(service, r.path, r.args, own, built, r.second);
         if (!built || got != r.expected) {
             all = false;
             detail += std::string(detail.empty() ? "" : "; ") + r.name + (built ? ": wrong verdict" : ": definition not built");
@@ -80,7 +92,7 @@ void Test217() {
     }
     if (service) service->Release();
     if (SUCCEEDED(com)) CoUninitialize();
-    RecordResult(all, "Test 217: the daemon task is started only when its action is this exe with exactly --daemon", detail);
+    RecordResult(all, "Test 217: the daemon task is started only when its single action is this exe with exactly --daemon", detail);
 }
 
 } // namespace vftest

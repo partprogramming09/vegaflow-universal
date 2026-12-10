@@ -63,12 +63,14 @@ bool SamePath(const std::wstring& a, const std::wstring& b) {
 
 } // namespace
 
-// The first action must be an exec of this exe; the exact-argument check keeps a test build from starting the installed daemon.
+// The task must have exactly one action, an exec of this exe; the exact-argument check keeps a test build from starting the installed daemon.
 // The interface ids come from taskschd.h: a hand-typed one once failed QueryInterface and sent every start to the UAC prompt.
 bool IsOwnDaemonAction(ITaskDefinition* definition, const std::wstring& own_exe) {
     if (!definition) return false;
     ComPtr<IActionCollection> actions;
     if (FAILED(definition->get_Actions(&actions))) return false;
+    LONG count = 0;
+    if (FAILED(actions->get_Count(&count)) || count != 1) return false; // a second action would run something else under Highest
     ComPtr<IAction> action;
     if (FAILED(actions->get_Item(1, &action))) return false; // collections are 1-based
     ComPtr<IExecAction> exec;
