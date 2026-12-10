@@ -342,6 +342,12 @@ cross-test)
     RUN_DIR="${VFJOB_RUN_DIR:-C:\\dev\\vf-run}"
     COPYFILE_DISABLE=1 tar -C "$REPO" -czf - build/vegaflow_tests.exe build/vegaflow_daemon.exe config tests/vectors assets 2>/dev/null |
         remote "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force $RUN_DIR | Out-Null; tar -xzf - -C $RUN_DIR\"" 2>&1 | grep -v 'CLIXML' | head -3
+    # A test daemon still running keeps its .exe locked and tar skips it without failing: compare hashes so an old build never passes.
+    for f in vegaflow_daemon.exe vegaflow_tests.exe; do
+        want="$(shasum -a 256 "$REPO/build/$f" | cut -c1-64)"
+        got="$(remote "powershell -NoProfile -Command \"(Get-FileHash $RUN_DIR\\build\\$f).Hash\"" 2>/dev/null | LC_ALL=C tr -d '\r' | tr 'A-F' 'a-f' | grep -oE '[0-9a-f]{64}' | head -1)"
+        [ "$want" = "$got" ] || { echo "cross-test: build\\$f en el laptop no es el recien compilado (abierto por otro proceso? vfdev run kill-gui)"; exit 1; }
+    done
     out="$(remote "cd /d $RUN_DIR && build\\vegaflow_tests.exe" 2>&1 | LC_ALL=C tr -d '\r')"
     printf '%s\n' "$out" | grep -E 'FAIL|TEST RESULTS'
     printf '%s' "$out" | grep -qE 'TEST RESULTS: [0-9]+ PASSED, 0 FAILED'
