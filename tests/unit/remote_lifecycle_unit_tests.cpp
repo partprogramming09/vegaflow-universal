@@ -182,9 +182,12 @@ void Test187() {
     // 1. The close decision, as a table.
     {
         // Connected always gives back, whatever was saved (a stored close=keep is ignored); no daemon just closes.
-        const bool ok = DecideClose(false, ask) == CloseDecision::CloseNow && DecideClose(false, keep) == CloseDecision::CloseNow &&
-                        DecideClose(false, give) == CloseDecision::CloseNow && DecideClose(true, ask) == CloseDecision::GiveBackAndClose &&
-                        DecideClose(true, keep) == CloseDecision::GiveBackAndClose && DecideClose(true, give) == CloseDecision::GiveBackAndClose;
+        struct Row { bool connected; bool launching; CloseDecision want; };
+        const Row rows[] = {{false, false, CloseDecision::CloseNow},       {false, true, CloseDecision::GiveBackAndClose},
+                            {true, false, CloseDecision::GiveBackAndClose}, {true, true, CloseDecision::GiveBackAndClose}};
+        bool ok = true;
+        for (const Row& r : rows)
+            for (const GuiPrefs* p : {&ask, &keep, &give}) ok = ok && DecideClose(r.connected, r.launching, *p) == r.want;
         RecordResult(ok, "F2 close: with a daemon connected it always gives back (saved keep ignored); without one it closes at once");
     }
     // 2. The orders: Keep sends nothing; give back = GiveBackAll then ShutdownDaemon(revert_all = true), in that order.
@@ -202,6 +205,13 @@ void Test187() {
         const bool ok = DrainAction(0, 0) == DrainStep::Done && DrainAction(2, 0) == DrainStep::Wait && DrainAction(1, kCloseDrainMs - 1) == DrainStep::Wait &&
                         DrainAction(1, kCloseDrainMs) == DrainStep::GiveUp && DrainAction(0, 999999) == DrainStep::Done && kCloseDrainMs <= 1000;
         RecordResult(ok, "F6.4c close: waits for the orders at most 1 s, then lets go");
+    }
+    // 3b. A close during the launch waits for the pipe, bounded.
+    {
+        const bool ok = CloseLaunchWait(false, 0) == LaunchWaitStep::Wait && CloseLaunchWait(false, kCloseLaunchWaitMs - 1) == LaunchWaitStep::Wait &&
+                        CloseLaunchWait(false, kCloseLaunchWaitMs) == LaunchWaitStep::GiveUp && CloseLaunchWait(true, 0) == LaunchWaitStep::Done &&
+                        CloseLaunchWait(true, 999999) == LaunchWaitStep::Done && kCloseLaunchWaitMs <= kLaunchWaitMs;
+        RecordResult(ok, "F2 close: during a launch it waits for the pipe up to kCloseLaunchWaitMs, then closes anyway");
     }
     // 4. Notices: each once per session, with the right order behind each button.
     {

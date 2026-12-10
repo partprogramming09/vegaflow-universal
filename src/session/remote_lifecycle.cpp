@@ -110,11 +110,11 @@ std::string DaemonLifecycle::ButtonLabel() const {
 
 // ---- Closing ----------------------------------------------------------------------------------------------------------
 
-CloseDecision DecideClose(bool daemon_connected, const GuiPrefs& prefs) {
+CloseDecision DecideClose(bool daemon_connected, bool launch_in_progress, const GuiPrefs& prefs) {
     (void)prefs;
     // The user's decision (2026-12-10): closing the window always stops the daemon and gives everything back, so an old saved
     // close=keep no longer applies.
-    return daemon_connected ? CloseDecision::GiveBackAndClose : CloseDecision::CloseNow;
+    return (daemon_connected || launch_in_progress) ? CloseDecision::GiveBackAndClose : CloseDecision::CloseNow;
 }
 
 OrderBuild BuildShutdown(bool revert_all) { return MakeOrder(ipc::Op::ShutdownDaemon, ipc::FlagArgs{revert_all}); }

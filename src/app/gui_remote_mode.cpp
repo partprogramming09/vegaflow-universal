@@ -430,12 +430,32 @@ int RunGuiRemoteMode() {
             start_launch();
             return R::kDaemonLaunching;
         };
-        cb.on_RemoteCloseQuery = [&] { return R::DecideClose(cache.LinkUp(), session::LoadGuiPrefs(file_system, prefs_path)); };
+        cb.on_RemoteCloseQuery = [&] {
+            bool launching = false;
+            {
+                std::lock_guard<std::mutex> l(launch->m);
+                launching = launch->lifecycle.State() == R::DaemonState::Launching;
+            }
+            return R::DecideClose(cache.LinkUp(), launching, session::LoadGuiPrefs(file_system, prefs_path));
+        };
         cb.on_RemoteCloseRun = [&](session::CloseMode mode, bool remember) {
             if (remember) {
                 session::GuiPrefs prefs;
                 prefs.close = mode;
                 if (!session::SaveGuiPrefs(file_system, prefs_path, prefs)) cache.Note("No se pudo guardar la preferencia", NowMs());
+            }
+            // Submit queues nothing while the link is down: a close that found the daemon still launching waits (bounded) for the
+            // pipe first, so the shutdown can leave. If it never connects the window closes anyway.
+            if (mode != session::CloseMode::Keep) {
+                const auto t0 = std::chrono::steady_clock::now();
+                uint64_t up_wait = 0;
+                R::LaunchWaitStep step;
+                while ((step = R::CloseLaunchWait(cache.LinkUp(), up_wait)) == R::LaunchWaitStep::Wait) {
+                    transport.Wake();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    up_wait = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+                }
+                if (step == R::LaunchWaitStep::GiveUp) return;
             }
             for (const OrderBuild& order : R::CloseOrders(mode)) cache.Submit(order, NowMs());
             transport.Wake();

@@ -152,8 +152,18 @@ enum class CloseDecision {
     CloseNow,         // no daemon connected: nothing to send
     GiveBackAndClose, // give everything back and shut the daemon down
 };
+// A launch in progress counts like a connected daemon: the task already started it and its pipe is about to open, so closing now
+// would leave an elevated daemon running without a window.
 // `prefs` is only kept so the saved file format keeps reading: a stored close=keep is ignored on purpose.
-CloseDecision DecideClose(bool daemon_connected, const GuiPrefs& prefs);
+CloseDecision DecideClose(bool daemon_connected, bool launch_in_progress, const GuiPrefs& prefs);
+
+// How long a close that found the daemon still launching waits for its pipe (the daemon opens it in ~2 s) before it gives up and
+// closes anyway: the window never hangs longer than this.
+inline constexpr uint64_t kCloseLaunchWaitMs = 5000;
+enum class LaunchWaitStep { Done, Wait, GiveUp };
+inline constexpr LaunchWaitStep CloseLaunchWait(bool link_up, uint64_t waited_ms) {
+    return link_up ? LaunchWaitStep::Done : (waited_ms < kCloseLaunchWaitMs ? LaunchWaitStep::Wait : LaunchWaitStep::GiveUp);
+}
 
 OrderBuild BuildShutdown(bool revert_all);
 // The orders a close sends, in order: nothing to keep; ShutdownDaemon(revert_all=true) alone to give back (the daemon reverts everything itself).
