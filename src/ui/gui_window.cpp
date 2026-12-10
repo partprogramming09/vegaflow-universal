@@ -832,33 +832,11 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             if (!state) break;
             if (state->callbacks.on_RemoteCloseQuery) { // F6.4c: the pipe GUI asks about the daemon, not about its own changes
                 if (ui::ChoiceDialogOpen()) return 0;
-                bool close_now = true;
-                session::CloseMode mode = session::CloseMode::Keep;
-                bool remember = false;
-                switch (state->callbacks.on_RemoteCloseQuery()) {
-                    case session::remote::CloseDecision::CloseNow: break;
-                    case session::remote::CloseDecision::KeepAndClose: break;
-                    case session::remote::CloseDecision::GiveBackAndClose: mode = session::CloseMode::GiveBackAndShutdown; break;
-                    case session::remote::CloseDecision::Ask: {
-                        bool check = false;
-                        std::vector<ui::DialogButton> buttons = {
-                            {ui::text::kRemoteExitKeep, 1, true, nullptr, nullptr},
-                            {ui::text::kRemoteExitGiveBack, 2, true, nullptr, nullptr},
-                            {ui::text::kExitCancel, 0, true, nullptr, nullptr},
-                            {ui::text::kRemoteExitRememberOff, 3, false, [&check] { check = !check; },
-                             [&check]() -> std::wstring { return check ? ui::text::kRemoteExitRememberOn : ui::text::kRemoteExitRememberOff; }},
-                        };
-                        const int answer = ui::ShowChoiceDialog(hwnd, ui::text::kExitTitle, ui::text::kRemoteExitBody, buttons, 0);
-                        if (answer == 1) { mode = session::CloseMode::Keep; remember = check; }
-                        else if (answer == 2) { mode = session::CloseMode::GiveBackAndShutdown; remember = check; }
-                        else close_now = false; // Cancelar, the X or Esc: nothing is sent and nothing is remembered
-                        break;
-                    }
-                }
-                if (close_now) {
-                    if (state->callbacks.on_RemoteCloseRun) state->callbacks.on_RemoteCloseRun(mode, remember);
-                    DestroyWindow(hwnd);
-                }
+                const session::CloseMode mode = state->callbacks.on_RemoteCloseQuery() == session::remote::CloseDecision::GiveBackAndClose
+                                                    ? session::CloseMode::GiveBackAndShutdown
+                                                    : session::CloseMode::Keep;
+                if (state->callbacks.on_RemoteCloseRun) state->callbacks.on_RemoteCloseRun(mode, false);
+                DestroyWindow(hwnd);
                 return 0;
             }
             std::string question;

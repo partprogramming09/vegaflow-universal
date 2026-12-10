@@ -132,6 +132,7 @@ $Libs = @(
     "-lpsapi",
     "-luser32",
     "-lole32",
+    "-loleaut32",
     "-lgdi32",
     "-lshell32",
     "-ldwmapi",

@@ -5,8 +5,8 @@
 //   Starting the daemon   DaemonLifecycle (states NoDaemon / Launching / Connected / Cancelled / TimedOut). One click on "Activar"
 //                         = one launch attempt (BeginActivate returns true once); no retry loop. After a successful launch the
 //                         transport's own status reads are the probe: the lifecycle waits kLaunchWaitMs for the link and then gives up.
-//   Closing               DecideClose + CloseOrders: with no daemon the window just closes; with one it asks (or follows the remembered
-//                         choice); "give everything back" = ShutdownDaemon(revert_all=true) ALONE (it reverts by itself; a
+//   Closing               DecideClose + CloseOrders: with no daemon the window just closes; with one it always gives everything back
+//                         and shuts it down, without asking; "give everything back" = ShutdownDaemon(revert_all=true) ALONE (it reverts by itself; a
 //                         GiveBackAll before it could take >1 s and the shutdown would never leave). DrainAction bounds how
 //                         long the close waits for those orders to leave (the UI thread never waits for the pipe longer than 1 s).
 //   Start-up notices      StartupNoticeTracker: what GetStatus says is pending (journal, restore point, config warning), each shown
@@ -125,6 +125,10 @@ public:
     void Observe(bool link_up, std::optional<LinkFailure> failure, uint64_t now_ms);
     // The button was clicked: true means "launch now" and is returned once per click (never while one is in progress).
     bool BeginActivate();
+    // The window's one automatic attempt per opening: true once, when no daemon is running and nobody clicked yet, and it has already
+    // begun the activation (the caller launches like a click does). Never with `observe_only`, never after the daemon was seen up
+    // (it was already running when the window opened), and a failed or cancelled attempt is not repeated: the button is the fallback.
+    bool ShouldAutoActivate(bool observe_only);
     // The launcher's answer. Ignored unless a launch is in progress (the link may have come up on its own meanwhile).
     void OnLaunchResult(ports::LaunchOutcome outcome, uint64_t now_ms);
 
@@ -139,16 +143,16 @@ private:
     bool observed_ = false;     // a link failure has been seen
     bool not_running_ = false;  // the last failure was "no pipe": only then is launching the daemon the answer
     bool launch_failed_ = false;
+    bool auto_done_ = false;    // the automatic attempt was used, or a click / a running daemon made it pointless
     std::optional<uint64_t> deadline_ms_; // set when the launcher reports Started
 };
 
 // ---- Closing ----------------------------------------------------------------------------------------------------------
 enum class CloseDecision {
-    CloseNow,         // no daemon connected: nothing to ask or send
-    Ask,              // show the three-button dialog
-    KeepAndClose,     // remembered: leave the daemon running
-    GiveBackAndClose, // remembered: give everything back and shut the daemon down
+    CloseNow,         // no daemon connected: nothing to send
+    GiveBackAndClose, // give everything back and shut the daemon down
 };
+// `prefs` is only kept so the saved file format keeps reading: a stored close=keep is ignored on purpose.
 CloseDecision DecideClose(bool daemon_connected, const GuiPrefs& prefs);
 
 OrderBuild BuildShutdown(bool revert_all);
