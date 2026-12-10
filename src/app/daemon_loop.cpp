@@ -72,6 +72,9 @@ int RunDaemon(
     if (startup.power_profile && gfx.PowerMode()) {
         gfx.PowerMode()->SetApuLaptopPowerProfile(true, policy, false);
     }
+    if (startup.apu_gpu_priority && gfx.PowerMode()) {
+        gfx.SetApuPowerMode(ApuPowerMode::GpuPrioritySustained, policy, false);
+    }
 
     // The ONE way back, shared by --once and the daemon's cleanup; what it puts back is decided by session::PlanShutdownReverts.
     auto apply_reverts = [&](bool ipc_active) {

@@ -69,6 +69,7 @@ VfConfigSettings ToBridge(const AppConfig& cfg) {
     s.auto_game_dvr_off = cfg.auto_game_dvr_off;
     s.auto_power_profile = cfg.auto_power_profile;
     s.auto_engine_presets = cfg.auto_engine_presets;
+    s.apu_gpu_priority_at_start = cfg.apu_gpu_priority_at_start;
     s.unreal_internal_resolution = cfg.unreal_internal_resolution;
     s.unreal_resolution_upscaler = cfg.unreal_resolution_taau ? 1 : 0;
     return s;
@@ -100,6 +101,7 @@ AppConfig FromBridge(const VfConfigSettings& s, const VfProcessPolicyConfig& p, 
     cfg.auto_game_dvr_off = s.auto_game_dvr_off;
     cfg.auto_power_profile = s.auto_power_profile;
     cfg.auto_engine_presets = s.auto_engine_presets;
+    cfg.apu_gpu_priority_at_start = s.apu_gpu_priority_at_start;
     cfg.unreal_internal_resolution = s.unreal_internal_resolution;
     cfg.unreal_resolution_taau = s.unreal_resolution_upscaler == 1;
 
@@ -147,7 +149,7 @@ std::string KnownSettings(const std::string& text) {
                       std::to_string(s.min_standby_mb) + "," + std::to_string(s.max_game_disk_read_mb_s) + "," +
                       std::to_string(s.auto_vram_reporting) + std::to_string(s.auto_priority_separation) +
                       std::to_string(s.auto_game_dvr_off) + std::to_string(s.auto_power_profile) +
-                      std::to_string(s.auto_engine_presets) + "," +
+                      std::to_string(s.auto_engine_presets) + std::to_string(s.apu_gpu_priority_at_start) + "," +
                       std::to_string(s.unreal_internal_resolution) + "," +
                       std::to_string(s.unreal_resolution_upscaler) + "," +
                       std::to_string(policy.heavy_work_as_game ? 1 : 0) + "," +
@@ -198,6 +200,7 @@ std::string RejectedKeyNames(uint32_t bits) {
         {VF_CONFIG_KEY_AUTO_GAME_DVR_OFF, "auto_game_dvr_off"},
         {VF_CONFIG_KEY_AUTO_POWER_PROFILE, "auto_power_profile"},
         {VF_CONFIG_KEY_AUTO_ENGINE_PRESETS, "auto_engine_presets"},
+        {VF_CONFIG_KEY_APU_GPU_PRIORITY_AT_START, "apu_gpu_priority_at_start"},
         {VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION, "unreal_internal_resolution"},
         {VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER, "unreal_resolution_upscaler"},
         {VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME, "unreal_internal_resolution_per_game"},
