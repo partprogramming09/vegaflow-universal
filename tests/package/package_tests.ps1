@@ -290,6 +290,28 @@ if ($Shell) {
     $task = Get-ScheduledTask -TaskName 'VegaFlow' -ErrorAction SilentlyContinue
     Check '-Autostart: la tarea apunta al exe instalado' ([bool]$task -and [bool]($task.Actions | Where-Object { $_.Execute -ieq $exe }))
     Check '-Autostart: la tarea lanza el daemon con --daemon' ([bool]$task -and [bool]($task.Actions | Where-Object { $_.Execute -ieq $exe -and $_.Arguments -eq '--daemon' }))
+    Check '-Autostart: la tarea tiene disparador de inicio de sesión' ([bool]$task -and [bool]($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' }))
+    $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
+    $sddl = [string]$svc.GetFolder('\').GetTask('VegaFlow').GetSecurityDescriptor(0)
+    # Windows normalizes GRGX to 0x1200a9; the order of the entries is not assumed.
+    Check 'la tarea deja a los usuarios interactivos leer y ejecutar' ($sddl.Contains('(A;;0x1200a9;;;IU)')) "SDDL: $sddl"
+} else {
+    Check '-NoShell sin -Autostart: no se crea la tarea' (-not (Get-State).Task)
+}
+
+if ($Shell) {
+    Write-Host '4b. Sin -Autostart la tarea existe igual, sin disparadores, y desaparece al desinstalar'
+    $r = Invoke-Pkg $install (@('-InstallDir', $InstallDir) + $shellArg)
+    Check 'reinstalación sin -Autostart termina bien' ($r.Code -eq 0) $r.Output
+    $task = Get-ScheduledTask -TaskName 'VegaFlow' -ErrorAction SilentlyContinue
+    Check 'sin -Autostart: la tarea existe y lanza el exe con --daemon' ([bool]$task -and [bool]($task.Actions | Where-Object { $_.Execute -ieq $exe -and $_.Arguments -eq '--daemon' }))
+    Check 'sin -Autostart: la tarea no tiene disparadores' ([bool]$task -and @($task.Triggers).Count -eq 0)
+    $r = Invoke-Pkg (Join-Path $InstallDir 'uninstall.ps1') @('-KeepConfig')
+    Check 'sin -Autostart: desinstalar termina bien' ($r.Code -eq 0) $r.Output
+    Check 'sin -Autostart: tras desinstalar la tarea ya no existe' (-not (Get-State).Task)
+    $r = Invoke-Pkg $install (@('-InstallDir', $InstallDir) + $shellArg)
+    Check 'se vuelve a instalar para seguir la prueba' ($r.Code -eq 0) $r.Output
+    # The settings of section 4 (config 2222) were kept by -KeepConfig; nothing else here depends on the task.
 }
 
 Write-Host '5. Un cambio real con el daemon instalado'

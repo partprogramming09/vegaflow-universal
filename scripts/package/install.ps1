@@ -4,7 +4,8 @@
 .DESCRIPTION
     Run from the unzipped package, as administrator. Checks every file against SHA256SUMS, stops and reverts a
     previous install, copies the daemon, keeps an administrator-owned config.json, and (unless -NoShell) adds the
-    Add/Remove Programs entry and a Start Menu and public desktop shortcuts. Nothing is installed at logon unless -Autostart is given.
+    Add/Remove Programs entry, a Start Menu and public desktop shortcuts, and the 'VegaFlow' scheduled task (daemon, highest
+    level) that the window can start without elevating. The task runs at logon only if -Autostart is given.
     -DryRun prints each step and changes nothing.
 #>
 #requires -RunAsAdministrator
@@ -12,7 +13,7 @@
 param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'VegaFlow'),
     [switch]$Autostart,
-    # No Add/Remove Programs entry, Start Menu or desktop shortcut or autostart task (used by the package tests).
+    # No Add/Remove Programs entry, Start Menu or desktop shortcut or scheduled task (used by the package tests).
     [switch]$NoShell,
     # Allows a folder outside Program Files. Only for a parent folder that no standard user can write: whoever can
     # rename the folder can put their own program where the shortcut and the autostart task point.
@@ -186,19 +187,23 @@ if (-not $NoShell) {
         $dlnk.TargetPath = $exe; $dlnk.Arguments = '--gui'; $dlnk.WorkingDirectory = $InstallDir
         $dlnk.Description = 'VegaFlow Universal'; $dlnk.Save()
     }
-    if ($Autostart) {
-        $other = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-        if ($other -and -not ($other.Actions | Where-Object { $_.Execute -ieq $exe })) {
-            throw "Ya existe una tarea '$taskName' que no es de VegaFlow. No se reemplaza."
-        }
-        Step "Programo '$taskName' al iniciar sesión (nivel más alto, solo el daemon)."
-        if (-not $DryRun) {
-            $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon' -WorkingDirectory $InstallDir
-            $trigger = New-ScheduledTaskTrigger -AtLogOn
-            $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Highest
-            $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-        }
+    $other = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    if ($other -and -not ($other.Actions | Where-Object { $_.Execute -ieq $exe })) {
+        throw "Ya existe una tarea '$taskName' que no es de VegaFlow. No se reemplaza."
+    }
+    Step "Registro la tarea '$taskName' (nivel más alto, solo el daemon)$(if ($Autostart) { ' y la programo al iniciar sesión' } else { '; la ventana la lanza sin pedir permisos' })."
+    if (-not $DryRun) {
+        $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon' -WorkingDirectory $InstallDir
+        $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Highest
+        # Priority 4 is the normal one; the default (7) would lower the daemon's CPU and IO priority.
+        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 4
+        $register = @{ TaskName = $taskName; Action = $action; Principal = $principal; Settings = $settings; Force = $true }
+        if ($Autostart) { $register.Trigger = New-ScheduledTaskTrigger -AtLogOn }
+        Register-ScheduledTask @register | Out-Null
+        # A Highest task started from a Medium process gives "Access denied" unless interactive users can read and run it:
+        # admins and SYSTEM keep full control, interactive users can only read and start it (not change its action).
+        $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
+        $svc.GetFolder('\').GetTask($taskName).SetSecurityDescriptor('D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;IU)', 0)
     }
 }
 
