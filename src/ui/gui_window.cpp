@@ -458,6 +458,7 @@ void HandleActionClick(HWND hwnd, GuiWindowState* state, int id) {
         ui::ProgramsViewShow(state, state->current_tab == 6);
         ui::RequirementsViewShow(state, state->current_tab == 8);
         StatusBarSync(hwnd, state);
+        ClipScreenControls(hwnd, state);
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
@@ -674,7 +675,6 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             else if (state && (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED)) SetShown(hwnd, state, IsWindowVisible(hwnd) != FALSE);
             if (state) ui::SidebarViewRelayout(state);
             if (state) StatusBarPlace(hwnd, state);
-            if (state) ClipScreenControls(hwnd, state);
             if (state && state->current_tab == 2) ui::MemoryViewRelayout(state);
             if (state && state->current_tab == 1) ui::SettingsViewRelayout(state);
             if (state && state->current_tab == 0) ui::HomeViewRelayout(state);
@@ -683,6 +683,7 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             if (state && state->current_tab == 5) ui::ConfigViewRelayout(state);
             if (state && state->current_tab == 6) ui::ProgramsViewRelayout(state);
             if (state && state->current_tab == 8) ui::RequirementsViewRelayout(state);
+            if (state) ClipScreenControls(hwnd, state);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
