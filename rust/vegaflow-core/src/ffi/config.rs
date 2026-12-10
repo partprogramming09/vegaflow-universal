@@ -62,7 +62,7 @@ fn to_ffi(s: &Settings) -> VfConfigSettings {
         auto_game_dvr_off: s.auto_game_dvr_off,
         auto_power_profile: s.auto_power_profile,
         auto_engine_presets: s.auto_engine_presets,
-            apu_gpu_priority_at_start: s.apu_gpu_priority_at_start,
+        apu_gpu_priority_at_start: s.apu_gpu_priority_at_start,
         unreal_internal_resolution: s.unreal_internal_resolution,
         unreal_resolution_upscaler: match s.unreal_resolution_upscaler {
             ResolutionUpscaler::Fxaa => 0,
