@@ -174,6 +174,7 @@ public:
             std::lock_guard<std::mutex> l(sh_->m);
             sh_->stop = true;
         }
+        sh_->client.Cancel(); // wakes a back-off or pipe wait, so the thread ends and the join below does not turn into a detach
         sh_->idle.Stop();
         sh_->cv.notify_all();
         std::unique_lock<std::mutex> l(sh_->m);
@@ -380,6 +381,7 @@ int RunGuiRemoteMode() {
         SafeFileSystem file_system;
         const std::wstring prefs_path = LocalPrefPath(L"gui_prefs");
         R::StartupNoticeTracker notices;
+        bool link_was_up = true;  // the status carries no daemon instance id: a link that fell and came back is taken as a new daemon
 
         // One launch attempt on a short-lived thread (a UAC prompt blocks); the answer goes back to the lifecycle. The caller has
         // already called BeginActivate (a click) or ShouldAutoActivate (the window's own attempt on opening).
@@ -391,6 +393,20 @@ int RunGuiRemoteMode() {
                 launch->lifecycle.OnLaunchResult(outcome, NowMs());
             }).detach();
         };
+        // The close orders and their bounded drain (shared by the window's close and the late shutdown after it).
+        auto send_close_orders = [&](session::CloseMode mode) {
+            for (const OrderBuild& order : R::CloseOrders(mode)) cache.Submit(order, NowMs());
+            transport.Wake();
+            // The orders get at most kCloseDrainMs to leave; a daemon that does not answer never holds the window longer.
+            const auto start = std::chrono::steady_clock::now();
+            uint64_t waited = 0;
+            while (R::DrainAction(transport.OrdersLeft(), waited) == R::DrainStep::Wait) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                waited = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+            }
+            transport.SetAlreadyWaited(waited);
+        };
+        std::optional<session::CloseMode> pending_late_shutdown; // a close gave up on a UAC launch that was still open
         IdleVram idle_vram;
         GuiCallbacks cb;
         cb.on_PollTelemetry = [&]() -> GuiDashboardData {
@@ -409,6 +425,8 @@ int RunGuiRemoteMode() {
             {
                 std::lock_guard<std::mutex> l(launch->m);
                 launch->lifecycle.Observe(cache.LinkUp(), cache.LinkDownReason(), now);
+                if (!cache.LinkUp()) link_was_up = false;
+                else if (!link_was_up) { link_was_up = true; notices.Reset(); }
                 // The window opened without a daemon: one automatic attempt (task first, UAC only as fallback). --observe cannot
                 // reach this window (the CLI rejects --gui --observe), so observe_only is always false here.
                 auto_launch = launch->lifecycle.ShouldAutoActivate(false);
@@ -455,18 +473,12 @@ int RunGuiRemoteMode() {
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
                     up_wait = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
                 }
-                if (step == R::LaunchWaitStep::GiveUp) return;
+                if (step == R::LaunchWaitStep::GiveUp) {
+                    pending_late_shutdown = mode; // sent after the window is gone, if the daemon still connects (see below)
+                    return;
+                }
             }
-            for (const OrderBuild& order : R::CloseOrders(mode)) cache.Submit(order, NowMs());
-            transport.Wake();
-            // The orders get at most kCloseDrainMs to leave; a daemon that does not answer never holds the window longer.
-            const auto start = std::chrono::steady_clock::now();
-            uint64_t waited = 0;
-            while (R::DrainAction(transport.OrdersLeft(), waited) == R::DrainStep::Wait) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                waited = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
-            }
-            transport.SetAlreadyWaited(waited);
+            send_close_orders(mode);
         };
         cb.on_TakeStartupNotice = [&]() -> std::optional<R::StartupNotice> {
             if (!cache.LinkUp() || !cache.HasStatus()) return std::nullopt;
@@ -569,6 +581,30 @@ int RunGuiRemoteMode() {
         };
 
         exit_code = GuiWindow::RunGuiLoop(cb);
+
+        // The window is gone but a close left a launch in flight (UAC slower than kCloseLaunchWaitMs): keep the process (and the
+        // single-instance mutex below, so no second GUI starts and is left without a daemon) until that daemon connects, then send
+        // the shutdown it was owed. A refused or failed UAC, or a daemon that never answers, just exits.
+        if (pending_late_shutdown) {
+            auto phase_start = std::chrono::steady_clock::now();
+            bool was_started = false;
+            for (;;) {
+                R::DaemonState state;
+                bool started;
+                {
+                    std::lock_guard<std::mutex> l(launch->m);
+                    state = launch->lifecycle.State();
+                    started = launch->lifecycle.LaunchStarted();
+                }
+                if (started && !was_started) { was_started = true; phase_start = std::chrono::steady_clock::now(); }
+                const auto waited = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - phase_start).count());
+                const R::LateShutdownStep step = R::LateShutdown(state, started, cache.LinkUp(), waited);
+                if (step == R::LateShutdownStep::Send) { send_close_orders(*pending_late_shutdown); break; }
+                if (step == R::LateShutdownStep::Quit) break;
+                transport.Wake();
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+        }
     } // the transport thread is stopped here (bounded wait, then let go); it keeps only its own shared state
 
     if (mutex) CloseHandle(mutex);

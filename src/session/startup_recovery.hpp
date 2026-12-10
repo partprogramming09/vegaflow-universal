@@ -34,6 +34,7 @@ struct StartupRecoveryDeps {
 struct StartupBaseline {
     std::vector<uint64_t> open_entry_ids;
     bool offer_restore_point = false;
+    bool previous_unclean_exit = false;          // the earlier session did not close clean (RegBackup records only count then)
     std::vector<RegBackupRef> registry_backups;  // RegBackup records that existed at start (filled by the daemon from the registry port)
 };
 

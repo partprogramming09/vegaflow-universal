@@ -35,6 +35,7 @@ const char* IpcClientErrorName(IpcClientError error) {
 
 namespace {
 
+constexpr DWORD kCancelSliceMs = 50;
 constexpr size_t kReadBuffer = ipc::kHeaderBytes + ipc::kMaxResponsePayloadBytes;
 
 IpcStatus Failure(IpcClientError error, const char* detail) {
@@ -109,19 +110,23 @@ std::optional<ipcclient::ServerFacts> ReadServerFacts(HANDLE pipe) {
     return facts;
 }
 
-enum class Io { Done, Timeout, Failed };
+enum class Io { Done, Timeout, Failed, Cancelled };
 
-// Finishes an overlapped read or write that was just started. On timeout it cancels and drains, so `ov` is free again.
-Io Finish(HANDLE pipe, HANDLE event, OVERLAPPED& ov, BOOL started, uint64_t deadline, DWORD* n, DWORD* err) {
+// Finishes an overlapped read or write that was just started. On timeout or cancellation it cancels the I/O and drains, so
+// `ov` is free again.
+Io Finish(HANDLE pipe, HANDLE event, HANDLE stop, OVERLAPPED& ov, BOOL started, uint64_t deadline, DWORD* n, DWORD* err) {
     *err = ERROR_SUCCESS;
     *n = 0;
     if (!started) {
         *err = GetLastError();
         if (*err != ERROR_IO_PENDING) return *err == ERROR_MORE_DATA ? Io::Done : Io::Failed;
-        if (WaitForSingleObject(event, Remaining(deadline)) != WAIT_OBJECT_0) {
+        const HANDLE waits[2] = {event, stop};
+        // A null stop handle (CreateEventW failed) would make the wait fail: wait on the I/O event alone.
+        const DWORD woke = WaitForMultipleObjects(stop ? 2 : 1, waits, FALSE, Remaining(deadline));
+        if (woke != WAIT_OBJECT_0) {
             CancelIoEx(pipe, &ov);
             GetOverlappedResult(pipe, &ov, n, TRUE);
-            return Io::Timeout;
+            return woke == WAIT_OBJECT_0 + 1 ? Io::Cancelled : Io::Timeout;
         }
     }
     *err = ERROR_SUCCESS;
@@ -138,10 +143,14 @@ struct IpcPipeClient::Impl {
     std::mutex mutex; // one request at a time; also guards everything below
     UniqueHandle pipe;
     UniqueHandle event;
+    UniqueHandle stop_event; // manual-reset, set by Cancel() and never reset; created once, so safe to read without the mutex
     ipcclient::BackoffPolicy backoff;
     IpcStatus last_failure;
     uint32_t next_id = 0;
     std::atomic<bool> is_connected{false};
+
+    bool Cancelled() const { return stop_event && WaitForSingleObject(stop_event.get(), 0) == WAIT_OBJECT_0; }
+    static IpcStatus CancelledStatus() { return Failure(IpcClientError::Broken, "cancelled"); }
 
     uint64_t Now() const { return options.clock ? options.clock() : GetTickCount64(); }
 
@@ -172,9 +181,11 @@ struct IpcPipeClient::Impl {
             if (err != ERROR_PIPE_BUSY) return Failure(IpcClientError::Broken, "open failed");
             const DWORD left = Remaining(deadline);
             if (left == 0) return Failure(IpcClientError::Busy, "pipe busy");
-            if (!WaitNamedPipeW(name.c_str(), left)) {
+            if (Cancelled()) return CancelledStatus();
+            // WaitNamedPipeW cannot be woken: wait in slices so a cancellation is seen within kCancelSliceMs.
+            if (!WaitNamedPipeW(name.c_str(), left < kCancelSliceMs ? left : kCancelSliceMs)) {
                 const DWORD wait_err = GetLastError();
-                if (wait_err == ERROR_SEM_TIMEOUT) return Failure(IpcClientError::Busy, "pipe busy");
+                if (wait_err == ERROR_SEM_TIMEOUT) continue; // slice over: the deadline check above decides
                 if (wait_err == ERROR_FILE_NOT_FOUND) return Failure(IpcClientError::NotRunning, "pipe does not exist");
                 return Failure(IpcClientError::Broken, "wait for pipe failed");
             }
@@ -204,14 +215,17 @@ struct IpcPipeClient::Impl {
     }
 
     IpcStatus EnsureLocked(uint64_t deadline) {
+        if (Cancelled()) return CancelledStatus();
         if (pipe) return IpcStatus{};
         const uint64_t now = Now();
         if (!backoff.MayAttempt(now)) {
             const uint64_t wait = backoff.WaitMs(now);
             if (wait > Remaining(deadline)) return last_failure.ok ? Failure(IpcClientError::Broken, "reconnect pending") : last_failure;
-            Sleep(static_cast<DWORD>(wait));
+            if (!stop_event) Sleep(static_cast<DWORD>(wait)); // no stop event to wait on: plain sleep
+            else if (WaitForSingleObject(stop_event.get(), static_cast<DWORD>(wait)) == WAIT_OBJECT_0) return CancelledStatus();
         }
         IpcStatus st = ConnectOnce(deadline);
+        if (!st.ok && st.detail == "cancelled") return st; // a cancellation is not a connection failure: no back-off
         if (st.ok) {
             backoff.OnSuccess();
             last_failure = IpcStatus{};
@@ -223,6 +237,7 @@ struct IpcPipeClient::Impl {
 
 IpcPipeClient::IpcPipeClient(IpcPipeClientOptions options) : impl_(std::make_unique<Impl>()) {
     impl_->options = std::move(options);
+    impl_->stop_event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (impl_->options.pipe_name.empty()) {
         DWORD session = 0;
         ProcessIdToSessionId(GetCurrentProcessId(), &session);
@@ -235,6 +250,11 @@ IpcPipeClient::IpcPipeClient(IpcPipeClientOptions options) : impl_(std::make_uni
 IpcPipeClient::~IpcPipeClient() { Close(); }
 
 bool IpcPipeClient::connected() const { return impl_->is_connected; }
+
+void IpcPipeClient::Cancel() {
+    // No mutex on purpose: the thread to wake holds it. The handle never changes after the constructor.
+    if (impl_->stop_event) SetEvent(impl_->stop_event.get());
+}
 
 void IpcPipeClient::Close() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
@@ -273,7 +293,8 @@ IpcResponseResult IpcPipeClient::Request(const ipc::Request& request, DWORD time
     ResetEvent(s.event.get());
     DWORD n = 0, err = 0;
     const BOOL wrote = WriteFile(s.pipe.get(), frame->data(), static_cast<DWORD>(frame->size()), nullptr, &ov);
-    Io io = Finish(s.pipe.get(), s.event.get(), ov, wrote, deadline, &n, &err);
+    Io io = Finish(s.pipe.get(), s.event.get(), s.stop_event.get(), ov, wrote, deadline, &n, &err);
+    if (io == Io::Cancelled) return fail(s.Fail(Impl::CancelledStatus()));
     if (io == Io::Timeout) return fail(s.Fail(Failure(IpcClientError::Timeout, "write timed out")));
     if (io == Io::Failed || n != frame->size()) return fail(s.Fail(Failure(IpcClientError::Broken, "write failed")));
 
@@ -282,7 +303,8 @@ IpcResponseResult IpcPipeClient::Request(const ipc::Request& request, DWORD time
     ov.hEvent = s.event.get();
     ResetEvent(s.event.get());
     const BOOL read = ReadFile(s.pipe.get(), buf.data(), static_cast<DWORD>(buf.size()), nullptr, &ov);
-    io = Finish(s.pipe.get(), s.event.get(), ov, read, deadline, &n, &err);
+    io = Finish(s.pipe.get(), s.event.get(), s.stop_event.get(), ov, read, deadline, &n, &err);
+    if (io == Io::Cancelled) return fail(s.Fail(Impl::CancelledStatus()));
     if (io == Io::Timeout) return fail(s.Fail(Failure(IpcClientError::Timeout, "no answer in time")));
     if (io == Io::Failed) return fail(s.Fail(Failure(IpcClientError::Broken, "read failed")));
     if (err == ERROR_MORE_DATA) return fail(s.Fail(Failure(IpcClientError::BadReply, "reply too big")));

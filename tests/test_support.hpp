@@ -177,6 +177,8 @@ void Test141();  // a standard-user token can join the session log lock an eleva
 void Test140();  // a filtered token cannot hard-link a protected file it cannot write (F3 hardlink investigation)
 void Test143();  // F4.1 the window's polling cadence: visible, hidden, with and without a game
 void Test150();  // F4.7 window size and minimum limited to the usable screen area (no Windows)
+void Test219();  // F3e status bar width shared without overlaps (pure)
+void Test220();  // V1 visible part of a screen control (pure)
 void Test149();  // F4.3 --doctor reads the machine through a DoctorProbe (fake machine)
 void Test145();  // F4.3 the Juegos buttons ask the GameFiles port (fake that records the calls)
 void Test146();  // F4.3 PartitionCpuSets / BuildOptimizationPolicy / session cycle with a fake environment
@@ -228,5 +230,6 @@ void Test215();  // F2 EffectivePowerModeText: the words for the effective power
 void Test216();  // F3 heat line of the session report: counts -> verdict -> words (pure)
 void Test203();  // F6.5 a stored status proves the link: no "Conectando" banner over data (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
+void Test218();  // anti-cheat service lookup cache: one query per ttl, injected clock (pure)
 
 } // namespace vftest

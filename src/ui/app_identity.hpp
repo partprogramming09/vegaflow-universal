@@ -12,7 +12,9 @@ inline constexpr char kVersion[] = "0.4.0";
 
 inline constexpr wchar_t kWindowClass[] = L"VegaFlowUniversalWindow";
 inline constexpr wchar_t kWindowTitle[] = L"VegaFlow Universal";
-inline constexpr wchar_t kTrayTip[] = L"VegaFlow Universal";
+inline constexpr wchar_t kTrayTip[] = L"VegaFlow Universal (beta)";
+// The app is beta until the user removes the tag: the window, the tray tip and the README all say so.
+inline constexpr wchar_t kChannel[] = L"Beta";
 
 // WM_COMMAND id of the tray menu entry "Restaurar" (sent by the menu, inside our own process).
 inline constexpr int kTrayRestoreCommand = 3001;

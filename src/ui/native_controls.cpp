@@ -1,5 +1,7 @@
 #include "ui/native_controls.hpp"
 
+#include "ui/clip_layout.hpp"
+
 namespace vegaflow::ui {
 
 RECT ScreenContentRect(HWND hwnd) {
@@ -32,9 +34,7 @@ HWND MakeOwnerButton(HWND parent, int id, const std::wstring& accessible_name) {
 void PlaceClipped(HWND control, const RECT& r, const RECT& content) {
     if (!control) return;
     SetWindowPos(control, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    RECT vis{};
-    if (!IntersectRect(&vis, &r, &content)) vis = {0, 0, 0, 0};
-    else OffsetRect(&vis, -r.left, -r.top);
+    const RECT vis = VisiblePartOf(r, content);
     HRGN rgn = CreateRectRgn(vis.left, vis.top, vis.right, vis.bottom);
     if (!SetWindowRgn(control, rgn, TRUE)) DeleteObject(rgn); // on success the system owns the region
 }

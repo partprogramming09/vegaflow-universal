@@ -27,11 +27,25 @@ struct DialogState {
     HFONT font = nullptr;
     HFONT mono = nullptr;
     RECT edit_card = {};
+    HWND dlg = nullptr;
 };
 
 int g_open = 0;
-HBRUSH g_bg_brush = nullptr;   // F4.5: the GUI palette (ui/gui_components.hpp), never the system's light button face
-HBRUSH g_card_brush = nullptr;
+std::vector<DialogState*> g_dialogs; // the open ones, so the app can cancel or raise them (one UI thread)
+// F4.5: the GUI palette (ui/gui_components.hpp), never the system's light button face. The window class keeps the
+// background brush for the whole process, so both brushes are made once and released with the process, not leaked.
+struct DialogBrushes {
+    HBRUSH bg = CreateSolidBrush(CLR_BG_MAIN);
+    HBRUSH card = CreateSolidBrush(CLR_CARD_BG);
+    ~DialogBrushes() {
+        if (bg) DeleteObject(bg);
+        if (card) DeleteObject(card);
+    }
+};
+DialogBrushes& Brushes() {
+    static DialogBrushes brushes;
+    return brushes;
+}
 
 constexpr int kEditInset = 8; // the card around the text: the frame drawn here, so no light system border
 
@@ -60,7 +74,7 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLOREDIT:
             SetTextColor(reinterpret_cast<HDC>(wp), CLR_TEXT_BODY);
             SetBkColor(reinterpret_cast<HDC>(wp), CLR_CARD_BG);
-            return reinterpret_cast<LRESULT>(g_card_brush);
+            return reinterpret_cast<LRESULT>(Brushes().card);
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
@@ -99,6 +113,22 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 bool ChoiceDialogOpen() { return g_open > 0; }
 
+void CancelOpenChoiceDialogs() {
+    for (DialogState* st : g_dialogs) {
+        if (st->done) continue;
+        st->result = st->cancel_result;
+        st->done = true;
+        if (st->dlg) PostMessageW(st->dlg, WM_NULL, 0, 0); // wakes its message loop so it sees `done`
+    }
+}
+
+void RaiseOpenChoiceDialog() {
+    if (g_dialogs.empty() || !g_dialogs.back()->dlg) return;
+    HWND dlg = g_dialogs.back()->dlg;
+    SetForegroundWindow(dlg);
+    FlashWindow(dlg, TRUE);
+}
+
 bool CopyTextToClipboard(HWND owner, const std::wstring& text) {
     if (text.empty()) return false;
     const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
@@ -130,9 +160,7 @@ int ShowChoiceDialog(HWND owner, const std::wstring& title, const std::wstring& 
         wc.lpfnWndProc = DialogProc;
         wc.hInstance = inst;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        g_bg_brush = CreateSolidBrush(CLR_BG_MAIN);
-        g_card_brush = CreateSolidBrush(CLR_CARD_BG);
-        wc.hbrBackground = g_bg_brush;
+        wc.hbrBackground = Brushes().bg;
         wc.lpszClassName = kDialogClass;
         if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return cancel_result;
         registered = true;
@@ -187,6 +215,8 @@ int ShowChoiceDialog(HWND owner, const std::wstring& title, const std::wstring& 
     }
 
     if (owner) EnableWindow(owner, FALSE);
+    st.dlg = dlg;
+    g_dialogs.push_back(&st);
     ShowWindow(dlg, SW_SHOW);
     ++g_open;
     MSG m = {};
@@ -202,6 +232,7 @@ int ShowChoiceDialog(HWND owner, const std::wstring& title, const std::wstring& 
     }
     if (!st.done && m.message == WM_QUIT) PostQuitMessage(static_cast<int>(m.wParam)); // the app is quitting: let its own loop see it
     --g_open;
+    g_dialogs.erase(std::remove(g_dialogs.begin(), g_dialogs.end(), &st), g_dialogs.end());
     if (owner) EnableWindow(owner, TRUE);
     DestroyWindow(dlg);
     if (owner) SetForegroundWindow(owner);

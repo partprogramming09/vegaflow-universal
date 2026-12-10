@@ -251,16 +251,16 @@ void MemoryViewPaint(HDC hdc, GuiWindowState* st, const RECT& content) {
     std::wstring line = Utf8ToWide(m.ram_line);
     wchar_t buf[160];
     if (m.has_memory_data) {
-        swprintf_s(buf, L"   |   VRAM Local: %llu / %llu MB", static_cast<unsigned long long>(st->data.vram_local_used_mb), static_cast<unsigned long long>(st->data.vram_local_budget_mb));
+        swprintf_s(buf, L"   |   VRAM local: %llu / %llu MB", static_cast<unsigned long long>(st->data.vram_local_used_mb), static_cast<unsigned long long>(st->data.vram_local_budget_mb));
         line += buf;
     }
     if (st->data.has_amd_driver) {
         const bool pool_active = st->data.amd_vram_override_active || st->data.amd_vram_reported_mb >= 2048;
         const uint32_t pool_mb = st->data.amd_vram_reported_mb > 0 ? st->data.amd_vram_reported_mb : (pool_active ? 4096 : 512);
-        swprintf_s(buf, L"POOL TEXTURAS: %u MB", pool_mb);
-        const RECT pool = {tc.right - 390, tc.top + 10, tc.right - 203, tc.top + 32};
+        swprintf_s(buf, L"Reserva de texturas: %u MB", pool_mb);
+        const RECT pool = {tc.right - 440, tc.top + 10, tc.right - 203, tc.top + 32};
         if (pool.left < title_right + 8) { // too narrow for the badge next to the title: the size goes into the memory line instead
-            swprintf_s(buf, L"   |   Pool: %u MB", pool_mb);
+            swprintf_s(buf, L"   |   Reserva de texturas: %u MB", pool_mb);
             line += buf;
         }
         else if (pool_active) DrawBadge(hdc, pool, buf, CLR_ACCENT_GREEN, RGB(20, 36, 28), CLR_ACCENT_GREEN, st->hFontSmallBold);
@@ -281,11 +281,11 @@ void MemoryViewPaint(HDC hdc, GuiWindowState* st, const RECT& content) {
     const int row_y = tc.top + 88;
     const RECT note = {tc.left + kPad, row_y + 8, l.purge_btn.left - 12, row_y + 30};
     if (st->data.last_purge_after_free_mb > 0) {
-        swprintf_s(buf, L"Última purga: %llu MB libres  |  Mitigaciones UMA Guard: %u  |  Presión DXGI: %.1f%% (Umbral %d%%)", static_cast<unsigned long long>(st->data.last_purge_after_free_mb),
+        swprintf_s(buf, L"Última purga: %llu MB libres  |  Mitigaciones UMA Guard: %u  |  Presión de memoria (DXGI): %.1f%% (umbral %d%%)", static_cast<unsigned long long>(st->data.last_purge_after_free_mb),
                    st->data.uma_guard_interventions, st->data.dxgi_pressure_ratio * 100.0, thresh);
         DrawTextRect(hdc, note, buf, CLR_ACCENT_GREEN, st->hFontSmallBold, DT_LEFT | DT_END_ELLIPSIS | DT_SINGLELINE | DT_NOPREFIX);
     } else {
-        swprintf_s(buf, L"Mitigaciones UMA Guard: %u  |  Presión DXGI: %.1f%% (Umbral %d%%)", st->data.uma_guard_interventions, st->data.dxgi_pressure_ratio * 100.0, thresh);
+        swprintf_s(buf, L"Mitigaciones UMA Guard: %u  |  Presión de memoria (DXGI): %.1f%% (umbral %d%%)", st->data.uma_guard_interventions, st->data.dxgi_pressure_ratio * 100.0, thresh);
         DrawTextRect(hdc, note, buf, m.pressure_alert ? CLR_ACCENT_AMBER : CLR_TEXT_MUTED, st->hFontSmall, DT_LEFT | DT_END_ELLIPSIS | DT_SINGLELINE | DT_NOPREFIX);
     }
 

@@ -53,7 +53,7 @@ MemoryScreenModel BuildMemoryScreen(const MemoryScreenInputs& in) {
         const double standby_f = take(in.standby_ram_mb);
         const double modified_f = take(in.modified_ram_mb);
         m.bar = {{BarPart::Used, std::max(0.0, left)}, {BarPart::Standby, standby_f}, {BarPart::Modified, modified_f}, {BarPart::Free, free_f}};
-        m.ram_line = "Total: " + Fmt("%llu", in.total_ram_mb) + " MB   |   Libre: " + Fmt("%llu", in.free_ram_mb) + " MB   |   Standby: " + Fmt("%llu", in.standby_ram_mb) + " MB";
+        m.ram_line = "Total: " + Fmt("%llu", in.total_ram_mb) + " MB   |   Libre: " + Fmt("%llu", in.free_ram_mb) + " MB   |   En espera: " + Fmt("%llu", in.standby_ram_mb) + " MB";
     } else {
         m.ram_line = "Sin dato de la memoria del equipo.";
     }

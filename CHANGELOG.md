@@ -9,8 +9,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 - The APU mode you choose in the window is remembered: the daemon saves it in `config.json` (`apu_gpu_priority_at_start`, false by default) and applies the last mode when it starts, unless it is in safe mode. Giving everything back keeps the key.
 
 ### Changed
+- The app is marked as beta in the window, the tray tip and the README.
 - The window starts the daemon by itself through the scheduled task `VegaFlow` that the installer always registers, with no UAC prompt; `-Autostart` only adds the logon trigger. Without the task, the window falls back to the UAC prompt.
 - Closing the window stops the daemon and gives everything back, without asking, also when the daemon is still starting (the window waits up to 5 s for it).
+
+### Fixed
+- No "unclean exit" notice after a clean close.
+- Launcher hosts are never classed as games, and detection opens the service manager once per sweep; a negative anti-cheat answer is kept only 250 ms (a positive one 2 s), so a game that just started is not missed.
+- The pipe client's waits can be cancelled, and a failed stop-event creation no longer makes every wait fail.
+- Closing the window: the window and tray icon hide before waiting on the daemon, open dialogs are cancelled and changes kept when the Windows session ends, no new dialogs open while closing, and a slow UAC launch that finishes after close still gets the shutdown.
+- Screen controls stay inside the content area after scrolling, resizing or switching tabs, and no longer draw over the status bar (the window's composited painting ignored their clipping regions).
+- The status bar shares narrow widths without overlaps; status-bar buttons are reachable with Tab and Ctrl+N focuses the new tab; memory screen texts are in Spanish and sentence case.
 
 ## [0.4.0] - 2026-12-10
 

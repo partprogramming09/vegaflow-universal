@@ -253,6 +253,13 @@ const KNOWN_APPS: &[KnownRule] = &[
     KnownRule::App { exe: "galaxyclient.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["galaxy", "gog"] },
     KnownRule::App { exe: "riotclientservices.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["riot"] },
     KnownRule::App { exe: "riotclientux.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["riot"] },
+    KnownRule::App { exe: "xboxpcapp.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: true, path_markers: &["windowsapps", "microsoft.gamingapp"] },
+    KnownRule::App { exe: "gamingservices.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: true, path_markers: &["windowsapps", "microsoft.gamingservices"] },
+    KnownRule::App { exe: "playnite.desktopapp.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["playnite"] },
+    KnownRule::App { exe: "playnite.fullscreenapp.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["playnite"] },
+    KnownRule::App { exe: "heroic.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: true, path_markers: &["heroic"] },
+    KnownRule::App { exe: "amazongames.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: true, path_markers: &["amazon games"] },
+    KnownRule::App { exe: "amazon games.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: true, path_markers: &["amazon games"] },
 
     // Music (default: EcoOnly)
     KnownRule::App { exe: "spotify.exe", class: VF_PROC_CLASS_MUSIC, need_std_root: true, path_markers: &["spotify", "windowsapps"] },
@@ -419,6 +426,19 @@ pub fn classify_process(input: &ProcessPolicyInput<'_>) -> VfProcessDecision {
     // 3. Path did not match any genuine categorized app (includes spoofed discord.exe / obs64.exe in other folders!).
     let in_custom = contains_exe(input.custom_game_exes, &exe_lower);
     let is_excluded = contains_exe(input.excluded_game_exes, &exe_lower);
+
+    // Genuine WebView2 host: loads D3D for page compositing but is never a game. It stays UNKNOWN (not a
+    // launcher) so the process tree can still give it its parent's action.
+    if !in_custom && exe_lower == "msedgewebview2.exe" && is_plain_drive_path(&parent_dir)
+        && in_standard_install_root(&parent_dir) && marker_starts_component(&parent_dir, "edgewebview")
+    {
+        return VfProcessDecision {
+            process_class: VF_PROC_CLASS_UNKNOWN,
+            action: VF_PROC_ACTION_DO_NOT_TOUCH,
+            protected_by_anticheat: false,
+            path_verified: true,
+        };
+    }
 
     if input.is_foreground_3d || in_custom {
         let ac_target = if norm_full.is_empty() { exe_lower.as_str() } else { norm_full.as_str() };

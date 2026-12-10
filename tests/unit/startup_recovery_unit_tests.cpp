@@ -250,6 +250,26 @@ void Test189() {
         const s::StartupBaseline c = s::BeginSessionWithBaseline(clean, [&] { return none; }, true);
         if (!c.open_entry_ids.empty() || !c.registry_backups.empty()) bad += " clean-start-pending";
     }
+    // A clean close that left RegBackup records saved ("Mantener") is not an unclean exit: no notice. A real unclean exit or an open entry still counts.
+    {
+        struct Row { const char* name; bool unclean; bool open_entry; uint32_t want; };
+        const Row rows[] = {
+            {"clean+backups", false, false, 0},
+            {"unclean+backups", true, false, 1},
+            {"clean+open entry", false, true, 2},
+        };
+        for (const Row& r : rows) {
+            FakeJournal j;
+            j.unclean = r.unclean;
+            if (r.open_entry) j.Add(JournalTargetKind::RegistryValue, JournalEntryStatus::Committed, "open");
+            FakeSystemUndo undo;
+            const std::vector<RegBackupRef> backups = {{0, L"kept"}};
+            const s::StartupBaseline b = s::BeginSessionWithBaseline(j, [&] { return backups; }, false);
+            s::StartupRecovery rec(s::StartupRecoveryDeps{[&]() -> ChangeJournal* { return &j; }, undo, nullptr,
+                                                          [&] { return backups; }, nullptr}, b);
+            if (rec.PendingCount() != r.want) bad += std::string(" notice-") + r.name;
+        }
+    }
     // A restore that says "failed" without counts still keeps the question open and says so.
     {
         Rig r;

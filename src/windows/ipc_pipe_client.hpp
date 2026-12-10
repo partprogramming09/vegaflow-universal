@@ -73,6 +73,11 @@ public:
     // answer. Connects first if needed. The whole call, connection included, takes at most about timeout_ms.
     IpcResponseResult Request(const ipc::Request& request, DWORD timeout_ms = kDefaultTimeoutMs);
     bool connected() const;
+    // Wakes every wait of this client (the reconnect back-off, WaitNamedPipe, a read or write in flight), now and from then on:
+    // each returns within ~50 ms with ok=false, error Broken and detail "cancelled" (no new enum: the protocol stays as is).
+    // Safe from any thread, takes NO mutex, idempotent. There is no reset: a cancelled client stays cancelled; destroy it.
+    // The caller must keep the client alive until Cancel() has returned.
+    void Cancel();
     // Idempotent; waits for a request in flight on another thread (bounded by its deadline).
     void Close();
 
