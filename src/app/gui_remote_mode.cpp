@@ -174,6 +174,7 @@ public:
             std::lock_guard<std::mutex> l(sh_->m);
             sh_->stop = true;
         }
+        sh_->client.Cancel(); // wakes a back-off or pipe wait, so the thread ends and the join below does not turn into a detach
         sh_->idle.Stop();
         sh_->cv.notify_all();
         std::unique_lock<std::mutex> l(sh_->m);

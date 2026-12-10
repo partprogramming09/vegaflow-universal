@@ -425,6 +425,46 @@ void Test183() {
         }
     }
 
+    // 10. Cancel() wakes the back-off wait and a read that never gets an answer, within the bound, from another thread.
+    {
+        const std::wstring name = UniqueName(L"cancel-backoff");
+        std::atomic<uint64_t> fake_now{1000};
+        IpcPipeClientOptions o = ClientOptions(name);
+        o.clock = [&fake_now] { return fake_now.load(); };
+        IpcPipeClient client(std::move(o));
+        for (int i = 0; i < 4; ++i) { // 4 failures: the back-off grows to 2 s; the clock jumps past each wait
+            fake_now += 10000;
+            client.Request(Status(), 3000);
+        }
+        std::thread canceller([&client] { Sleep(100); client.Cancel(); });
+        const DWORD t0 = GetTickCount();
+        const auto r = client.Request(Status(), 5000); // the clock is frozen: it would sleep ~2 s of back-off
+        const DWORD took = GetTickCount() - t0;
+        canceller.join();
+        check(!r.ok && r.error == IpcClientError::Broken && r.detail == "cancelled", "cancel in back-off -> Broken/cancelled: " + r.detail);
+        check(took < 1000, "cancel wakes the back-off (" + std::to_string(took) + " ms)");
+        const DWORD t1 = GetTickCount();
+        const auto again = client.Request(Status(), 5000);
+        check(!again.ok && again.detail == "cancelled" && GetTickCount() - t1 < 1000, "a cancelled client stays cancelled");
+        client.Cancel(); // idempotent
+    }
+    {
+        const std::wstring name = UniqueName(L"cancel-silent");
+        FakeServer fake(name, {Mode::Silent});
+        check(fake.ok(), "cancel-silent: fake server starts");
+        if (fake.ok()) {
+            IpcPipeClient client(ClientOptions(name));
+            std::thread canceller([&client] { Sleep(300); client.Cancel(); });
+            const DWORD t0 = GetTickCount();
+            const auto r = client.Request(Status(), 5000);
+            const DWORD took = GetTickCount() - t0;
+            canceller.join();
+            check(!r.ok && r.error == IpcClientError::Broken && r.detail == "cancelled", "cancel on a silent server -> Broken/cancelled: " + r.detail);
+            check(took < 1000, "cancel wakes the read (" + std::to_string(took) + " ms)");
+            check(!client.connected(), "cancel drops the connection");
+        }
+    }
+
     std::string joined;
     for (const auto& f : failures) joined += f + "; ";
     RecordResult(failures.empty(), "Test 183: IPC pipe client (connect, verify the server, round trip, deadlines, reconnection)", joined);
