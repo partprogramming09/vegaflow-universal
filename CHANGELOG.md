@@ -9,6 +9,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - The APU mode you choose in the window is remembered: the daemon saves it in `config.json` (`apu_gpu_priority_at_start`, false by default) and applies the last mode when it starts, unless it is in safe mode. Giving everything back keeps the key.
 
 ### Changed
+- The app is marked as beta in the window, the tray tip and the README.
 - The window starts the daemon by itself through the scheduled task `VegaFlow` that the installer always registers, with no UAC prompt; `-Autostart` only adds the logon trigger. Without the task, the window falls back to the UAC prompt.
 - Closing the window stops the daemon and gives everything back, without asking, also when the daemon is still starting (the window waits up to 5 s for it).
 

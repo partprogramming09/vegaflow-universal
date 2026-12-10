@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cwctype>
 #include <string>
 #include <vector>
 
@@ -120,6 +121,13 @@ void PaintDashboard(HDC hdcMem, const RECT& rcClient, GuiWindowState* state) {
 
     RECT rcChip = { 158, 22, 234, 42 };
     DrawBadge(hdcMem, rcChip, L"v" + Utf8ToWide(ui::kVersion), CLR_ACCENT_AMBER, RGB(36, 30, 20), CLR_ACCENT_AMBER, state->hFontSmallBold);
+
+    // Beta tag under the version chip (the divider below stays at 70), so the window says what the tray tip and README say.
+    std::wstring channel = ui::kChannel;
+    std::transform(channel.begin(), channel.end(), channel.begin(),
+                   [](wchar_t c) { return static_cast<wchar_t>(std::towupper(c)); });
+    RECT rcChannel = { 158, 48, 234, 64 };
+    DrawBadge(hdcMem, rcChannel, channel, CLR_ACCENT_CYAN, RGB(20, 36, 44), CLR_ACCENT_CYAN, state->hFontSmallBold);
 
     // Divider line under the logo
     HPEN hPenHeadDiv = CreatePen(PS_SOLID, 1, CLR_SIDEBAR_BORDER);
