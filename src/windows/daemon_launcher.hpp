@@ -2,9 +2,16 @@
 // F6.4c/F2: starts this same executable elevated as the daemon: first through the installer's scheduled task `VegaFlow` (no prompt, only
 // when the task runs THIS exe with `--daemon`), otherwise as `--daemon --ipc` through the shell's "runas" verb (one UAC prompt per call).
 
+#include <string>
+
 #include "ports/daemon_launcher.hpp"
 
+struct ITaskDefinition;
+
 namespace vegaflow {
+
+// True when the first action of the task is an exec of `own_exe` with exactly `--daemon`.
+bool IsOwnDaemonAction(ITaskDefinition* definition, const std::wstring& own_exe);
 
 class WindowsDaemonLauncher final : public ports::DaemonLauncher {
 public:

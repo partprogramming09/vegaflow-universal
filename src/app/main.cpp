@@ -92,6 +92,10 @@ int main(int argc, char* argv[]) {
         return RunGuiRemoteMode();
     }
 
+    // The scheduled task gives the daemon a console of its own, visible on the desktop; a shared one (a terminal) stays. Stopping uses
+    // the Global\VegaFlowStop event, not Ctrl+C, so nothing needs the console.
+    if (opts.daemon_flag) vegaflow::ReleaseConsoleIfOwnedAlone();
+
     // One path, next to the executable; it is only read when no account without administrator rights could write it.
     vegaflow::SafeFileSystem config_fs;
     const std::wstring config_path = vegaflow::ConfigFilePath();

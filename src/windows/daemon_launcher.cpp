@@ -21,12 +21,6 @@ namespace {
 constexpr const wchar_t* kDaemonArgs = L"--daemon --ipc";
 constexpr const wchar_t* kTaskName = L"VegaFlow";
 constexpr const wchar_t* kTaskArgs = L"--daemon"; // what the installer registers; anything else is not "the daemon task"
-
-// The GUIDs are written here so the build needs no taskschd/uuid import library.
-constexpr GUID kClsidTaskScheduler = {0x0F87369F, 0xA4E5, 0x4CFC, {0xBD, 0x3E, 0x73, 0xE6, 0x15, 0x45, 0x72, 0xDD}};
-constexpr GUID kIidTaskService = {0x2FABA4C7, 0x4DA9, 0x4013, {0x96, 0x97, 0x20, 0xCC, 0x3F, 0xD4, 0x0F, 0x85}};
-constexpr GUID kIidExecAction = {0x4C3D624D, 0xFD6B, 0x49A3, {0xB9, 0xB7, 0x09, 0xCB, 0x3C, 0xD3, 0xCD, 0x47}};
-
 // Releases the COM pointer on every exit path.
 template <class T>
 struct ComPtr {
@@ -67,12 +61,33 @@ bool SamePath(const std::wstring& a, const std::wstring& b) {
     return CompareStringOrdinal(fa.c_str(), static_cast<int>(fa.size()), fb.c_str(), static_cast<int>(fb.size()), TRUE) == CSTR_EQUAL;
 }
 
+} // namespace
+
+// The first action must be an exec of this exe; the exact-argument check keeps a test build from starting the installed daemon.
+// The interface ids come from taskschd.h: a hand-typed one once failed QueryInterface and sent every start to the UAC prompt.
+bool IsOwnDaemonAction(ITaskDefinition* definition, const std::wstring& own_exe) {
+    if (!definition) return false;
+    ComPtr<IActionCollection> actions;
+    if (FAILED(definition->get_Actions(&actions))) return false;
+    ComPtr<IAction> action;
+    if (FAILED(actions->get_Item(1, &action))) return false; // collections are 1-based
+    ComPtr<IExecAction> exec;
+    if (FAILED(action->QueryInterface(__uuidof(IExecAction), reinterpret_cast<void**>(&exec)))) return false;
+    Bstr path;
+    Bstr args;
+    if (FAILED(exec->get_Path(&path)) || !path.s || FAILED(exec->get_Arguments(&args))) return false;
+    if (!SamePath(path.s, own_exe)) return false;
+    return std::wstring(args.s ? args.s : L"") == kTaskArgs;
+}
+
+namespace {
+
 // Runs the installer's `VegaFlow` task (RunLevel Highest, so no UAC). The task is only used when its action is THIS exe with exactly
 // `--daemon`: a test build in another folder must never start the installed daemon. Any failure returns false and the caller falls
 // back to "runas". COM must already be initialised on this thread.
 bool RunDaemonTask(const std::wstring& own_exe) {
     ComPtr<ITaskService> service;
-    if (FAILED(CoCreateInstance(kClsidTaskScheduler, nullptr, CLSCTX_INPROC_SERVER, kIidTaskService, reinterpret_cast<void**>(&service)))) return false;
+    if (FAILED(CoCreateInstance(__uuidof(TaskScheduler), nullptr, CLSCTX_INPROC_SERVER, __uuidof(ITaskService), reinterpret_cast<void**>(&service)))) return false;
     VARIANT none;
     VariantInit(&none);
     if (FAILED(service->Connect(none, none, none, none))) return false;
@@ -84,17 +99,7 @@ bool RunDaemonTask(const std::wstring& own_exe) {
     if (FAILED(folder->GetTask(name.s, &task))) return false;
     ComPtr<ITaskDefinition> definition;
     if (FAILED(task->get_Definition(&definition))) return false;
-    ComPtr<IActionCollection> actions;
-    if (FAILED(definition->get_Actions(&actions))) return false;
-    ComPtr<IAction> action;
-    if (FAILED(actions->get_Item(1, &action))) return false; // collections are 1-based
-    ComPtr<IExecAction> exec;
-    if (FAILED(action->QueryInterface(kIidExecAction, reinterpret_cast<void**>(&exec)))) return false;
-    Bstr path;
-    Bstr args;
-    if (FAILED(exec->get_Path(&path)) || !path.s || FAILED(exec->get_Arguments(&args))) return false;
-    if (!SamePath(path.s, own_exe)) return false;
-    if (std::wstring(args.s ? args.s : L"") != kTaskArgs) return false;
+    if (!IsOwnDaemonAction(definition.p, own_exe)) return false;
     ComPtr<IRunningTask> running;
     return SUCCEEDED(task->Run(none, &running));
 }
