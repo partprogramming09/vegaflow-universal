@@ -200,6 +200,17 @@
         "Keys": "^(\\{(TAB|ENTER|ESC|SPACE|LEFT|RIGHT|UP|DOWN)\\}|\\+\\{TAB\\}|\\^[1-8]|[0-9,])+$"
       }
     },
+    "gui-wheel": {
+      "script": "gui_wheel.ps1",
+      "timeout_s": 30,
+      "session": 1,
+      "description": "Turn the mouse wheel over the test-build GUI content, only while it is the foreground window",
+      "params": {
+        "Direction": "^(down|up)$",
+        "Count": "^([1-9]|1[0-9]|20)$",
+        "Frames": "^([0-9]|1[0-9]|20)$"
+      }
+    },
     "ipc-e2e": {
       "script": "ipc_e2e.ps1",
       "timeout_s": 600,
