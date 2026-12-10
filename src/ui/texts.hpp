@@ -142,15 +142,15 @@ inline constexpr const wchar_t* kGamesChanges = L"Lo que se escribe, línea por 
 inline constexpr const wchar_t* kGamesTooMany = L"Se muestran los primeros 200 juegos.";
 
 // Memoria UMA y núcleos (F4.2)
-inline constexpr const wchar_t* kMemTitle = L"MEMORIA UNIFICADA UMA & ASIGNACIÓN DE NÚCLEOS";
-inline constexpr const wchar_t* kMemSubtitle = L"Gestión en tiempo real de Standby List y afinidad de procesos de fondo";
-inline constexpr const wchar_t* kMemManagerTitle = L"GESTOR DE MEMORIA UNIFICADA (UMA)";
-inline constexpr const wchar_t* kMemCpuTitle = L"MAPA DE TOPOLOGÍA CPU & AISLAMIENTO (CPU SETS)";
-inline constexpr const wchar_t* kMemLegend = L"Borde azul: JUEGO   ·   borde morado: FONDO   ·   borde gris: WINDOWS   (el rol también está escrito en cada hilo)";
+inline constexpr const wchar_t* kMemTitle = L"Memoria unificada (UMA) y asignación de núcleos";
+inline constexpr const wchar_t* kMemSubtitle = L"Gestión en tiempo real de la lista en espera y la afinidad de los procesos de fondo";
+inline constexpr const wchar_t* kMemManagerTitle = L"Gestor de memoria unificada (UMA)";
+inline constexpr const wchar_t* kMemCpuTitle = L"Mapa de núcleos del procesador y aislamiento";
+inline constexpr const wchar_t* kMemLegend = L"Borde azul: juego   ·   borde morado: fondo   ·   borde gris: Windows   (el rol también está escrito en cada hilo)";
 inline constexpr const wchar_t* kMemGridHint = L"Con el mapa enfocado, las flechas, Inicio y Fin cambian de hilo.";
-inline constexpr const wchar_t* kMemPurge = L"VACIAR STANDBY RAM AHORA";
-inline constexpr const wchar_t* kMemIsolate = L"Aislar Procesos en 2º Plano";
-inline constexpr const wchar_t* kMemRestore = L"Restaurar Afinidad de CPU";
+inline constexpr const wchar_t* kMemPurge = L"Vaciar la lista en espera ahora";
+inline constexpr const wchar_t* kMemIsolate = L"Aislar procesos en segundo plano";
+inline constexpr const wchar_t* kMemRestore = L"Restaurar afinidad de la CPU";
 inline constexpr const wchar_t* kMemGridName = L"Mapa de hilos del procesador. ";
 
 // Barra lateral

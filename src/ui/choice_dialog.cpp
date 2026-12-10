@@ -32,8 +32,20 @@ struct DialogState {
 
 int g_open = 0;
 std::vector<DialogState*> g_dialogs; // the open ones, so the app can cancel or raise them (one UI thread)
-HBRUSH g_bg_brush = nullptr;   // F4.5: the GUI palette (ui/gui_components.hpp), never the system's light button face
-HBRUSH g_card_brush = nullptr;
+// F4.5: the GUI palette (ui/gui_components.hpp), never the system's light button face. The window class keeps the
+// background brush for the whole process, so both brushes are made once and released with the process, not leaked.
+struct DialogBrushes {
+    HBRUSH bg = CreateSolidBrush(CLR_BG_MAIN);
+    HBRUSH card = CreateSolidBrush(CLR_CARD_BG);
+    ~DialogBrushes() {
+        if (bg) DeleteObject(bg);
+        if (card) DeleteObject(card);
+    }
+};
+DialogBrushes& Brushes() {
+    static DialogBrushes brushes;
+    return brushes;
+}
 
 constexpr int kEditInset = 8; // the card around the text: the frame drawn here, so no light system border
 
@@ -62,7 +74,7 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLOREDIT:
             SetTextColor(reinterpret_cast<HDC>(wp), CLR_TEXT_BODY);
             SetBkColor(reinterpret_cast<HDC>(wp), CLR_CARD_BG);
-            return reinterpret_cast<LRESULT>(g_card_brush);
+            return reinterpret_cast<LRESULT>(Brushes().card);
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
@@ -148,9 +160,7 @@ int ShowChoiceDialog(HWND owner, const std::wstring& title, const std::wstring& 
         wc.lpfnWndProc = DialogProc;
         wc.hInstance = inst;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        g_bg_brush = CreateSolidBrush(CLR_BG_MAIN);
-        g_card_brush = CreateSolidBrush(CLR_CARD_BG);
-        wc.hbrBackground = g_bg_brush;
+        wc.hbrBackground = Brushes().bg;
         wc.lpszClassName = kDialogClass;
         if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return cancel_result;
         registered = true;

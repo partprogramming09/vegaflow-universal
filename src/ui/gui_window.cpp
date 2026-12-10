@@ -10,6 +10,8 @@
 #include "ui/history_view.hpp"
 #include "ui/home_view.hpp"
 #include "ui/memory_view.hpp"
+#include "ui/native_controls.hpp"
+#include "ui/status_bar_layout.hpp"
 #include "ui/sidebar_view.hpp"
 #include "session/sidebar_nav.hpp"
 #include "ui/settings_view.hpp"
@@ -82,6 +84,110 @@ void RefitToWorkArea(HWND hwnd) {
     y = std::max<int>(y, mi.rcWork.top);
     if (x != r.left || y != r.top || fit.width != r.right - r.left || fit.height != r.bottom - r.top)
         SetWindowPos(hwnd, nullptr, x, y, fit.width, fit.height, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+// F3d: the two status-bar buttons are native owner-drawn controls (Tab reaches them, they carry an accessible name).
+// One window per process, so the handles live here instead of in GuiWindowState.
+HWND g_status_daemon_btn = nullptr;
+HWND g_status_apu_btn = nullptr;
+
+std::wstring ApuButtonText(const GuiWindowState* state) {
+    return state->data.apu_gpu_priority_active ? L"APU: GPU-PRIORITY" : L"APU: BALANCEADO";
+}
+
+bool IsStatusButtonId(int id) { return id == ID_ACT_TOGGLE_APU_POWER || id == ID_ACT_ACTIVATE_DAEMON; }
+
+void SetTextIfChanged(HWND h, const std::wstring& text) {
+    wchar_t cur[128] = {};
+    GetWindowTextW(h, cur, 128);
+    if (text != cur) SetWindowTextW(h, text.c_str());
+}
+
+// Where the status bar puts its buttons (client coordinates).
+void StatusBarPlace(HWND hwnd, GuiWindowState* state) {
+    if (!g_status_apu_btn || !g_status_daemon_btn) return;
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    const bool daemon_button = !state->data.daemon_action_label.empty();
+    const int top = rc.bottom - 26;
+    const int h = 20;
+    const ui::StatusBarLayout plan = ui::PlanStatusBar(rc.right, daemon_button);
+    const auto put = [&](HWND btn, const ui::StatusSpan& span) {
+        if (span.visible) SetWindowPos(btn, nullptr, span.left, top, span.right - span.left, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        else ShowWindow(btn, SW_HIDE);
+    };
+    put(g_status_apu_btn, plan.apu);
+    put(g_status_daemon_btn, plan.daemon);
+}
+
+// Names, visibility and place of the status-bar buttons, and their Tab position: last, after the screen's own controls.
+void StatusBarSync(HWND hwnd, GuiWindowState* state) {
+    if (!g_status_apu_btn || !g_status_daemon_btn) return;
+    SetTextIfChanged(g_status_apu_btn, ApuButtonText(state));
+    SetTextIfChanged(g_status_daemon_btn, Utf8ToWide(state->data.daemon_action_label));
+    StatusBarPlace(hwnd, state);
+    for (HWND h : {g_status_daemon_btn, g_status_apu_btn}) {
+        if (GetWindow(h, GW_HWNDLAST) != h) SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    InvalidateRect(g_status_apu_btn, nullptr, FALSE);
+    InvalidateRect(g_status_daemon_btn, nullptr, FALSE);
+}
+
+void StatusBarDrawItem(const DRAWITEMSTRUCT* d, GuiWindowState* state) {
+    const int id = static_cast<int>(d->CtlID);
+    const bool pressed = (d->itemState & ODS_SELECTED) != 0;
+    ui::DrawButtonFrame(d->hDC, d->rcItem, CLR_STATUSBAR_BG, pressed);
+    SetBkMode(d->hDC, TRANSPARENT);
+    const bool apu = id == ID_ACT_TOGGLE_APU_POWER;
+    const std::wstring text = apu ? ApuButtonText(state) : Utf8ToWide(state->data.daemon_action_label);
+    const COLORREF accent = apu && state->data.apu_gpu_priority_active ? CLR_ACCENT_GREEN : CLR_ACCENT_AMBER;
+    DrawTextRect(d->hDC, d->rcItem, text, accent, state->hFontSmallBold, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if (d->itemState & ODS_FOCUS) ui::DrawFocusRing(d->hDC, d->rcItem);
+}
+
+// V1: whatever a view placed, no screen control may show outside the content area (it would paint over the status bar).
+// Each view already clips its own controls; this pass enforces the same rule for all of them after a scroll or resize.
+void ClipScreenControls(HWND hwnd, GuiWindowState* state) {
+    struct Ctx {
+        const GuiWindowState* state;
+        RECT content;
+        HWND parent;
+    } ctx{state, ui::ScreenContentRect(hwnd), hwnd};
+    EnumChildWindows(
+        hwnd,
+        [](HWND child, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            if (GetParent(child) != c->parent || !IsWindowVisible(child)) return TRUE;
+            if (child == g_status_daemon_btn || child == g_status_apu_btn) return TRUE;
+            if (std::find(c->state->sidebar_controls.begin(), c->state->sidebar_controls.end(), child) != c->state->sidebar_controls.end()) return TRUE;
+            RECT r{};
+            GetWindowRect(child, &r);
+            MapWindowPoints(nullptr, c->parent, reinterpret_cast<POINT*>(&r), 2);
+            RECT vis{};
+            if (!IntersectRect(&vis, &r, &c->content)) vis = {0, 0, 0, 0};
+            else OffsetRect(&vis, -r.left, -r.top);
+            RECT have{};
+            const int kind = GetWindowRgnBox(child, &have);
+            if (kind != ERROR && kind != NULLREGION && EqualRect(&have, &vis)) return TRUE;
+            if (kind == NULLREGION && IsRectEmpty(&vis)) return TRUE;
+            HRGN rgn = CreateRectRgn(vis.left, vis.top, vis.right, vis.bottom);
+            if (!SetWindowRgn(child, rgn, TRUE)) DeleteObject(rgn);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+}
+
+// Ctrl+1..8: focus goes to the first control of the new screen, or to its sidebar entry when the screen has none to focus.
+void FocusFirstOfTab(HWND hwnd, GuiWindowState* state) {
+    if (state->sidebar_controls.empty()) return;
+    HWND first = GetNextDlgTabItem(hwnd, state->sidebar_controls.back(), FALSE);
+    if (first && first != g_status_daemon_btn && first != g_status_apu_btn &&
+        std::find(state->sidebar_controls.begin(), state->sidebar_controls.end(), first) == state->sidebar_controls.end()) {
+        SetFocus(first);
+        return;
+    }
+    const size_t entry = static_cast<size_t>(session::SidebarEntryOfTab(state->current_tab));
+    if (entry < state->sidebar_controls.size()) SetFocus(state->sidebar_controls[entry]);
 }
 
 // =============================================================================
@@ -242,23 +348,16 @@ void PaintDashboard(HDC hdcMem, const RECT& rcClient, GuiWindowState* state) {
                                 ? L"VegaFlow activo - vigilando juegos y memoria"
                                 : Utf8ToWide(state->data.last_action_status);
     // One line that ends in an ellipsis before the APU button instead of running over it.
-    // F6.4c: with no daemon the bar offers to start it, between the text and the APU button.
+    // F6.4c: with no daemon the bar offers to start it, between the text and the APU button. Both buttons are native
+    // controls placed by StatusBarSync.
     const bool daemon_button = !state->data.daemon_action_label.empty();
-    RECT rcStatus = { 32, rcClient.bottom - 24, rcClient.right - (daemon_button ? 640 : 470), rcClient.bottom - 4 };
-    if (daemon_button) {
-        RECT rcDaemonBtn = { rcClient.right - 630, rcClient.bottom - 26, rcClient.right - 475, rcClient.bottom - 6 };
-        DrawActionButton(hdcMem, rcDaemonBtn, Utf8ToWide(state->data.daemon_action_label), state->hovered_id == ID_ACT_ACTIVATE_DAEMON, CLR_ACCENT_AMBER,
-                         state->hFontSmallBold, ID_ACT_ACTIVATE_DAEMON, state);
+    const ui::StatusBarLayout plan = ui::PlanStatusBar(rcClient.right, daemon_button);
+    if (plan.text.visible) {
+        RECT rcStatus = { plan.text.left, rcClient.bottom - 24, plan.text.right, rcClient.bottom - 4 };
+        DrawTextRect(hdcMem, rcStatus, statusText, CLR_TEXT_TITLE, state->hFontSmall, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
-    DrawTextRect(hdcMem, rcStatus, statusText, CLR_TEXT_TITLE, state->hFontSmall, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-    RECT rcApuBtn = { rcClient.right - 460, rcClient.bottom - 26, rcClient.right - 295, rcClient.bottom - 6 };
-    bool isApuHov = (state->hovered_id == ID_ACT_TOGGLE_APU_POWER);
-    std::wstring apuBtnText = state->data.apu_gpu_priority_active ? L"APU: GPU-PRIORITY" : L"APU: BALANCEADO";
-    COLORREF apuColor = state->data.apu_gpu_priority_active ? CLR_ACCENT_GREEN : CLR_ACCENT_AMBER;
-    DrawActionButton(hdcMem, rcApuBtn, apuBtnText, isApuHov, apuColor, state->hFontSmallBold, ID_ACT_TOGGLE_APU_POWER, state);
-
-    DrawTextAt(hdcMem, rcClient.right - 280, rcClient.bottom - 23, L"VegaFlow Universal | Win32 GDI", CLR_TEXT_MUTED, state->hFontSmall);
+    if (plan.brand.visible) DrawTextAt(hdcMem, plan.brand.left, rcClient.bottom - 23, L"VegaFlow Universal | Win32 GDI", CLR_TEXT_MUTED, state->hFontSmall);
 }
 
 // =============================================================================
@@ -327,6 +426,7 @@ void PollTelemetryNow(HWND hwnd, GuiWindowState* state) {
         RefreshActiveScreen(hwnd, state);
         InvalidateRect(hwnd, nullptr, FALSE);
     }
+    StatusBarSync(hwnd, state);
     ApplyCadence(hwnd, state); // a game that opened or closed changes the cadence
     ShowStartupNotices(hwnd, state);
 }
@@ -357,6 +457,7 @@ void HandleActionClick(HWND hwnd, GuiWindowState* state, int id) {
         ui::ConfigViewShow(state, state->current_tab == 5);
         ui::ProgramsViewShow(state, state->current_tab == 6);
         ui::RequirementsViewShow(state, state->current_tab == 8);
+        StatusBarSync(hwnd, state);
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
@@ -442,6 +543,7 @@ bool ScrollActiveView(HWND hwnd, GuiWindowState* state, int delta_px) {
     }
     SendMessageW(hwnd, WM_SETREDRAW, FALSE, 0);
     scroll(state, delta_px);
+    ClipScreenControls(hwnd, state);
     SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
     RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     return true;
@@ -534,6 +636,9 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             ChangeWindowMessageFilterEx(hwnd, RegisterWindowMessageW(ui::kRestoreWindowMessage), MSGFLT_ALLOW, nullptr);
 
             ui::SidebarViewCreate(hwnd, state); // first, so Tab starts on the sidebar
+            g_status_daemon_btn = ui::MakeOwnerButton(hwnd, ID_ACT_ACTIVATE_DAEMON, L"Activar");
+            g_status_apu_btn = ui::MakeOwnerButton(hwnd, ID_ACT_TOGGLE_APU_POWER, L"APU");
+            StatusBarSync(hwnd, state);
 
             if (state->callbacks.on_AttachWake) state->events_active = state->callbacks.on_AttachWake(hwnd, WM_APP_WAKE);
 
@@ -568,6 +673,8 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             if (state && wParam == SIZE_MINIMIZED) SetShown(hwnd, state, false);
             else if (state && (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED)) SetShown(hwnd, state, IsWindowVisible(hwnd) != FALSE);
             if (state) ui::SidebarViewRelayout(state);
+            if (state) StatusBarPlace(hwnd, state);
+            if (state) ClipScreenControls(hwnd, state);
             if (state && state->current_tab == 2) ui::MemoryViewRelayout(state);
             if (state && state->current_tab == 1) ui::SettingsViewRelayout(state);
             if (state && state->current_tab == 0) ui::HomeViewRelayout(state);
@@ -587,6 +694,7 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case WM_DRAWITEM: {
             auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
             if (state && item && item->CtlType == ODT_BUTTON) {
+                if (IsStatusButtonId(static_cast<int>(item->CtlID))) { StatusBarDrawItem(item, state); return TRUE; }
                 if (ui::SidebarViewOwnsId(static_cast<int>(item->CtlID))) { ui::SidebarViewDrawItem(item, state); return TRUE; }
                 if (ui::MemoryViewOwnsId(static_cast<int>(item->CtlID))) { ui::MemoryViewDrawItem(item, state); return TRUE; }
                 if (static_cast<int>(item->CtlID) >= ui::kHomeEquipmentId) ui::HomeViewDrawItem(item, state);
@@ -768,6 +876,16 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
         case WM_COMMAND: {
             int wmId = LOWORD(wParam);
             if (!state) break;
+            if (IsStatusButtonId(wmId)) {
+                const HWND from = reinterpret_cast<HWND>(lParam);
+                // Only our own two buttons may act, and only on a click.
+                if (HIWORD(wParam) == BN_CLICKED && from && (from == g_status_daemon_btn || from == g_status_apu_btn) && GetDlgCtrlID(from) == wmId) {
+                    HandleActionClick(hwnd, state, wmId);
+                    StatusBarSync(hwnd, state);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return 0;
+            }
             {
                 int act = 0;
                 if (ui::SidebarViewCommand(state, wmId, HIWORD(wParam), reinterpret_cast<HWND>(lParam), &act)) {
@@ -1066,12 +1184,17 @@ int GuiWindow::RunGuiLoop(const GuiCallbacks& callbacks) {
         if (msg.message == WM_KEYDOWN && session::TabOfDigit(static_cast<int>(msg.wParam)) >= 0 && (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
             GetAncestor(msg.hwnd, GA_ROOT) == hwnd) {
             HandleActionClick(hwnd, &state, ID_TAB_0 + session::TabOfDigit(static_cast<int>(msg.wParam)));
+            FocusFirstOfTab(hwnd, &state);
             continue;
         }
         // F4.2: IsDialogMessage answers Enter with IDOK (this window is not a dialog), so Enter presses the focused sidebar or Memoria button itself;
         // the arrows move between the sidebar entries. Space and Tab already work through the button class and IsDialogMessage.
         if (msg.message == WM_KEYDOWN && GetAncestor(msg.hwnd, GA_ROOT) == hwnd && !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
             if (ui::SidebarViewKey(&state, msg.hwnd, msg.wParam)) continue;
+            if (msg.wParam == VK_RETURN && msg.hwnd && (msg.hwnd == g_status_daemon_btn || msg.hwnd == g_status_apu_btn)) {
+                SendMessageW(msg.hwnd, BM_CLICK, 0, 0);
+                continue;
+            }
             const int fid = GetDlgCtrlID(msg.hwnd);
             if (msg.wParam == VK_RETURN && state.current_tab == 2 && ui::MemoryViewOwnsId(fid) && fid != ui::kMemGridId) {
                 SendMessageW(msg.hwnd, BM_CLICK, 0, 0);
