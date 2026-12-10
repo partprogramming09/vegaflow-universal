@@ -94,6 +94,7 @@ StartupTweaks PlanStartupTweaks(bool safe_mode, const app::AppConfig& config) {
     t.migrate_prefs = true;
     t.game_dvr_off = config.auto_game_dvr_off;
     t.power_profile = config.auto_power_profile;
+    t.apu_gpu_priority = config.apu_gpu_priority_at_start;
     return t;
 }
 

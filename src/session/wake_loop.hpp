@@ -52,11 +52,12 @@ ShutdownReverts PlanShutdownReverts(bool safe_mode, bool game_active, bool ipc_a
 // Whether the iteration must rebuild the static policy and rebind the tweaks: a power-source wake, a new adapter set, or a changed GPU preference.
 bool ShouldRebindPolicy(bool power_wake, uint64_t prev_adapter_signature, uint64_t adapter_signature, uint8_t prev_gpu_pref, uint8_t gpu_pref);
 
-// The tweaks the daemon applies by itself at start-up. Safe mode applies none; the other two are opt-in in config.json.
+// The tweaks the daemon applies by itself at start-up. Safe mode applies none; the others are opt-in in config.json.
 struct StartupTweaks {
     bool migrate_prefs = false;  // gfx.DxgiFlip().MigrateLegacyPreferences
     bool game_dvr_off = false;   // Game DVR capture disabled
     bool power_profile = false;  // APU laptop power profile (the caller also needs a power-mode port)
+    bool apu_gpu_priority = false; // F3: the APU mode the person chose last was GPU-PRIORITY (same port as above)
 };
 StartupTweaks PlanStartupTweaks(bool safe_mode, const app::AppConfig& config);
 

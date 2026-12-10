@@ -18,6 +18,8 @@ struct SettingsActionsDeps {
     std::function<ApuOptimizationPolicy()> live_policy;          // the same, with the video budget read now
     std::function<void(const std::string&)> audit;               // one line in the audit log
     std::function<std::string(bool)> set_engine_presets;         // F2.3: saves auto_engine_presets in config.json; returns the sentence
+    // F3: saves apu_gpu_priority_at_start in config.json (true = GPU-PRIORITY); returns "" when saved, else the reason.
+    std::function<std::string(bool)> remember_apu_mode;
 };
 
 class SettingsActions {

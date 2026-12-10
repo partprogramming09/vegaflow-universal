@@ -308,6 +308,8 @@ void Test209() {
     }
 }
 
+static void RememberedApuModeRows();
+
 // What the daemon applies by itself at start-up: safe mode none; otherwise the migration always and the two opt-ins by config (pure).
 void Test210() {
     struct Row { bool safe, dvr, power; bool migrate, expect_dvr, expect_power; const char* why; };
@@ -326,6 +328,23 @@ void Test210() {
         const StartupTweaks t = PlanStartupTweaks(r.safe, config);
         RecordResult(t.migrate_prefs == r.migrate && t.game_dvr_off == r.expect_dvr && t.power_profile == r.expect_power,
                      std::string("Test 210: start-up tweaks: ") + r.why + " (pure)");
+    }
+    RememberedApuModeRows();
+}
+
+// F3: the remembered APU mode is applied at start-up unless safe mode is on (pure).
+static void RememberedApuModeRows() {
+    struct Row { bool safe, wish; bool expect; const char* why; };
+    const Row rows[] = {
+        {false, true,  true,  "normal start with GPU-PRIORITY remembered"},
+        {false, false, false, "normal start with Balanced remembered"},
+        {true,  true,  false, "safe mode applies nothing, the wish included"},
+    };
+    for (const Row& r : rows) {
+        app::AppConfig config;
+        config.apu_gpu_priority_at_start = r.wish;
+        RecordResult(PlanStartupTweaks(r.safe, config).apu_gpu_priority == r.expect,
+                     std::string("Test 210.2: remembered APU mode at start-up: ") + r.why + " (pure)");
     }
 }
 

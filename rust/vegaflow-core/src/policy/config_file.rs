@@ -44,6 +44,8 @@ pub const VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION: u32 = 1 << 18;
 pub const VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER: u32 = 1 << 19;
 // I1 per game: the `unreal_internal_resolution_per_game` map (exe name -> percent).
 pub const VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME: u32 = 1 << 20;
+// F3: the APU mode the person last chose in the window, applied when the daemon starts (a wish, not an applied change).
+pub const VF_CONFIG_KEY_APU_GPU_PRIORITY_AT_START: u32 = 1 << 21;
 
 const INTERNAL_RESOLUTION_KEY: &str = "unreal_internal_resolution";
 const INTERNAL_RESOLUTION_PER_GAME_KEY: &str = "unreal_internal_resolution_per_game";
@@ -113,6 +115,8 @@ pub struct Settings {
     pub auto_game_dvr_off: bool,
     pub auto_power_profile: bool,
     pub auto_engine_presets: bool,
+    // F3: true when the last APU mode chosen was GPU-PRIORITY; the daemon applies it at start-up.
+    pub apu_gpu_priority_at_start: bool,
     // 0 = off; otherwise 50..=100 percent, written to Engine.ini only with `auto_engine_presets`.
     pub unreal_internal_resolution: u32,
     // I1 per game: (exe name, 0 = off or 50..=100 percent); the entry for the running game beats the global value.
@@ -139,6 +143,7 @@ impl Default for Settings {
             auto_game_dvr_off: false,
             auto_power_profile: false,
             auto_engine_presets: false,
+            apu_gpu_priority_at_start: false,
             unreal_internal_resolution: 0,
             unreal_internal_resolution_per_game: Vec::new(),
             unreal_resolution_upscaler: ResolutionUpscaler::Fxaa,
@@ -216,7 +221,7 @@ struct BoolKey {
     set: fn(&mut Settings, bool),
 }
 
-const BOOL_KEYS: [BoolKey; 6] = [
+const BOOL_KEYS: [BoolKey; 7] = [
     BoolKey {
         key: "restrict_game_cpu_sets",
         bit: VF_CONFIG_KEY_RESTRICT_GAME_CPU_SETS,
@@ -235,6 +240,13 @@ const BOOL_KEYS: [BoolKey; 6] = [
     BoolKey { key: "auto_power_profile", bit: VF_CONFIG_KEY_AUTO_POWER_PROFILE, get: |s| s.auto_power_profile, set: |s, b| s.auto_power_profile = b },
     // F2.3
     BoolKey { key: "auto_engine_presets", bit: VF_CONFIG_KEY_AUTO_ENGINE_PRESETS, get: |s| s.auto_engine_presets, set: |s, b| s.auto_engine_presets = b },
+    // F3
+    BoolKey {
+        key: "apu_gpu_priority_at_start",
+        bit: VF_CONFIG_KEY_APU_GPU_PRIORITY_AT_START,
+        get: |s| s.apu_gpu_priority_at_start,
+        set: |s, b| s.apu_gpu_priority_at_start = b,
+    },
 ];
 const GAME_EXES_KEY: &str = "custom_game_exes";
 const MEMORY_KEY: &str = "memory";
@@ -834,6 +846,23 @@ mod tests {
     }
 
     #[test]
+    fn the_remembered_apu_mode_is_false_when_absent_and_survives_a_save_and_load() {
+        for text in ["", "{}", "{\"version\": 1}"] {
+            assert!(!load(text.as_bytes()).settings.apu_gpu_priority_at_start, "{text:?}");
+        }
+        let l = load(b"{\"version\": 1, \"apu_gpu_priority_at_start\": true}");
+        assert_eq!((l.settings.apu_gpu_priority_at_start, l.status), (true, 0));
+        let mut s = defaults();
+        s.apu_gpu_priority_at_start = true;
+        let saved = save(b"", &s).unwrap();
+        assert!(saved.contains("\"apu_gpu_priority_at_start\": true"), "{saved}");
+        assert!(load(saved.as_bytes()).settings.apu_gpu_priority_at_start);
+        s.apu_gpu_priority_at_start = false;
+        let back = save(saved.as_bytes(), &s).unwrap();
+        assert!(!load(back.as_bytes()).settings.apu_gpu_priority_at_start);
+    }
+
+    #[test]
     fn an_auto_key_of_the_wrong_type_is_rejected_and_stays_off() {
         for (key, bit) in [
             ("auto_vram_reporting", VF_CONFIG_KEY_AUTO_VRAM_REPORTING),
@@ -841,6 +870,7 @@ mod tests {
             ("auto_game_dvr_off", VF_CONFIG_KEY_AUTO_GAME_DVR_OFF),
             ("auto_power_profile", VF_CONFIG_KEY_AUTO_POWER_PROFILE),
             ("auto_engine_presets", VF_CONFIG_KEY_AUTO_ENGINE_PRESETS),
+            ("apu_gpu_priority_at_start", VF_CONFIG_KEY_APU_GPU_PRIORITY_AT_START),
         ] {
             for bad in ["\"yes\"", "1", "null"] {
                 let l = load(format!("{{\"version\": 1, \"{key}\": {bad}}}").as_bytes());
