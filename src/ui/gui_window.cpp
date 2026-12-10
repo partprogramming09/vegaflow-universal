@@ -290,11 +290,14 @@ void ApplyCadence(HWND hwnd, GuiWindowState* state) {
     }
 }
 
+// F3c: set once the close has begun (WM_CLOSE accepted, WM_ENDSESSION, WM_DESTROY): no new dialog may open after it.
+bool g_closing = false;
+
 // F6.4c: what the connected daemon says is pending, one dialog each, once per session; only while the window is visible and
 // no other dialog is open (the next tick tries again).
 void ShowStartupNotices(HWND hwnd, GuiWindowState* state) {
-    if (!state->callbacks.on_TakeStartupNotice || !state->shown) return;
-    while (!ui::ChoiceDialogOpen()) {
+    if (!state->callbacks.on_TakeStartupNotice || !state->shown || g_closing) return;
+    while (!ui::ChoiceDialogOpen() && !g_closing) {
         const auto notice = state->callbacks.on_TakeStartupNotice();
         if (!notice) return;
         std::wstring body; // an EDIT control breaks lines on CR LF
@@ -839,10 +842,20 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             // E2.7: closing does not undo anything, so with changes in force the window asks first (session/gui_flow.hpp).
             if (!state) break;
             if (state->callbacks.on_RemoteCloseQuery) { // F6.4c: the pipe GUI asks about the daemon, not about its own changes
-                if (ui::ChoiceDialogOpen()) return 0;
+                if (ui::ChoiceDialogOpen()) { // F3c: not silent; the open dialog comes to the front
+                    ui::RaiseOpenChoiceDialog();
+                    return 0;
+                }
                 const session::CloseMode mode = state->callbacks.on_RemoteCloseQuery() == session::remote::CloseDecision::GiveBackAndClose
                                                     ? session::CloseMode::GiveBackAndShutdown
                                                     : session::CloseMode::Keep;
+                g_closing = true;
+                // F3a: the close may wait seconds on the daemon; hide the window and its tray icon first so it never looks frozen.
+                ShowWindow(hwnd, SW_HIDE);
+                if (state->tray_registered) {
+                    Shell_NotifyIconW(NIM_DELETE, &state->nid);
+                    state->tray_registered = false;
+                }
                 if (state->callbacks.on_RemoteCloseRun) state->callbacks.on_RemoteCloseRun(mode, false);
                 DestroyWindow(hwnd);
                 return 0;
@@ -852,6 +865,7 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             const session::CloseStep step = state->close_flow.OnClose(history, &question);
             if (step == session::CloseStep::Ignore) return 0;
             if (step == session::CloseStep::Close) {
+                g_closing = true;
                 DestroyWindow(hwnd);
                 return 0;
             }
@@ -868,6 +882,7 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             if (state->close_flow.OnChoice(choice, [&] {
                     if (state->callbacks.on_RestoreAllDefaults) state->callbacks.on_RestoreAllDefaults();
                 })) {
+                g_closing = true;
                 DestroyWindow(hwnd);
             }
             return 0;
@@ -886,12 +901,17 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
 
         case WM_ENDSESSION: {
             if (wParam == TRUE) {
+                g_closing = true;
+                ui::CancelOpenChoiceDialogs(); // F3b: their own message loops would otherwise outlive the window
+                // Windows gives a few seconds: keep the changes (the daemon has its own way back when it stops).
+                if (state && state->callbacks.on_RemoteCloseQuery && state->callbacks.on_RemoteCloseRun) state->callbacks.on_RemoteCloseRun(session::CloseMode::Keep, false);
                 DestroyWindow(hwnd);
             }
             return 0;
         }
 
         case WM_DESTROY: {
+            g_closing = true;
             if (state) {
                 KillTimer(hwnd, TIMER_TELEMETRY_ID);
                 KillTimer(hwnd, TIMER_PAD_ID);
