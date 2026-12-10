@@ -892,6 +892,9 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
 
         case WM_ENDSESSION: {
             if (wParam == TRUE) {
+                ui::CancelOpenChoiceDialogs(); // F3b: their own message loops would otherwise outlive the window
+                // Windows gives a few seconds: keep the changes (the daemon has its own way back when it stops).
+                if (state && state->callbacks.on_RemoteCloseQuery && state->callbacks.on_RemoteCloseRun) state->callbacks.on_RemoteCloseRun(session::CloseMode::Keep, false);
                 DestroyWindow(hwnd);
             }
             return 0;
