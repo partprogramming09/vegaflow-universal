@@ -10,7 +10,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - The window starts the daemon by itself through the scheduled task `VegaFlow` that the installer always registers, with no UAC prompt; `-Autostart` only adds the logon trigger. Without the task, the window falls back to the UAC prompt.
-- Closing the window stops the daemon and gives everything back, without asking.
+- Closing the window stops the daemon and gives everything back, without asking, also when the daemon is still starting (the window waits up to 5 s for it).
 
 ## [0.4.0] - 2026-12-10
 
