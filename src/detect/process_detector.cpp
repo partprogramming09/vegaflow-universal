@@ -1,4 +1,5 @@
 #include "detect/process_detector.hpp"
+#include "detect/ttl_cache.hpp"
 
 #include <tlhelp32.h>
 #include <algorithm>
@@ -65,7 +66,7 @@ bool QueryProcessImageAndTime(uint32_t pid, std::wstring& out_full_path, uint64_
     return true;
 }
 
-bool HasActiveAntiCheatService() {
+bool QueryAntiCheatServiceRunning() {
     static const wchar_t* const kAcServices[] = {
         L"EasyAntiCheat",
         L"EasyAntiCheat_EOS",
@@ -96,6 +97,12 @@ bool HasActiveAntiCheatService() {
     }
     CloseServiceHandle(scm);
     return found;
+}
+
+// A sweep inspects many PIDs: the Service Control Manager is opened once per ttl, not once per PID.
+bool HasActiveAntiCheatService() {
+    static TtlBoolCache cache(std::chrono::seconds(2));
+    return cache.Get(TtlBoolCache::Clock::now(), QueryAntiCheatServiceRunning);
 }
 
 HWND FindPrimaryGameWindow(uint32_t pid) {

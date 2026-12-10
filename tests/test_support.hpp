@@ -228,5 +228,6 @@ void Test215();  // F2 EffectivePowerModeText: the words for the effective power
 void Test216();  // F3 heat line of the session report: counts -> verdict -> words (pure)
 void Test203();  // F6.5 a stored status proves the link: no "Conectando" banner over data (pure)
 void Test144();  // F4.2 memory tab model, thread-map selection and sidebar order
+void Test218();  // anti-cheat service lookup cache: one query per ttl, injected clock (pure)
 
 } // namespace vftest
