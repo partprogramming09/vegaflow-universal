@@ -36,7 +36,7 @@ The figures come from PresentMon, with their method and limits, in [`docs/measur
 
 ## Install
 
-The `VegaFlow-0.3.3-win-x64.zip` package holds the daemon and two PowerShell scripts. It is built with `scripts/build/package.sh`. Unzip it and, in PowerShell as administrator, from the unzipped folder:
+The `VegaFlow-0.4.0-win-x64.zip` package holds the daemon and two PowerShell scripts. It is built with `scripts/build/package.sh`. Unzip it and, in PowerShell as administrator, from the unzipped folder:
 
 | Command | What it does |
 | --- | --- |
@@ -53,7 +53,7 @@ The program runs on Windows only. It is built with MinGW-w64 g++ 13+ and cargo w
 
 | Command | Where | Last real result |
 | --- | --- | --- |
-| `powershell -ExecutionPolicy Bypass -File .\scripts\build\build.ps1 -RunTests` | Windows | builds the daemon and runs the C++ suite: `TEST RESULTS: 642 PASSED, 0 FAILED` (2026-12-05, laptop, 0.3.3) |
+| `powershell -ExecutionPolicy Bypass -File .\scripts\build\build.ps1 -RunTests` | Windows | builds the daemon and runs the C++ suite: `TEST RESULTS: 648 PASSED, 0 FAILED` (2026-12-10, laptop, 0.4.0) |
 | `cargo test --manifest-path rust/vegaflow-core/Cargo.toml` | any OS | 359 passed, 0 failed (2026-12-05, macOS) |
 | `bash scripts/ci/check_layers.sh` | any OS | `[OK] layers respected (523 includes checked)` |
 | `pnpm install && pnpm docs:build` | any OS | builds this documentation as a site |
