@@ -26,6 +26,8 @@ int ShowChoiceDialog(HWND owner, const std::wstring& title, const std::wstring& 
 bool ChoiceDialogOpen();
 // Marks every open dialog as cancelled (result = its `cancel_result`) so its loop returns; the session is ending.
 void CancelOpenChoiceDialogs();
+// Brings the open dialog to the front and flashes it (a close asked while it is open).
+void RaiseOpenChoiceDialog();
 // Plain Unicode text on the clipboard; the person's own clipboard is emptied only when there is something to put in it.
 bool CopyTextToClipboard(HWND owner, const std::wstring& text);
 

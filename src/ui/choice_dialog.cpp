@@ -110,6 +110,13 @@ void CancelOpenChoiceDialogs() {
     }
 }
 
+void RaiseOpenChoiceDialog() {
+    if (g_dialogs.empty() || !g_dialogs.back()->dlg) return;
+    HWND dlg = g_dialogs.back()->dlg;
+    SetForegroundWindow(dlg);
+    FlashWindow(dlg, TRUE);
+}
+
 bool CopyTextToClipboard(HWND owner, const std::wstring& text) {
     if (text.empty()) return false;
     const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
