@@ -121,7 +121,8 @@ Io Finish(HANDLE pipe, HANDLE event, HANDLE stop, OVERLAPPED& ov, BOOL started, 
         *err = GetLastError();
         if (*err != ERROR_IO_PENDING) return *err == ERROR_MORE_DATA ? Io::Done : Io::Failed;
         const HANDLE waits[2] = {event, stop};
-        const DWORD woke = WaitForMultipleObjects(2, waits, FALSE, Remaining(deadline));
+        // A null stop handle (CreateEventW failed) would make the wait fail: wait on the I/O event alone.
+        const DWORD woke = WaitForMultipleObjects(stop ? 2 : 1, waits, FALSE, Remaining(deadline));
         if (woke != WAIT_OBJECT_0) {
             CancelIoEx(pipe, &ov);
             GetOverlappedResult(pipe, &ov, n, TRUE);
@@ -148,7 +149,7 @@ struct IpcPipeClient::Impl {
     uint32_t next_id = 0;
     std::atomic<bool> is_connected{false};
 
-    bool Cancelled() const { return WaitForSingleObject(stop_event.get(), 0) == WAIT_OBJECT_0; }
+    bool Cancelled() const { return stop_event && WaitForSingleObject(stop_event.get(), 0) == WAIT_OBJECT_0; }
     static IpcStatus CancelledStatus() { return Failure(IpcClientError::Broken, "cancelled"); }
 
     uint64_t Now() const { return options.clock ? options.clock() : GetTickCount64(); }
@@ -220,7 +221,8 @@ struct IpcPipeClient::Impl {
         if (!backoff.MayAttempt(now)) {
             const uint64_t wait = backoff.WaitMs(now);
             if (wait > Remaining(deadline)) return last_failure.ok ? Failure(IpcClientError::Broken, "reconnect pending") : last_failure;
-            if (WaitForSingleObject(stop_event.get(), static_cast<DWORD>(wait)) == WAIT_OBJECT_0) return CancelledStatus();
+            if (!stop_event) Sleep(static_cast<DWORD>(wait)); // no stop event to wait on: plain sleep
+            else if (WaitForSingleObject(stop_event.get(), static_cast<DWORD>(wait)) == WAIT_OBJECT_0) return CancelledStatus();
         }
         IpcStatus st = ConnectOnce(deadline);
         if (!st.ok && st.detail == "cancelled") return st; // a cancellation is not a connection failure: no back-off
