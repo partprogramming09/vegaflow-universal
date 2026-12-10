@@ -40,6 +40,12 @@ public static class Wheel {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    // Pid of the window under (x, y): the wheel goes there, not to the foreground window.
+    public static uint PidAt(int x, int y) {
+        POINT p; p.X = x; p.Y = y; uint pid; GetWindowThreadProcessId(WindowFromPoint(p), out pid); return pid;
+    }
     public static uint Turn(int delta) {
         INPUT[] i = new INPUT[1];
         i[0].type = 0;               // INPUT_MOUSE
@@ -59,6 +65,7 @@ if ($fgPid -ne $gui.Id) {
 if ($fgPid -ne $gui.Id) { throw "La ventana en primer plano no es de la GUI (pid $fgPid): no se envia nada." }
 $r = New-Object Wheel+RECT
 $null = [Wheel]::GetWindowRect($h, [ref]$r)
+if (($r.R - $r.L) -lt 400) { throw 'La ventana de la GUI es demasiado estrecha para apuntar al contenido.' }
 # The sidebar takes the left ~310 px; aim at the middle of what is right of it.
 $x = [int](($r.L + 320 + $r.R) / 2); $y = [int](($r.T + $r.B) / 2)
 $null = [Wheel]::SetCursorPos($x, $y)
@@ -67,6 +74,9 @@ $sent = 0
 $dir = 'C:\ProgramData\VegaFlow\screens'
 $w = $r.R - $r.L; $hh = $r.B - $r.T
 for ($k = 0; $k -lt $Count; $k++) {
+    # Re-check every notch: another window may have taken the focus or covered the pointer.
+    $h = [Wheel]::GetForegroundWindow(); $null = [Wheel]::GetWindowThreadProcessId($h, [ref]$fgPid)
+    if ($fgPid -ne $gui.Id -or [Wheel]::PidAt($x, $y) -ne $gui.Id) { throw "La GUI dejo de estar en primer plano o bajo el puntero tras $sent pasos: se para." }
     $sent += [Wheel]::Turn($Delta)
     if ($k -lt $Frames) {
         # No pause: grab what the screen shows a few ms after the notch, before the window settles.
