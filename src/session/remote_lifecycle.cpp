@@ -48,6 +48,7 @@ bool OrderPacer::ShouldRetry(const ipc::Response& response, bool already_retried
 
 void DaemonLifecycle::Observe(bool link_up, std::optional<LinkFailure> failure, uint64_t now_ms) {
     if (link_up) {
+        auto_done_ = true; // the daemon is up (or was when the window opened): nothing to start on its own
         state_ = DaemonState::Connected;
         deadline_ms_.reset();
         launch_failed_ = false;
@@ -68,9 +69,15 @@ void DaemonLifecycle::Observe(bool link_up, std::optional<LinkFailure> failure, 
 bool DaemonLifecycle::BeginActivate() {
     if (ButtonLabel().empty()) return false;
     state_ = DaemonState::Launching;
+    auto_done_ = true;
     deadline_ms_.reset(); // the wait starts when the launcher reports Started, not while the UAC prompt is open
     launch_failed_ = false;
     return true;
+}
+
+bool DaemonLifecycle::ShouldAutoActivate(bool observe_only) {
+    if (observe_only || auto_done_) return false;
+    return BeginActivate(); // marks auto_done_ itself: a second call is always false
 }
 
 void DaemonLifecycle::OnLaunchResult(ports::LaunchOutcome outcome, uint64_t now_ms) {
@@ -104,9 +111,10 @@ std::string DaemonLifecycle::ButtonLabel() const {
 // ---- Closing ----------------------------------------------------------------------------------------------------------
 
 CloseDecision DecideClose(bool daemon_connected, const GuiPrefs& prefs) {
-    if (!daemon_connected) return CloseDecision::CloseNow;
-    if (!prefs.close) return CloseDecision::Ask;
-    return *prefs.close == CloseMode::Keep ? CloseDecision::KeepAndClose : CloseDecision::GiveBackAndClose;
+    (void)prefs;
+    // The user's decision (2026-12-10): closing the window always stops the daemon and gives everything back, so an old saved
+    // close=keep no longer applies.
+    return daemon_connected ? CloseDecision::GiveBackAndClose : CloseDecision::CloseNow;
 }
 
 OrderBuild BuildShutdown(bool revert_all) { return MakeOrder(ipc::Op::ShutdownDaemon, ipc::FlagArgs{revert_all}); }

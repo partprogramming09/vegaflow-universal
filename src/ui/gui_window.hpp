@@ -118,7 +118,7 @@ struct GuiCallbacks {
     std::function<GuiDashboardData()> on_PollTelemetry;
     // F6.4c, pipe GUI only (all null in the plain --gui, which keeps its own close dialog):
     std::function<std::string()> on_ActivateDaemon;                      // the "Activar" button: one UAC launch attempt; answers a sentence
-    std::function<session::remote::CloseDecision()> on_RemoteCloseQuery; // WM_CLOSE: close, ask, or follow the remembered choice
+    std::function<session::remote::CloseDecision()> on_RemoteCloseQuery; // WM_CLOSE: close now, or give everything back and shut the daemon down (never asks)
     std::function<void(session::CloseMode mode, bool remember)> on_RemoteCloseRun; // runs the choice (and saves it when `remember`)
     std::function<std::optional<session::remote::StartupNotice>()> on_TakeStartupNotice;      // next start-up notice not shown yet
     std::function<std::string(const session::remote::NoticeChoice&)> on_AnswerStartupNotice;  // sends the order behind the button

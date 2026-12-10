@@ -381,6 +381,16 @@ int RunGuiRemoteMode() {
         const std::wstring prefs_path = LocalPrefPath(L"gui_prefs");
         R::StartupNoticeTracker notices;
 
+        // One launch attempt on a short-lived thread (a UAC prompt blocks); the answer goes back to the lifecycle. The caller has
+        // already called BeginActivate (a click) or ShouldAutoActivate (the window's own attempt on opening).
+        auto start_launch = [launch] {
+            std::thread([launch] {
+                WindowsDaemonLauncher launcher;
+                const ports::LaunchOutcome outcome = launcher.Launch();
+                std::lock_guard<std::mutex> l(launch->m);
+                launch->lifecycle.OnLaunchResult(outcome, NowMs());
+            }).detach();
+        };
         IdleVram idle_vram;
         GuiCallbacks cb;
         cb.on_PollTelemetry = [&]() -> GuiDashboardData {
@@ -395,30 +405,29 @@ int RunGuiRemoteMode() {
                 d.system_info = LocalSystemInfo(*local_info); // Equipo / Requisitos are the machine's own facts: no daemon needed
             }
             d.last_action_status = cache.StatusLine(now);
+            bool auto_launch = false;
             {
                 std::lock_guard<std::mutex> l(launch->m);
                 launch->lifecycle.Observe(cache.LinkUp(), cache.LinkDownReason(), now);
+                // The window opened without a daemon: one automatic attempt (task first, UAC only as fallback). --observe cannot
+                // reach this window (the CLI rejects --gui --observe), so observe_only is always false here.
+                auto_launch = launch->lifecycle.ShouldAutoActivate(false);
                 d.daemon_action_label = launch->lifecycle.ButtonLabel();
                 const std::string message = launch->lifecycle.Message();
                 // The banner already says "no está activo"; the states after a click say more (activating, cancelled, no answer).
                 if (!cache.LinkUp() && !message.empty() && message != R::kDaemonInactive) d.last_action_status = message;
             }
+            if (auto_launch) start_launch();
             return d;
         };
         cb.on_NoteStatus = [&](const std::string& s) { cache.Note(s, NowMs()); };
 
-        // F6.4c: one click = one UAC launch on a short-lived thread (the prompt blocks); the answer goes back to the lifecycle.
-        cb.on_ActivateDaemon = [&]() -> std::string {
+        cb.on_ActivateDaemon = [&, start_launch]() -> std::string {
             {
                 std::lock_guard<std::mutex> l(launch->m);
                 if (!launch->lifecycle.BeginActivate()) return R::kDaemonLaunching;
             }
-            std::thread([launch] {
-                WindowsDaemonLauncher launcher;
-                const ports::LaunchOutcome outcome = launcher.LaunchElevated();
-                std::lock_guard<std::mutex> l(launch->m);
-                launch->lifecycle.OnLaunchResult(outcome, NowMs());
-            }).detach();
+            start_launch();
             return R::kDaemonLaunching;
         };
         cb.on_RemoteCloseQuery = [&] { return R::DecideClose(cache.LinkUp(), session::LoadGuiPrefs(file_system, prefs_path)); };
