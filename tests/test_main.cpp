@@ -266,6 +266,7 @@ int main() {
         {217, vftest::Test217},  // the daemon task is started only when its action is this exe with --daemon
         {218, vftest::Test218},  // anti-cheat service lookup cache: one query per ttl (pure)
         {219, vftest::Test219},  // F3e status bar layout never overlaps or goes negative (pure)
+        {220, vftest::Test220},  // V1 visible part of a screen control (pure)
     };
     for (const auto& [number, run] : tests) {
         try {

@@ -10,6 +10,7 @@
 #include "ui/history_view.hpp"
 #include "ui/home_view.hpp"
 #include "ui/memory_view.hpp"
+#include "ui/clip_layout.hpp"
 #include "ui/native_controls.hpp"
 #include "ui/status_bar_layout.hpp"
 #include "ui/sidebar_view.hpp"
@@ -163,9 +164,7 @@ void ClipScreenControls(HWND hwnd, GuiWindowState* state) {
             RECT r{};
             GetWindowRect(child, &r);
             MapWindowPoints(nullptr, c->parent, reinterpret_cast<POINT*>(&r), 2);
-            RECT vis{};
-            if (!IntersectRect(&vis, &r, &c->content)) vis = {0, 0, 0, 0};
-            else OffsetRect(&vis, -r.left, -r.top);
+            const RECT vis = ui::VisiblePartOf(r, c->content);
             RECT have{};
             const int kind = GetWindowRgnBox(child, &have);
             if (kind != ERROR && kind != NULLREGION && EqualRect(&have, &vis)) return TRUE;
@@ -697,18 +696,35 @@ LRESULT CALLBACK DashboardWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
             if (state && item && item->CtlType == ODT_BUTTON) {
                 if (IsStatusButtonId(static_cast<int>(item->CtlID))) { StatusBarDrawItem(item, state); return TRUE; }
                 if (ui::SidebarViewOwnsId(static_cast<int>(item->CtlID))) { ui::SidebarViewDrawItem(item, state); return TRUE; }
-                if (ui::MemoryViewOwnsId(static_cast<int>(item->CtlID))) { ui::MemoryViewDrawItem(item, state); return TRUE; }
-                if (static_cast<int>(item->CtlID) >= ui::kHomeEquipmentId) ui::HomeViewDrawItem(item, state);
+                // V1: WS_EX_COMPOSITED paints children into one buffer that ignores their window regions, so a screen
+                // control must clip its own drawing to the part inside the content area (or skip it when none is).
+                RECT placed{};
+                GetWindowRect(item->hwndItem, &placed);
+                MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&placed), 2);
+                const RECT vis = ui::VisiblePartOf(placed, ui::ScreenContentRect(hwnd));
+                if (IsRectEmpty(&vis)) return TRUE;
+                const int saved = SaveDC(item->hDC);
+                IntersectClipRect(item->hDC, vis.left, vis.top, vis.right, vis.bottom);
+                if (ui::MemoryViewOwnsId(static_cast<int>(item->CtlID))) ui::MemoryViewDrawItem(item, state);
+                else if (static_cast<int>(item->CtlID) >= ui::kHomeEquipmentId) ui::HomeViewDrawItem(item, state);
                 else if (static_cast<int>(item->CtlID) >= ui::kGamesRowBaseId) ui::GamesViewDrawItem(item, state);
                 else if (static_cast<int>(item->CtlID) == ui::kRequirementsBackId) ui::RequirementsViewDrawItem(item, state);
                 else if (static_cast<int>(item->CtlID) >= ui::kProgKindBaseId) ui::ProgramsViewDrawItem(item, state);
                 else if (static_cast<int>(item->CtlID) >= ui::kConfigResetId) ui::ConfigViewDrawItem(item, state);
                 else if (static_cast<int>(item->CtlID) >= ui::kHistoryRestoreAllId) ui::HistoryViewDrawItem(item, state);
                 else ui::SettingsViewDrawItem(item, state);
+                RestoreDC(item->hDC, saved);
                 return TRUE;
             }
             break;
         }
+
+        case WM_CTLCOLORBTN:
+            // V1: an owner-drawn button erases with this brush before WM_DRAWITEM, and under WS_EX_COMPOSITED that erase
+            // ignores the window region; a hollow brush leaves the status bar visible under the clipped part.
+            if ((GetWindowLongPtrW(reinterpret_cast<HWND>(lParam), GWL_STYLE) & BS_TYPEMASK) == BS_OWNERDRAW)
+                return reinterpret_cast<LRESULT>(GetStockObject(NULL_BRUSH));
+            break;
 
         case WM_CTLCOLOREDIT: {
             if (state) return ui::ConfigViewColorEdit(reinterpret_cast<HDC>(wParam), state);
