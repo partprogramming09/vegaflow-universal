@@ -333,7 +333,13 @@ Check 'MPO devuelto a como estaba' ((Get-Overlay) -eq $before.Overlay) "antes: $
 Check 'el daemon ya no está' (-not (Test-Path $exe))
 Check 'config.json se conservó' ((Test-Path $cfg) -and ((Get-Content $cfg -Raw) -match '2222'))
 Check 'RegBackup quedó vacío' (@(Get-ChildItem 'HKLM:\SOFTWARE\VegaFlow\RegBackup' -ErrorAction SilentlyContinue).Count -eq 0)
-Check 'no queda entrada, acceso ni tarea' (-not (Get-State).Key -and -not (Get-State).Shortcut -and -not (Get-State).DesktopShortcut -and -not (Get-State).Task)
+if ($Shell) {
+    Check 'no queda entrada, acceso ni tarea' (-not (Get-State).Key -and -not (Get-State).Shortcut -and -not (Get-State).DesktopShortcut -and -not (Get-State).Task)
+} else {
+    # -NoShell never touches them: a real install on the test machine keeps its own entry and shortcuts.
+    $now = Get-State
+    Check 'entrada, acceso y tarea como estaban' ($now.Key -eq $before.Key -and $now.Shortcut -eq $before.Shortcut -and $now.DesktopShortcut -eq $before.DesktopShortcut -and $now.Task -eq $before.Task)
+}
 
 Write-Host '8. Instalar sobre la carpeta que dejó -KeepConfig, y desinstalar del todo'
 $r = Invoke-Pkg $install (@('-InstallDir', $InstallDir) + $shellArg)
