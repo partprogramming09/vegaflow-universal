@@ -11,6 +11,7 @@
 #include "ui/home_view.hpp"
 #include "ui/memory_view.hpp"
 #include "ui/native_controls.hpp"
+#include "ui/status_bar_layout.hpp"
 #include "ui/sidebar_view.hpp"
 #include "session/sidebar_nav.hpp"
 #include "ui/settings_view.hpp"
@@ -110,9 +111,13 @@ void StatusBarPlace(HWND hwnd, GuiWindowState* state) {
     const bool daemon_button = !state->data.daemon_action_label.empty();
     const int top = rc.bottom - 26;
     const int h = 20;
-    SetWindowPos(g_status_apu_btn, nullptr, rc.right - 460, top, 165, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    if (daemon_button) SetWindowPos(g_status_daemon_btn, nullptr, rc.right - 630, top, 155, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    else ShowWindow(g_status_daemon_btn, SW_HIDE);
+    const ui::StatusBarLayout plan = ui::PlanStatusBar(rc.right, daemon_button);
+    const auto put = [&](HWND btn, const ui::StatusSpan& span) {
+        if (span.visible) SetWindowPos(btn, nullptr, span.left, top, span.right - span.left, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        else ShowWindow(btn, SW_HIDE);
+    };
+    put(g_status_apu_btn, plan.apu);
+    put(g_status_daemon_btn, plan.daemon);
 }
 
 // Names, visibility and place of the status-bar buttons, and their Tab position: last, after the screen's own controls.
@@ -314,10 +319,13 @@ void PaintDashboard(HDC hdcMem, const RECT& rcClient, GuiWindowState* state) {
     // F6.4c: with no daemon the bar offers to start it, between the text and the APU button. Both buttons are native
     // controls placed by StatusBarSync.
     const bool daemon_button = !state->data.daemon_action_label.empty();
-    RECT rcStatus = { 32, rcClient.bottom - 24, rcClient.right - (daemon_button ? 640 : 470), rcClient.bottom - 4 };
-    DrawTextRect(hdcMem, rcStatus, statusText, CLR_TEXT_TITLE, state->hFontSmall, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    const ui::StatusBarLayout plan = ui::PlanStatusBar(rcClient.right, daemon_button);
+    if (plan.text.visible) {
+        RECT rcStatus = { plan.text.left, rcClient.bottom - 24, plan.text.right, rcClient.bottom - 4 };
+        DrawTextRect(hdcMem, rcStatus, statusText, CLR_TEXT_TITLE, state->hFontSmall, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
 
-    DrawTextAt(hdcMem, rcClient.right - 280, rcClient.bottom - 23, L"VegaFlow Universal | Win32 GDI", CLR_TEXT_MUTED, state->hFontSmall);
+    if (plan.brand.visible) DrawTextAt(hdcMem, plan.brand.left, rcClient.bottom - 23, L"VegaFlow Universal | Win32 GDI", CLR_TEXT_MUTED, state->hFontSmall);
 }
 
 // =============================================================================

@@ -264,6 +264,7 @@ int main() {
         {215, vftest::Test215},  // F2 effective power mode words (pure)
         {216, vftest::Test216},  // F3 heat line of the session report (pure)
         {217, vftest::Test217},  // the daemon task is started only when its action is this exe with --daemon
+        {218, vftest::Test218},  // F3e status bar layout never overlaps or goes negative (pure)
     };
     for (const auto& [number, run] : tests) {
         try {
