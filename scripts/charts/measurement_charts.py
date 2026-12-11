@@ -502,23 +502,24 @@ def chart_dxvk():
 
 
 def chart_endfield():
-    # Interleaved ABBA with the game already open: daemon off (A) and on (B), three 90 s captures each.
+    # Two interleaved ABBA jobs with the game already open: no load (3 x 90 s) and Chrome load (5 x 120 s).
     runs = list(csv.DictReader(open(MEAS / "assets/2026-12-11-endfield/summary.csv")))
 
     def rows(key):
         out = []
-        for cond, label, color in (("off", "Sin VegaFlow", GRAY), ("on", "Con VegaFlow", BLUE)):
-            v = [float(r[key]) for r in runs if r["condition"] == cond]
-            out.append(row(label, statistics.mean(v), min(v), max(v), color))
+        for load, load_label in (("none", "Sin carga"), ("chrome", "Con Chrome")):
+            for cond, label, color in (("off", "sin VegaFlow", GRAY), ("on", "con VegaFlow", BLUE)):
+                v = [float(r[key]) for r in runs if r["load"] == load and r["condition"] == cond]
+                out.append(row(f"{load_label}, {label}", statistics.mean(v), min(v), max(v), color))
         return out
-    fig, ((a1, a2),) = make_fig("Arknights: Endfield sin carga de fondo: VegaFlow deja los FPS igual (32,2) y el 1 % Low "
-                             "sube un 2 %, dentro del ruido", 2.6, ncols=2)
-    panel(a1, rows("avg_fps"), "FPS medio (3 × 90 s; bigote: rango)", xmax=40)
+    fig, ((a1, a2),) = make_fig("Arknights: Endfield: sin carga VegaFlow no cambia nada; con Chrome de fondo "
+                             "sube los FPS de 15,1 a 26,6 (+75 %)", 3.4, ncols=2)
+    panel(a1, rows("avg_fps"), "FPS medio (bigote: rango)", xmax=40)
     panel(a2, rows("fps_1pct_low"), "1 % Low", xmax=40)
     hide_ylabels(a2)
     finish(fig, "endfield-ab.png",
-           "2026-12-11 · Arknights: Endfield (Unity, anti-cheat ACE), personaje quieto, Legacy Flip, sin carga de fondo, "
-           "daemon 0.5.0 · fuente: assets/2026-12-11-endfield/.")
+           "2026-12-11 · Arknights: Endfield (Unity, DirectX 11, anti-cheat ACE), personaje quieto, Legacy Flip, "
+           "daemon 0.5.0; sin carga 3 × 90 s, con Chrome (6 workers) 5 × 120 s · fuente: assets/2026-12-11-endfield/.")
 
 
 if __name__ == "__main__":

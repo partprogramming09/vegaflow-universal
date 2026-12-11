@@ -1,7 +1,17 @@
-label,condition,order,frames,avg_fps,fps_1pct_low,fps_0_1pct_low,frametime_stddev_ms,present_mode
-endf1-off-d3d12-1,off,1,2736,32.21,26.45,24.9,1.253,Hardware: Legacy Flip
-endf1-on-d3d12-1,on,2,2732,32.16,25.83,23.81,1.342,Hardware: Legacy Flip
-endf1-on-d3d12-2,on,3,2744,32.3,27.15,25.79,1.059,Hardware: Legacy Flip
-endf1-off-d3d12-2,off,4,2724,32.07,25.85,24.08,1.279,Hardware: Legacy Flip
-endf1-off-d3d12-3,off,5,2740,32.26,26.13,21.65,1.191,Hardware: Legacy Flip
-endf1-on-d3d12-3,on,6,2738,32.22,27.17,25.89,1.106,Hardware: Legacy Flip
+label,load,condition,order,frames,avg_fps,fps_1pct_low,fps_0_1pct_low,frametime_stddev_ms,present_mode
+endf1-off-d3d12-1,none,off,1,2736,32.21,26.45,24.9,1.253,Hardware: Legacy Flip
+endf1-on-d3d12-1,none,on,2,2732,32.16,25.83,23.81,1.342,Hardware: Legacy Flip
+endf1-on-d3d12-2,none,on,3,2744,32.3,27.15,25.79,1.059,Hardware: Legacy Flip
+endf1-off-d3d12-2,none,off,4,2724,32.07,25.85,24.08,1.279,Hardware: Legacy Flip
+endf1-off-d3d12-3,none,off,5,2740,32.26,26.13,21.65,1.191,Hardware: Legacy Flip
+endf1-on-d3d12-3,none,on,6,2738,32.22,27.17,25.89,1.106,Hardware: Legacy Flip
+endf3-off-d3d11-1,chrome,off,1,1752,15.24,13.29,12.71,1.89,Hardware: Legacy Flip
+endf3-on-d3d11-1,chrome,on,2,3022,26.29,20.64,19.31,2.576,Hardware: Legacy Flip
+endf3-on-d3d11-2,chrome,on,3,3042,26.46,20.08,18.6,2.549,Hardware: Legacy Flip
+endf3-off-d3d11-2,chrome,off,4,1705,14.84,12.56,11.91,3.588,Hardware: Legacy Flip
+endf3-off-d3d11-3,chrome,off,5,1760,15.31,13.37,13,1.476,Hardware: Legacy Flip
+endf3-on-d3d11-3,chrome,on,6,3099,26.96,22.04,19.5,1.769,Hardware: Legacy Flip
+endf3-on-d3d11-4,chrome,on,7,3072,26.72,20.69,19.43,2.38,Hardware: Legacy Flip
+endf3-off-d3d11-4,chrome,off,8,1733,15.09,13.18,12.68,1.54,Hardware: Legacy Flip
+endf3-off-d3d11-5,chrome,off,9,1748,15.21,12.92,11.83,3.057,Hardware: Legacy Flip
+endf3-on-d3d11-5,chrome,on,10,3037,26.41,20.41,18.41,2.617,Hardware: Legacy Flip
