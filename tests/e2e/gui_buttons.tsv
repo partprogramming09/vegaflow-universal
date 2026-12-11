@@ -1,0 +1,65 @@
+pestaña	automation_id	etiqueta	tipo	efecto	entrada
+global	100	^Inicio$	navegacion	ui:tab	
+global	101	^Ajustes del sistema$	navegacion	ui:tab	
+global	102	^Memoria UMA & Núcleos CPU$	navegacion	ui:tab	
+global	103	^Juegos$	navegacion	ui:tab	
+global	104	^Historial$	navegacion	ui:tab	
+global	105	^Configuración$	navegacion	ui:tab	
+global	106	^Programas$	navegacion	ui:tab	
+global	107	^Tu equipo$	navegacion	ui:tab	
+global	216	^Minimizar a Bandeja$	accion	ninguno: oculta la ventana y se prueba aparte	
+global	217	^APU	toggle	status:APU|energía|perfil|equilibrado|rendimiento	
+global	218	Activar|Daemon	opcional	ninguno: el daemon de prueba ya esta activo	
+Inicio	10000	^Ver todo el detalle$	navegacion	ui:tab_7	
+Inicio	10001	^Liberar memoria ahora$	accion	status:memoria|espera|liber|MB	
+Inicio	10002	^Elegir qué se frena$	navegacion	ui:tab_6	
+Inicio	10003	^Devolver todo a como estaba$	accion	status:devuel|restaur|sin cambios|nada|cancel	ESC
+Inicio	10004	^Copiar informe$	accion	status:Informe copiado	
+Inicio	10005	^Diagnóstico$	accion	dialog:Diagnóstico	Cerrar
+Inicio	10006	^Pausar VegaFlow en este juego$	opcional	ninguno: solo aparece con un juego abierto	
+Ajustes del sistema	4999	experimental|Mostrar|Ocultar	toggle	ui:controls_change	
+Ajustes del sistema	5000..5098:even	.+	toggle	status:.+	Cancelar
+Ajustes del sistema	5001..5099:odd	^Qué cambia:	info	ui:controls_change	
+Memoria UMA & Núcleos CPU	202	^Vaciar la lista en espera ahora$	accion	status:memoria|espera|liber|MB	
+Memoria UMA & Núcleos CPU	207	^Aislar procesos en segundo plano$	accion	status:aisl|proceso|fondo|núcleo|CPU	
+Memoria UMA & Núcleos CPU	208	^Restaurar afinidad de la CPU$	accion	status:restaur|afinidad|CPU	
+Memoria UMA & Núcleos CPU	10100	^Mapa de hilos del procesador	info	ninguno: control interactivo de mapa de hilos	
+Juegos	9904	^Buscar juegos de nuevo$	accion	status:juego|busc|escane|encontr|Steam	
+Juegos	9700..9899	^(Ver|Ocultar) cambios$	opcional	ui:controls_change	
+Juegos	9900	^Aplicar perfil$	opcional	ninguno: no modifica juegos reales en F1	
+Juegos	9901	^Volver al archivo original$	opcional	ninguno: no modifica juegos reales en F1	
+Juegos	9902	^Me fue mal en este juego$	opcional	ninguno: no modifica juegos reales en F1	
+Juegos	9903	^Volver a incluir$	opcional	ninguno: no modifica juegos reales en F1	
+Juegos	9905	^Quitar DXVK$	opcional	ninguno: no modifica juegos reales en F1	
+Configuración	8000	^Restablecer esta configuración$	accion	status:restablec|config|cancel	ESC
+Configuración	8001	^Tratar los trabajos pesados como un juego	toggle	config:process_policy.heavy_work_as_game	
+Configuración	8008	^Limitar el juego a sus núcleos	toggle	config:restrict_game_cpu_sets	
+Configuración	8900	^Devolver todo$	accion	status:devuel|restaur|sin cambios|cancel	ESC
+Configuración	8901	^Ver$	navegacion	ui:tab_8	
+Requisitos	9600	Volver a Configuración$	navegacion	ui:tab_5	
+Programas	9001	^Frenar: Grabación y transmisión	toggle	config:process_policy.categories.recording_streaming	
+Programas	9002	^Solo ahorro: Grabación y transmisión	toggle	config:process_policy.categories.recording_streaming	
+Programas	9003	^No tocar: Grabación y transmisión	toggle	config:process_policy.categories.recording_streaming	
+Programas	9004	^Frenar: Llamadas y voz	toggle	config:process_policy.categories.calls_voice	
+Programas	9005	^Solo ahorro: Llamadas y voz	toggle	config:process_policy.categories.calls_voice	
+Programas	9006	^No tocar: Llamadas y voz	toggle	config:process_policy.categories.calls_voice	
+Programas	9007	^Frenar: Mensajería	toggle	config:process_policy.categories.messaging	
+Programas	9008	^Solo ahorro: Mensajería	toggle	config:process_policy.categories.messaging	
+Programas	9009	^No tocar: Mensajería	toggle	config:process_policy.categories.messaging	
+Programas	9010	^Frenar: Navegadores	toggle	config:process_policy.categories.browsers	
+Programas	9011	^Solo ahorro: Navegadores	toggle	config:process_policy.categories.browsers	
+Programas	9012	^No tocar: Navegadores	toggle	config:process_policy.categories.browsers	
+Programas	9013	^Frenar: Tiendas y lanzadores	toggle	config:process_policy.categories.stores_launchers	
+Programas	9014	^Solo ahorro: Tiendas y lanzadores	toggle	config:process_policy.categories.stores_launchers	
+Programas	9015	^No tocar: Tiendas y lanzadores	toggle	config:process_policy.categories.stores_launchers	
+Programas	9016	^Frenar: Música	toggle	config:process_policy.categories.music	
+Programas	9017	^Solo ahorro: Música	toggle	config:process_policy.categories.music	
+Programas	9018	^No tocar: Música	toggle	config:process_policy.categories.music	
+Programas	9019	^Frenar: Sincronización en la nube	toggle	config:process_policy.categories.cloud_sync	
+Programas	9020	^Solo ahorro: Sincronización en la nube	toggle	config:process_policy.categories.cloud_sync	
+Programas	9021	^No tocar: Sincronización en la nube	toggle	config:process_policy.categories.cloud_sync	
+Programas	9301	^Añadir excepción$	añadir	config:process_policy.exceptions	9300:prueba_exc.exe
+Programas	9100..9298:even	Pulsa para cambiar la acción$	opcional	config:process_policy.exceptions	
+Programas	9101..9299:odd	^Quitar 	quitar	config:process_policy.exceptions	prueba_exc.exe
+Programas	9501	^Añadir un juego$	añadir	config:custom_games	9500:prueba.exe
+Programas	9400..9499	^Quitar 	quitar	config:custom_games	prueba.exe
