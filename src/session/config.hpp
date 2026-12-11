@@ -39,6 +39,12 @@ struct AppConfig {
     bool auto_power_profile = false;
     bool apu_gpu_priority_at_start = false; // F3: the last APU mode chosen (true = GPU-PRIORITY); applied at daemon start-up, never a change by itself
     bool auto_engine_presets = false; // F2.3: the 28 Unreal Engine values of Engine.ini (a game file), same rule
+    // Feature toggles that default to true so each optimization can be disabled individually for A/B measurement.
+    bool background_isolation = true;
+    bool game_priority_boost = true;
+    bool flip_model_upgrade = true;
+    bool memory_purge = true;
+    bool uma_memory_guard = true;
     uint32_t unreal_internal_resolution = 0; // 0 = off, else 50..100: r.ScreenPercentage in the Unreal preset
     bool unreal_resolution_taau = false;     // false = fxaa (factory), true = taau upsampling
     std::vector<GameResolution> unreal_internal_resolution_per_game; // F1: wins over the global value for that exe

@@ -145,7 +145,8 @@ CpuOptimizationResult CpuOrchestrator::ApplyOptimizations(
     const std::vector<ULONG>& game_cpu_sets,
     const std::vector<ULONG>& background_cpu_sets,
     const std::vector<BackgroundProcessTarget>& background_targets,
-    bool dry_run) {
+    bool dry_run,
+    bool boost_game_priority) {
 
     CpuOptimizationResult result{};
     if (!pc_) return result;
@@ -198,7 +199,8 @@ CpuOptimizationResult CpuOrchestrator::ApplyOptimizations(
 
             GameBoostOutcome boost{};
             uint32_t orig_prio = NORMAL_PRIORITY_CLASS;
-            pc_->BoostGameProcess(game_pid, eff_game_ct, is_dx12_or_vulkan, game_sets_u32, boost, orig_prio, dry_run);
+            pc_->BoostGameProcessEx(
+                game_pid, eff_game_ct, is_dx12_or_vulkan, game_sets_u32, boost, orig_prio, dry_run, boost_game_priority);
 
             result.game_handle_full_access = boost.full_access;
             result.power_throttling_disabled = boost.power_throttling_disabled;

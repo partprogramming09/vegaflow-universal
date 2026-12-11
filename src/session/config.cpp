@@ -72,6 +72,11 @@ VfConfigSettings ToBridge(const AppConfig& cfg) {
     s.apu_gpu_priority_at_start = cfg.apu_gpu_priority_at_start;
     s.unreal_internal_resolution = cfg.unreal_internal_resolution;
     s.unreal_resolution_upscaler = cfg.unreal_resolution_taau ? 1 : 0;
+    s.background_isolation = cfg.background_isolation;
+    s.game_priority_boost = cfg.game_priority_boost;
+    s.flip_model_upgrade = cfg.flip_model_upgrade;
+    s.memory_purge = cfg.memory_purge;
+    s.uma_memory_guard = cfg.uma_memory_guard;
     return s;
 }
 
@@ -104,6 +109,11 @@ AppConfig FromBridge(const VfConfigSettings& s, const VfProcessPolicyConfig& p, 
     cfg.apu_gpu_priority_at_start = s.apu_gpu_priority_at_start;
     cfg.unreal_internal_resolution = s.unreal_internal_resolution;
     cfg.unreal_resolution_taau = s.unreal_resolution_upscaler == 1;
+    cfg.background_isolation = s.background_isolation;
+    cfg.game_priority_boost = s.game_priority_boost;
+    cfg.flip_model_upgrade = s.flip_model_upgrade;
+    cfg.memory_purge = s.memory_purge;
+    cfg.uma_memory_guard = s.uma_memory_guard;
 
     cfg.process_policy.heavy_work_as_game = p.heavy_work_as_game;
     cfg.process_policy.category_actions.recording_streaming = static_cast<vegaflow::ProcessAction>(p.category_actions.recording_streaming);
@@ -149,7 +159,10 @@ std::string KnownSettings(const std::string& text) {
                       std::to_string(s.min_standby_mb) + "," + std::to_string(s.max_game_disk_read_mb_s) + "," +
                       std::to_string(s.auto_vram_reporting) + std::to_string(s.auto_priority_separation) +
                       std::to_string(s.auto_game_dvr_off) + std::to_string(s.auto_power_profile) +
-                      std::to_string(s.auto_engine_presets) + std::to_string(s.apu_gpu_priority_at_start) + "," +
+                      std::to_string(s.auto_engine_presets) + std::to_string(s.apu_gpu_priority_at_start) +
+                      std::to_string(s.background_isolation) + std::to_string(s.game_priority_boost) +
+                      std::to_string(s.flip_model_upgrade) + std::to_string(s.memory_purge) +
+                      std::to_string(s.uma_memory_guard) + "," +
                       std::to_string(s.unreal_internal_resolution) + "," +
                       std::to_string(s.unreal_resolution_upscaler) + "," +
                       std::to_string(policy.heavy_work_as_game ? 1 : 0) + "," +
@@ -204,6 +217,11 @@ std::string RejectedKeyNames(uint32_t bits) {
         {VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION, "unreal_internal_resolution"},
         {VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER, "unreal_resolution_upscaler"},
         {VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME, "unreal_internal_resolution_per_game"},
+        {VF_CONFIG_KEY_BACKGROUND_ISOLATION, "background_isolation"},
+        {VF_CONFIG_KEY_GAME_PRIORITY_BOOST, "game_priority_boost"},
+        {VF_CONFIG_KEY_FLIP_MODEL_UPGRADE, "flip_model_upgrade"},
+        {VF_CONFIG_KEY_MEMORY_PURGE, "memory_purge"},
+        {VF_CONFIG_KEY_UMA_MEMORY_GUARD, "uma_memory_guard"},
     };
     std::string names;
     for (const auto& [bit, name] : kNames) {

@@ -80,7 +80,7 @@ public:
     vegaflow::SteamGameEntry InspectGameDirectory(const std::wstring&, uint32_t, const std::string&) override { return {}; }
     void ApplyEngineUmaPreset(const vegaflow::SteamGameEntry&, const vegaflow::ApuOptimizationPolicy&, uint32_t) override {}
     void ApplyCpuOptimizations(uint32_t pid, uint64_t, uint32_t, bool, const std::vector<ULONG>&, const std::vector<ULONG>&,
-                               const std::vector<vegaflow::BackgroundProcessTarget>&, uint32_t& out_throttled) override {
+                               const std::vector<vegaflow::BackgroundProcessTarget>&, bool, uint32_t& out_throttled) override {
         boosted_pids.push_back(pid);
         out_throttled = 0;
     }

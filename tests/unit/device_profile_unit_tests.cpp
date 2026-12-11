@@ -138,7 +138,7 @@ public:
         unreal_preset_pool_mb = pool_mb;
     }
 
-    void ApplyCpuOptimizations(uint32_t, uint64_t, uint32_t, bool, const std::vector<ULONG>&, const std::vector<ULONG>&, const std::vector<vegaflow::BackgroundProcessTarget>&, uint32_t& out_throttled) override {
+    void ApplyCpuOptimizations(uint32_t, uint64_t, uint32_t, bool, const std::vector<ULONG>&, const std::vector<ULONG>&, const std::vector<vegaflow::BackgroundProcessTarget>&, bool, uint32_t& out_throttled) override {
         out_throttled = 1;
     }
     void RestoreCpuAll() override {}

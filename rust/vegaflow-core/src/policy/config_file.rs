@@ -46,6 +46,12 @@ pub const VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER: u32 = 1 << 19;
 pub const VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME: u32 = 1 << 20;
 // F3: the APU mode the person last chose in the window, applied when the daemon starts (a wish, not an applied change).
 pub const VF_CONFIG_KEY_APU_GPU_PRIORITY_AT_START: u32 = 1 << 21;
+// Feature toggles that default to true so each optimization can be disabled individually for A/B measurement.
+pub const VF_CONFIG_KEY_BACKGROUND_ISOLATION: u32 = 1 << 22;
+pub const VF_CONFIG_KEY_GAME_PRIORITY_BOOST: u32 = 1 << 23;
+pub const VF_CONFIG_KEY_FLIP_MODEL_UPGRADE: u32 = 1 << 24;
+pub const VF_CONFIG_KEY_MEMORY_PURGE: u32 = 1 << 25;
+pub const VF_CONFIG_KEY_UMA_MEMORY_GUARD: u32 = 1 << 26;
 
 const INTERNAL_RESOLUTION_KEY: &str = "unreal_internal_resolution";
 const INTERNAL_RESOLUTION_PER_GAME_KEY: &str = "unreal_internal_resolution_per_game";
@@ -122,6 +128,12 @@ pub struct Settings {
     // I1 per game: (exe name, 0 = off or 50..=100 percent); the entry for the running game beats the global value.
     pub unreal_internal_resolution_per_game: Vec<(String, u32)>,
     pub unreal_resolution_upscaler: ResolutionUpscaler,
+    // Default true so existing behavior is preserved when the keys are absent.
+    pub background_isolation: bool,
+    pub game_priority_boost: bool,
+    pub flip_model_upgrade: bool,
+    pub memory_purge: bool,
+    pub uma_memory_guard: bool,
 }
 
 impl Default for Settings {
@@ -147,6 +159,11 @@ impl Default for Settings {
             unreal_internal_resolution: 0,
             unreal_internal_resolution_per_game: Vec::new(),
             unreal_resolution_upscaler: ResolutionUpscaler::Fxaa,
+            background_isolation: true,
+            game_priority_boost: true,
+            flip_model_upgrade: true,
+            memory_purge: true,
+            uma_memory_guard: true,
         }
     }
 }
@@ -221,7 +238,7 @@ struct BoolKey {
     set: fn(&mut Settings, bool),
 }
 
-const BOOL_KEYS: [BoolKey; 7] = [
+const BOOL_KEYS: [BoolKey; 12] = [
     BoolKey {
         key: "restrict_game_cpu_sets",
         bit: VF_CONFIG_KEY_RESTRICT_GAME_CPU_SETS,
@@ -246,6 +263,36 @@ const BOOL_KEYS: [BoolKey; 7] = [
         bit: VF_CONFIG_KEY_APU_GPU_PRIORITY_AT_START,
         get: |s| s.apu_gpu_priority_at_start,
         set: |s, b| s.apu_gpu_priority_at_start = b,
+    },
+    BoolKey {
+        key: "background_isolation",
+        bit: VF_CONFIG_KEY_BACKGROUND_ISOLATION,
+        get: |s| s.background_isolation,
+        set: |s, b| s.background_isolation = b,
+    },
+    BoolKey {
+        key: "game_priority_boost",
+        bit: VF_CONFIG_KEY_GAME_PRIORITY_BOOST,
+        get: |s| s.game_priority_boost,
+        set: |s, b| s.game_priority_boost = b,
+    },
+    BoolKey {
+        key: "flip_model_upgrade",
+        bit: VF_CONFIG_KEY_FLIP_MODEL_UPGRADE,
+        get: |s| s.flip_model_upgrade,
+        set: |s, b| s.flip_model_upgrade = b,
+    },
+    BoolKey {
+        key: "memory_purge",
+        bit: VF_CONFIG_KEY_MEMORY_PURGE,
+        get: |s| s.memory_purge,
+        set: |s, b| s.memory_purge = b,
+    },
+    BoolKey {
+        key: "uma_memory_guard",
+        bit: VF_CONFIG_KEY_UMA_MEMORY_GUARD,
+        get: |s| s.uma_memory_guard,
+        set: |s, b| s.uma_memory_guard = b,
     },
 ];
 const GAME_EXES_KEY: &str = "custom_game_exes";
@@ -1063,6 +1110,40 @@ mod tests {
             }
             _ => format!("{{\"version\": 1, \"{key}\": {value}}}"),
         }
+    }
+
+    #[test]
+    fn feature_toggles_default_true_reject_wrong_type_and_round_trip() {
+        let missing = load(br#"{"version": 1}"#);
+        assert_eq!(missing.status, 0);
+        assert_eq!(missing.rejected_keys, 0);
+        assert!(missing.settings.background_isolation);
+        assert!(missing.settings.game_priority_boost);
+        assert!(missing.settings.flip_model_upgrade);
+        assert!(missing.settings.memory_purge);
+        assert!(missing.settings.uma_memory_guard);
+
+        let bad = load(br#"{"version": 1, "background_isolation": "no"}"#);
+        assert_ne!(bad.status & VF_CONFIG_KEY_REJECTED, 0);
+        assert_eq!(bad.rejected_keys, VF_CONFIG_KEY_BACKGROUND_ISOLATION);
+        assert!(bad.settings.background_isolation);
+
+        let custom = Settings {
+            background_isolation: false,
+            game_priority_boost: false,
+            flip_model_upgrade: false,
+            memory_purge: false,
+            uma_memory_guard: false,
+            ..Settings::default()
+        };
+        let saved = save(br#"{"version": 1}"#, &custom).expect("save should succeed");
+        for key in ["background_isolation", "game_priority_boost", "flip_model_upgrade", "memory_purge", "uma_memory_guard"] {
+            assert!(saved.contains(key), "saved config missing {key}");
+        }
+        let reloaded = load(saved.as_bytes());
+        assert_eq!(reloaded.status, 0);
+        assert_eq!(reloaded.rejected_keys, 0);
+        assert_eq!(reloaded.settings, custom);
     }
 
     mod properties {

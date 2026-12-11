@@ -31,6 +31,12 @@ pub struct VfConfigSettings {
     pub unreal_internal_resolution: u32,
     // 0 = fxaa, 1 = taau; any other byte is refused on save.
     pub unreal_resolution_upscaler: u8,
+    // Feature toggles (default true) so each optimization can be disabled individually.
+    pub background_isolation: bool,
+    pub game_priority_boost: bool,
+    pub flip_model_upgrade: bool,
+    pub memory_purge: bool,
+    pub uma_memory_guard: bool,
 }
 
 #[repr(C)]
@@ -68,6 +74,11 @@ fn to_ffi(s: &Settings) -> VfConfigSettings {
             ResolutionUpscaler::Fxaa => 0,
             ResolutionUpscaler::Taau => 1,
         },
+        background_isolation: s.background_isolation,
+        game_priority_boost: s.game_priority_boost,
+        flip_model_upgrade: s.flip_model_upgrade,
+        memory_purge: s.memory_purge,
+        uma_memory_guard: s.uma_memory_guard,
     }
 }
 
@@ -161,6 +172,11 @@ pub extern "C" fn vf_rust_config_save(
             apu_gpu_priority_at_start: s.apu_gpu_priority_at_start,
             unreal_internal_resolution: s.unreal_internal_resolution,
             unreal_resolution_upscaler,
+            background_isolation: s.background_isolation,
+            game_priority_boost: s.game_priority_boost,
+            flip_model_upgrade: s.flip_model_upgrade,
+            memory_purge: s.memory_purge,
+            uma_memory_guard: s.uma_memory_guard,
             ..Settings::default()
         };
         match config_file::save(original, &settings) {
@@ -351,6 +367,11 @@ pub extern "C" fn vf_rust_config_save_ex(
             unreal_internal_resolution: s.unreal_internal_resolution,
             unreal_internal_resolution_per_game,
             unreal_resolution_upscaler,
+            background_isolation: s.background_isolation,
+            game_priority_boost: s.game_priority_boost,
+            flip_model_upgrade: s.flip_model_upgrade,
+            memory_purge: s.memory_purge,
+            uma_memory_guard: s.uma_memory_guard,
         };
         match config_file::save(original, &settings) {
             Ok(text) => {

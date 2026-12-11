@@ -106,6 +106,7 @@ struct GameSessionEnvironment {
         const std::vector<ULONG>& game_sets,
         const std::vector<ULONG>& bg_sets,
         const std::vector<BackgroundProcessTarget>& bg_targets,
+        bool boost_game_priority,
         uint32_t& out_throttled) = 0;
     virtual void RestoreCpuAll() = 0;
 

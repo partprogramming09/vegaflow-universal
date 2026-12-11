@@ -49,6 +49,20 @@ public:
         uint32_t& out_orig_priority_class,
         bool dry_run) = 0;
 
+    // Optional toggle so the game keeps its original priority class when game_priority_boost is false.
+    virtual bool BoostGameProcessEx(
+        uint32_t pid,
+        uint64_t expected_creation_time,
+        bool is_dx12_or_vulkan,
+        const std::vector<uint32_t>& game_cpu_sets,
+        GameBoostOutcome& out,
+        uint32_t& out_orig_priority_class,
+        bool dry_run,
+        bool boost_priority) {
+        (void)boost_priority;
+        return BoostGameProcess(pid, expected_creation_time, is_dx12_or_vulkan, game_cpu_sets, out, out_orig_priority_class, dry_run);
+    }
+
     virtual bool BoostPresenterThread(uint32_t thread_id, bool dry_run) = 0;
 
     virtual bool RestoreGameProcess(
