@@ -1,0 +1,7 @@
+label,condition,order,frames,avg_fps,fps_1pct_low,fps_0_1pct_low,frametime_stddev_ms,present_mode
+endf1-off-d3d12-1,off,1,2736,32.21,26.45,24.9,1.253,Hardware: Legacy Flip
+endf1-on-d3d12-1,on,2,2732,32.16,25.83,23.81,1.342,Hardware: Legacy Flip
+endf1-on-d3d12-2,on,3,2744,32.3,27.15,25.79,1.059,Hardware: Legacy Flip
+endf1-off-d3d12-2,off,4,2724,32.07,25.85,24.08,1.279,Hardware: Legacy Flip
+endf1-off-d3d12-3,off,5,2740,32.26,26.13,21.65,1.191,Hardware: Legacy Flip
+endf1-on-d3d12-3,on,6,2738,32.22,27.17,25.89,1.106,Hardware: Legacy Flip

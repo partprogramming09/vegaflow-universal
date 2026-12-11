@@ -501,8 +501,28 @@ def chart_dxvk():
            "DXVK-GPLAsync 2.5.3-1 con enableAsync y gplAsyncCache · fuente: assets/2026-12-06-dxvk/.")
 
 
+def chart_endfield():
+    # Interleaved ABBA with the game already open: daemon off (A) and on (B), three 90 s captures each.
+    runs = list(csv.DictReader(open(MEAS / "assets/2026-12-11-endfield/summary.csv")))
+
+    def rows(key):
+        out = []
+        for cond, label, color in (("off", "Sin VegaFlow", GRAY), ("on", "Con VegaFlow", BLUE)):
+            v = [float(r[key]) for r in runs if r["condition"] == cond]
+            out.append(row(label, statistics.mean(v), min(v), max(v), color))
+        return out
+    fig, ((a1, a2),) = make_fig("Arknights: Endfield sin carga de fondo: VegaFlow deja los FPS igual (32,2) y el 1 % Low "
+                             "sube un 2 %, dentro del ruido", 2.6, ncols=2)
+    panel(a1, rows("avg_fps"), "FPS medio (3 × 90 s; bigote: rango)", xmax=40)
+    panel(a2, rows("fps_1pct_low"), "1 % Low", xmax=40)
+    hide_ylabels(a2)
+    finish(fig, "endfield-ab.png",
+           "2026-12-11 · Arknights: Endfield (Unity, anti-cheat ACE), personaje quieto, Legacy Flip, sin carga de fondo, "
+           "daemon 0.5.0 · fuente: assets/2026-12-11-endfield/.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
               chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
-              chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk):
+              chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk, chart_endfield):
         f()
