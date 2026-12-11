@@ -584,7 +584,8 @@ bool WindowsRegistryPort::IsMemoryCompressionEnabled() {
     if (Process32FirstW(hSnap, &pe)) {
         do {
             std::wstring proc_name = ToLowerW(pe.szExeFile);
-            if (proc_name.find(L"memcompression") != std::wstring::npos) {
+            // Windows 10/11 list it as "Memory Compression" (seen on the test laptop); older builds used "MemCompression".
+            if (proc_name == L"memory compression" || proc_name.find(L"memcompression") != std::wstring::npos) {
                 enabled = true;
                 break;
             }
