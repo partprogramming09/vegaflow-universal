@@ -3,6 +3,8 @@
 // Runs on the host.
 
 #include "bridge/hardware_policy.hpp"
+#include "optimize/cpu_orchestrator.hpp"
+#include "ports/process_control.hpp"
 #include "session/game_session.hpp"
 #include "fake_device_probe.hpp"
 #include "../test_support.hpp"
@@ -302,6 +304,49 @@ void RunFeatureToggleTests() {
                         env.boost_priority_seen == c.prio_boost && env.flip_calls == (c.flip ? 1 : 0) &&
                         env.mem_calls == (c.mem_purge ? 1 : 0) && env.uma_calls == (c.uma_guard ? 1 : 0);
         RecordResult(ok, std::string("Test 146.8: feature toggles, ") + c.name);
+    }
+
+    struct RecordingProcessControl final : vegaflow::ProcessControl {
+        int boost_calls = 0;
+        bool last_boost_priority = false;
+
+        uint32_t CurrentPid() const override { return 1; }
+        uint64_t TickCountMs() const override { return 1000; }
+        uint64_t QueryCreationTime(uint32_t) const override { return 1001; }
+        bool QueryCpuTime100ns(uint32_t, uint64_t, uint64_t& out) const override { out = 0; return true; }
+        bool VerifyProcessIdentity(uint32_t, uint64_t) const override { return true; }
+        bool BoostGameProcess(
+            uint32_t,
+            uint64_t,
+            bool,
+            const std::vector<uint32_t>&,
+            vegaflow::GameBoostOutcome& out,
+            uint32_t& out_orig_priority_class,
+            bool,
+            bool boost_priority) override {
+            ++boost_calls;
+            last_boost_priority = boost_priority;
+            out.full_access = true;
+            out_orig_priority_class = NORMAL_PRIORITY_CLASS;
+            return true;
+        }
+        bool BoostPresenterThread(uint32_t, bool) override { return true; }
+        bool RestoreGameProcess(uint32_t, uint64_t, uint32_t) override { return true; }
+        vegaflow::BackgroundApplyOutcome ApplyBackgroundPolicy(
+            uint32_t, uint64_t, vegaflow::ProcessAction, const std::vector<uint32_t>&, bool) override {
+            return {};
+        }
+        bool UpdateBackgroundCpuSets(uint32_t, uint64_t, const std::vector<uint32_t>&) override { return true; }
+        bool RestoreBackgroundProcess(uint32_t, uint64_t, vegaflow::ProcessAction) override { return true; }
+    };
+
+    for (const bool boost_priority : {true, false}) {
+        RecordingProcessControl pc;
+        vegaflow::CpuOrchestrator orch(pc);
+        orch.ApplyOptimizations(100, 1001, 0, true, {0}, {}, {}, false, boost_priority);
+        const bool ok = pc.boost_calls == 1 && pc.last_boost_priority == boost_priority;
+        RecordResult(ok, std::string("Test 146.9: CpuOrchestrator forwards boost_priority=") +
+                             (boost_priority ? "true" : "false"));
     }
 }
 

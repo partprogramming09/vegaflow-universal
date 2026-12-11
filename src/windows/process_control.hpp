@@ -19,15 +19,6 @@ public:
         const std::vector<uint32_t>& game_cpu_sets,
         GameBoostOutcome& out,
         uint32_t& out_orig_priority_class,
-        bool dry_run) override;
-
-    bool BoostGameProcessEx(
-        uint32_t pid,
-        uint64_t expected_creation_time,
-        bool is_dx12_or_vulkan,
-        const std::vector<uint32_t>& game_cpu_sets,
-        GameBoostOutcome& out,
-        uint32_t& out_orig_priority_class,
         bool dry_run,
         bool boost_priority) override;
 

@@ -346,7 +346,9 @@ void RunGameSessionCycle(
 
             if (anticheat_protected) {
                 if (audit_cb) {
-                    audit_cb("[SECURITY] Anti-Cheat detectado (firma o señal genérica). Perfil Pasivo Seguro activado: DXGI Flip Model + Aislamiento CPU (0 archivos modificados).");
+                    audit_cb(config.flip_model_upgrade
+                                 ? "[SECURITY] Anti-Cheat detectado (firma o señal genérica). Perfil Pasivo Seguro activado: DXGI Flip Model + Aislamiento CPU (0 archivos modificados)."
+                                 : "[SECURITY] Anti-Cheat detectado (firma o señal genérica). Perfil Pasivo Seguro activado: DXGI Flip Model omitido (flip_model_upgrade=false) + Aislamiento CPU (0 archivos modificados).");
                 }
                 if (config.flip_model_upgrade) env.ApplyDxgiFlipModelUpgrade(game.full_path);
             } else if (inspected.engine == GameEngineType::UnrealEngine4_5) {
@@ -390,7 +392,9 @@ void RunGameSessionCycle(
             } else {
                 if (config.flip_model_upgrade) env.ApplyDxgiFlipModelUpgrade(game.full_path);
                 if (audit_cb) {
-                    audit_cb("[OPTIMIZE] Juego nativo detectado. DXGI Flip Model y prioridad de renderizador aplicados.");
+                    audit_cb(config.flip_model_upgrade
+                                 ? "[OPTIMIZE] Juego nativo detectado. DXGI Flip Model y prioridad de renderizador aplicados."
+                                 : "[OPTIMIZE] Juego nativo detectado. DXGI Flip Model omitido (flip_model_upgrade=false); prioridad de renderizador aplicada.");
                 }
             }
 
@@ -420,10 +424,14 @@ void RunGameSessionCycle(
             throttled);
 
         if (is_new_game && audit_cb) {
-            audit_cb("[CPU] EcoQoS activado en procesos secundarios (" +
-                     std::to_string(throttled) + " procesos en modo eficiencia térmica para ahorro APU).");
-            audit_cb("[I/O NT] Jerarquía I/O activada: IoPriorityNormal en juego (PID " +
-                     std::to_string(game.pid) + ") y IoPriorityVeryLow en procesos frenados.");
+            if (config.background_isolation) {
+                audit_cb("[CPU] EcoQoS activado en procesos secundarios (" +
+                         std::to_string(throttled) + " procesos en modo eficiencia térmica para ahorro APU).");
+                audit_cb("[I/O NT] Jerarquía I/O activada: IoPriorityNormal en juego (PID " +
+                         std::to_string(game.pid) + ") y IoPriorityVeryLow en procesos frenados.");
+            } else {
+                audit_cb("[CPU] Aislamiento de fondo apagado (background_isolation=false): no se tocó ningún proceso de fondo.");
+            }
         }
 
         std::vector<uint32_t> throttle_pids;

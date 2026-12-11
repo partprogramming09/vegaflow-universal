@@ -106,7 +106,7 @@ void Test124() {
 
     vegaflow::GameBoostOutcome boost{};
     uint32_t orig = 0;
-    control.BoostGameProcess(pi.dwProcessId, created, false, {}, boost, orig, false);
+    control.BoostGameProcess(pi.dwProcessId, created, false, {}, boost, orig, false, true);
     DWORD cb = 9, sb = 9;
     const bool readb = read_mask(pi.hProcess, cb, sb);
     control.RestoreGameProcess(pi.dwProcessId, created, orig);
