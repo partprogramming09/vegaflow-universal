@@ -172,20 +172,30 @@ void Test13() {
         const bool endfield_ac_ok = endfield.has_anticheat;
         std::filesystem::remove_all(endfield_dir, ec);
 
+        // 4e. A game whose own name is in the anti-cheat list keeps its exe as the primary one.
+        const std::filesystem::path zzz_dir = std::filesystem::temp_directory_path(ec) / "vegaflow_test_zzz" / "ZenlessZoneZero Game";
+        std::filesystem::remove_all(zzz_dir.parent_path(), ec);
+        std::filesystem::create_directories(zzz_dir, ec);
+        make_fake_exe(zzz_dir / "ZenlessZoneZero.exe", 800000);
+        const auto zzz = vegaflow::SteamEngineOptimizer::InspectGameDirectory(zzz_dir.wstring(), 999998, "Zenless Zone Zero");
+        const bool zzz_exe_ok = (zzz.primary_exe_path == (zzz_dir / "ZenlessZoneZero.exe").wstring()) && zzz.has_anticheat;
+        std::filesystem::remove_all(zzz_dir.parent_path(), ec);
+
         // Cleanup
         std::filesystem::remove_all(temp_base, ec);
 
         bool t13_success = gameguard_detect_ok && engine_ok && ac_clean_ok && exe_ok && apply_ok && bak_created &&
                            bak_exists && has_preset && restore_ok && bak_removed &&
                            preset_removed && orig_intact && ac_detect_ok && ac_block_ok &&
-                           hoyo_detect_ok && hoyo_block_ok && endfield_exe_ok && endfield_ac_ok;
+                           hoyo_detect_ok && hoyo_block_ok && endfield_exe_ok && endfield_ac_ok && zzz_exe_ok;
 
         std::string details = "UE Detection: " + std::string(engine_ok ? "PASS" : "FAIL") + ", "
             + "Backup Created: " + std::string(bak_created && bak_exists ? "PASS" : "FAIL") + ", "
             + "Preset Applied: " + std::string(has_preset ? "PASS" : "FAIL") + ", "
             + "Restored & Bak Cleared: " + std::string(restore_ok && bak_removed && orig_intact ? "PASS" : "FAIL") + ", "
             + "AntiCheat Blocking: " + std::string(ac_detect_ok && ac_block_ok && hoyo_detect_ok && hoyo_block_ok ? "PASS" : "FAIL") + ", "
-            + "Endfield.exe over ACE/PlatformProcess: " + std::string(endfield_exe_ok && endfield_ac_ok ? "PASS" : "FAIL");
+            + "Endfield.exe over ACE/PlatformProcess: " + std::string(endfield_exe_ok && endfield_ac_ok ? "PASS" : "FAIL") + ", "
+            + "ZenlessZoneZero.exe kept as primary: " + std::string(zzz_exe_ok ? "PASS" : "FAIL");
 
         RecordResult(t13_success, "Test 13: SteamEngineOptimizer Engine Detection, Safe Backup & Restore", details);
     }

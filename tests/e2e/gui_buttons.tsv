@@ -8,7 +8,7 @@ global	105	^Configuración$	navegacion	ui:tab
 global	106	^Programas$	navegacion	ui:tab	
 global	107	^Tu equipo$	navegacion	ui:tab	
 global	216	^Minimizar a Bandeja$	accion	ninguno: oculta la ventana y se prueba aparte	
-global	217	^APU	toggle	status:APU|energía|perfil|equilibrado|rendimiento	
+global	217	^APU	toggle	status:APU|energía|perfil|equilibrado|rendimiento|ajuste|configuración	
 global	218	Activar|Daemon	opcional	ninguno: el daemon de prueba ya esta activo	
 Inicio	10000	^Ver todo el detalle$	navegacion	ui:tab_7	
 Inicio	10001	^Liberar memoria ahora$	accion	status:memoria|espera|liber|MB	

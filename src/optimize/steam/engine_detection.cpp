@@ -115,9 +115,10 @@ SteamGameEntry SteamEngineOptimizer::InspectGameDirectory(
                 ContainsInsensitiveW(filename, L"beservice") ||
                 ContainsInsensitiveW(filename, L"launcher_helper") ||
                 ContainsInsensitiveW(filename, L"unitycrashhandler") ||
-                // Endfield ships its ACE binaries next to the game and the game under a shim, so neither
-                // the anti-cheat folder nor the launcher/UE/Qt helpers may win the pick.
-                SandboxGuard::PathContainsAntiCheatSignature(itemPathStr) ||
+                // Endfield ships its ACE binaries in their own subfolder, larger than the game. Only the folders
+                // inside the install dir are checked: the signature list also holds game names (genshinimpact,
+                // zenlesszonezero, starrail), which would otherwise rule out those games' own exe.
+                SandboxGuard::PathContainsAntiCheatSignature(path.lexically_relative(install_dir).parent_path().wstring()) ||
                 ContainsInsensitiveW(filename, L"platformprocess") ||
                 ContainsInsensitiveW(filename, L"qtwebengineprocess") ||
                 ContainsInsensitiveW(filename, L"cefview");
