@@ -139,6 +139,41 @@ std::string RejectText(ipc::Reject r) {
 
 std::string RejectedText(ipc::Reject r) { return "El daemon lo rechazó: " + RejectText(r); }
 
+std::string DoneText(ipc::Op op) {
+    switch (op) {
+        // The six reads change nothing: no "done" of their own.
+        case ipc::Op::GetStatus:
+        case ipc::Op::GetSettings:
+        case ipc::Op::GetHistory:
+        case ipc::Op::GetConfig:
+        case ipc::Op::GetPrograms:
+        case ipc::Op::GetGames: return kDone;
+        case ipc::Op::SetSetting: return "Hecho: ajuste aplicado.";
+        case ipc::Op::PurgeMemory: return "Hecho: memoria liberada.";
+        case ipc::Op::IsolateBackground: return "Hecho: segundo plano apartado en un núcleo.";
+        case ipc::Op::RestoreAffinity: return "Hecho: afinidad de núcleos restaurada.";
+        case ipc::Op::UndoOne: return "Hecho: ese cambio deshecho.";
+        case ipc::Op::GiveBackAll: return "Hecho: todo devuelto a como estaba.";
+        case ipc::Op::SetConfigNumber: return "Hecho: número de configuración guardado.";
+        case ipc::Op::SetConfigToggle: return "Hecho: opción de configuración guardada.";
+        case ipc::Op::SetCategoryAction: return "Hecho: categoría del programa guardada.";
+        case ipc::Op::EditException: return "Hecho: excepciones guardadas.";
+        case ipc::Op::EditManualGame: return "Hecho: lista de juegos guardada.";
+        case ipc::Op::SetGameInternalResolution: return "Hecho: resolución interna del juego guardada.";
+        case ipc::Op::RescanGames: return "Hecho: biblioteca de juegos revisada.";
+        case ipc::Op::ApplyEnginePreset: return "Hecho: ajuste del motor aplicado.";
+        case ipc::Op::RestoreGame: return "Hecho: configuración del juego restaurada.";
+        case ipc::Op::ExcludeGame: return "Hecho: juego excluido.";
+        case ipc::Op::IncludeGame: return "Hecho: juego incluido.";
+        case ipc::Op::RemoveDxvk: return "Hecho: DXVK cambiado en el juego.";
+        case ipc::Op::ResolvePendingJournal: return "Hecho: decisión del arranque guardada.";
+        case ipc::Op::AnswerRestorePointOffer: return "Hecho: respuesta al punto de restauración guardada.";
+        case ipc::Op::FactoryResetConfig: return "Hecho: configuración de fábrica restablecida.";
+        case ipc::Op::ShutdownDaemon: return "Hecho: daemon apagado.";
+        default: return kDone; // a wire value with no order yet: the plain text, never an empty line
+    }
+}
+
 std::string OrderFailedText(LinkFailure f) {
     switch (f) {
         case LinkFailure::Timeout:
@@ -567,7 +602,7 @@ void RemoteCache::OnOrderAnswered(const ipc::Request& request, const ipc::Respon
     std::lock_guard<std::mutex> l(m_);
     ReleaseLocked(request);
     if (response.ok) {
-        SetNoticeLocked(kDone, now_ms);
+        SetNoticeLocked(DoneText(request.op), now_ms);
         MarkDirtyLocked(AffectedSnaps(request.op));
         if (AffectedSnaps(request.op) & SnapBit(Snap::Status)) status_fresh_ = false; // the status shown predates this write
     } else {
