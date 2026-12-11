@@ -63,3 +63,5 @@ Programas	9100..9298:even	Pulsa para cambiar la acción$	opcional	config:process
 Programas	9101..9299:odd	^Quitar 	quitar	config:process_exceptions	prueba_exc.exe
 Programas	9501	^Añadir un juego$	añadir	config:custom_game_exes	9500:prueba.exe
 Programas	9400..9499	^Quitar 	quitar	config:custom_game_exes	prueba.exe
+Historial	6000	^Devolver todo a como estaba$	accion	status:devuel|restaur|sin cambios|nada|cancel	ESC
+Historial	6001..6099	^Deshacer: 	accion	ninguno: no se pulsa; deshace un cambio real y los ids se renumeran tras cada cambio	

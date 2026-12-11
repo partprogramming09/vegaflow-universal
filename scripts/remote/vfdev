@@ -305,7 +305,7 @@ $o = "$d\run.txt"
 $done = "$d\done"
 Remove-Item $o, $done, "$d\out\*" -Force -ErrorAction SilentlyContinue
 $u = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$arg = '-NoProfile -ExecutionPolicy Bypass -Command "& { & ''C:\dev\vf-run\gui_verify\gui_verify.ps1'' -MatrixPath ''C:\dev\vf-run\gui_verify\gui_buttons.tsv'' -OutDir ''C:\dev\vf-run\gui_verify\out'' *> ''' + $o + '''; [string]$LASTEXITCODE | Set-Content ''' + $done + ''' }"'
+$arg = '-NoProfile -ExecutionPolicy Bypass -Command "& { try { & ''C:\dev\vf-run\gui_verify\gui_verify.ps1'' -MatrixPath ''C:\dev\vf-run\gui_verify\gui_buttons.tsv'' -OutDir ''C:\dev\vf-run\gui_verify\out'' *> ''' + $o + '''; $c = $LASTEXITCODE } catch { $_ | Out-String | Add-Content ''' + $o + '''; $c = 1 }; [string]$c | Set-Content ''' + $done + ''' }"'
 $a = New-ScheduledTaskAction -Execute powershell.exe -Argument $arg
 $p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest
 $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 9)
@@ -322,9 +322,11 @@ EOF
     out="$(remote_ps "$run_ps")"
     printf '%s\n' "$out"
 
-    rm -f "$dest/report.tsv" "$dest"/tab-*.png
+    rm -f "$dest/report.tsv" "$dest"/tab-*.png "$dest"/sin-efecto-*.png "$dest/progress.log"
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/progress.log" "$dest/progress.log" 2>/dev/null && { echo "-- progreso (ultimas lineas)"; tail -15 "$dest/progress.log"; }
     scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/report.tsv" "$dest/report.tsv" || { echo "gui-verify: no se pudo traer report.tsv"; VERIFY_RC=1; return; }
     scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/tab-*.png" "$dest/" 2>/dev/null || true
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/sin-efecto-*.png" "$dest/" 2>/dev/null || true
 
     echo "gui-verify: informe en $dest/report.tsv"
     if awk -F'\t' 'NR>1 && $5 != "OK" { bad++ } END { exit(bad > 0 ? 1 : 0) }' "$dest/report.tsv"; then

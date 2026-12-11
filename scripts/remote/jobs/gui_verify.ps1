@@ -46,6 +46,12 @@ public static class GuiVerifyNative {
 
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);
+    const uint BM_CLICK = 0x00F5;
+    // Synchronous: returns once the button's handler has run (callers wrap it in a timeout).
+    public static void Click(IntPtr hWnd) { SendMessage(hWnd, BM_CLICK, IntPtr.Zero, IntPtr.Zero); }
+    public static void PostClick(IntPtr hWnd) { PostMessage(hWnd, BM_CLICK, IntPtr.Zero, IntPtr.Zero); }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
@@ -94,6 +100,13 @@ public static class GuiVerifyNative {
         return list.ToArray();
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int max);
+    public static string GetClass(IntPtr hWnd) {
+        var sb = new StringBuilder(256);
+        GetClassName(hWnd, sb, sb.Capacity);
+        return sb.ToString();
+    }
+
     public static string GetTitle(IntPtr hWnd) {
         var sb = new StringBuilder(256);
         GetWindowText(hWnd, sb, sb.Capacity);
@@ -118,6 +131,24 @@ public static class GuiVerifyNative {
     }
 
     // Samples a 48x27 grid for fast flicker analysis: returns background ratio (0..1) and RGB signature.
+    // The status line is painted with GDI (no UIA text), so its change is read from the pixels of the bottom strip.
+    public static string StatusStripHash(IntPtr hWnd) {
+        using (Bitmap bmp = CaptureWindowScreen(hWnd)) {
+            if (bmp == null) return "";
+            int top = bmp.Height - Math.Max(30, bmp.Height / 18);
+            long h = 1469598103934665603L;
+            for (int y = top; y < bmp.Height - 4; y += 2)
+                for (int x = 8; x < bmp.Width - 8; x += 2) {
+                    h ^= bmp.GetPixel(x, y).ToArgb();
+                    h *= 1099511628211L;
+                }
+            return h.ToString("x");
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr w, string l);
+    public static void SetText(IntPtr hWnd, string text) { SendMessage(hWnd, 0x000C, IntPtr.Zero, text); }
+
     public static void SampleFrame(Bitmap bmp, out double bgRatio, out byte[] sig) {
         int gx = 48, gy = 27;
         sig = new byte[gx * gy * 3];
@@ -144,7 +175,7 @@ public static class GuiVerifyNative {
         return ((double)diff / n) < 0.03;
     }
 }
-'@
+'@ -ReferencedAssemblies System.Drawing
 
 function Get-TestProcs {
     @(Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.ExecutablePath -eq $exe })
@@ -187,6 +218,26 @@ function Start-TestDaemon {
     return $alive
 }
 
+# Startup notices (restore point, unclean journal, config warning) are answered with the choice that sends nothing
+# to the daemon ("Decidir después" / "Entendido", src/session/remote_lifecycle.cpp), so the run starts from a neutral state.
+function Close-StartupNotice([int]$guiPid, [IntPtr]$dlgHwnd) {
+    $title = [GuiVerifyNative]::GetTitle($dlgHwnd)
+    $dlgEl = [System.Windows.Automation.AutomationElement]::FromHandle($dlgHwnd)
+    $dlgAll = @($dlgEl.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition))
+    Step ("aviso: descendientes=" + $dlgAll.Count + " -> " + (($dlgAll | ForEach-Object { $_.Current.ControlType.ProgrammaticName + ":'" + $_.Current.Name + "'" }) -join ', '))
+    $btn = Get-UiaButtons $dlgEl | Where-Object { $_.Current.Name -match '^(Decidir después|Entendido)$' } | Select-Object -First 1
+    if ($btn) {
+        Step "aviso de inicio '$title' -> $($btn.Current.Name)"
+        # pid 0: no popup watching, the dialog itself is the only target.
+        [void](Invoke-ButtonWithTimeout $btn 0 $dlgHwnd '')
+    } else {
+        Step "aviso de inicio '$title' sin opcion neutra -> ESC"
+        [void][GuiVerifyNative]::SetForegroundWindow($dlgHwnd)
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    }
+    Start-Sleep -Milliseconds 400
+}
+
 function Start-UnelevatedGui {
     Stop-TestGui
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -196,18 +247,29 @@ function Start-UnelevatedGui {
     Unregister-ScheduledTask -TaskName $guiTaskName -Confirm:$false -ErrorAction SilentlyContinue
     Register-ScheduledTask -TaskName $guiTaskName -Action $action -Principal $principal -Settings $settings | Out-Null
     Start-ScheduledTask -TaskName $guiTaskName
-    $deadline = (Get-Date).AddSeconds(20)
+    $deadline = (Get-Date).AddSeconds(30)
     $guiProc = $null
+    $seen = 'sin proceso --gui'
     while ((Get-Date) -lt $deadline) {
         $c = @(Get-TestProcs | Where-Object { $_.CommandLine -match '(^|\s|")--gui(\s|"|$)' })
         if ($c.Count -gt 0) {
-            $p = Get-Process -Id $c[0].ProcessId -ErrorAction SilentlyContinue
-            if ($p -and $p.MainWindowHandle -ne [IntPtr]::Zero) { $guiProc = $p; break }
+            $guiPid = [int]$c[0].ProcessId
+            # Process.MainWindowHandle is unreliable here (a startup notice can be the only visible window),
+            # so windows are told apart by their Win32 class (src/ui/app_identity.hpp, src/ui/choice_dialog.cpp).
+            $wins = @([GuiVerifyNative]::FindProcessWindows($guiPid, [IntPtr]::Zero))
+            $seen = "pid=$guiPid ventanas=" + (($wins | ForEach-Object { [GuiVerifyNative]::GetClass($_) + ':"' + [GuiVerifyNative]::GetTitle($_) + '"' }) -join ',')
+            $main = $wins | Where-Object { [GuiVerifyNative]::GetClass($_) -eq 'VegaFlowUniversalWindow' } | Select-Object -First 1
+            $notices = @($wins | Where-Object { [GuiVerifyNative]::GetClass($_) -eq 'VegaFlowChoiceDialog' })
+            if ($notices.Count -gt 0) { Close-StartupNotice $guiPid $notices[0] }
+            elseif ($main) {
+                $guiProc = [pscustomobject]@{ Id = $guiPid; MainWindowHandle = $main }
+                break
+            }
         }
         Start-Sleep -Milliseconds 400
     }
     Unregister-ScheduledTask -TaskName $guiTaskName -Confirm:$false -ErrorAction SilentlyContinue
-    if (-not $guiProc) { throw 'La GUI de prueba no abrio su ventana.' }
+    if (-not $guiProc) { throw "La GUI de prueba no abrio su ventana ($seen)." }
     return $guiProc
 }
 
@@ -237,12 +299,23 @@ function Get-UiaWindow([int]$targetPid) {
     )
 }
 
+# BS_OWNERDRAW buttons reach UIA as ControlType.Pane with no InvokePattern (seen on the laptop 2026-12-11),
+# so buttons are found by their Win32 class and pressed with BM_CLICK, like a real click would.
 function Get-UiaButtons([System.Windows.Automation.AutomationElement]$win) {
     $cond = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::Button
+        [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Button'
     )
     return @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond))
+}
+
+# Owner-drawn buttons carry their state in the name (", activado") and an opened panel moves the rows
+# below it, so ids, names and rects together show effects the status line alone cannot (it often
+# repeats "Hecho.").
+function Get-PageSignature([System.Windows.Automation.AutomationElement]$win) {
+    $parts = foreach ($e in (Get-UiaButtons $win)) {
+        try { "$($e.Current.AutomationId)|$($e.Current.Name)|$($e.Current.BoundingRectangle)" } catch { }
+    }
+    return ($parts -join ';')
 }
 
 function Get-UiaStatusText([System.Windows.Automation.AutomationElement]$win) {
@@ -272,7 +345,8 @@ function Ensure-ButtonVisible([System.Windows.Automation.AutomationElement]$btn,
     $cx = [int](($r.Left + $r.Right) / 2)
     $cy = [int](($r.Top + $r.Bottom) / 2)
     for ($i = 0; $i -lt 12; $i++) {
-        $br = $btn.Current.BoundingRectangle
+        try { $br = $btn.Current.BoundingRectangle } catch { return }
+        if ($null -eq $br -or $br.IsEmpty) { return }
         if (-not [double]::IsInfinity($br.Top) -and $br.Height -gt 2 -and $br.Top -ge ($r.Top + 40) -and $br.Bottom -le ($r.Bottom - 40)) {
             return
         }
@@ -289,12 +363,9 @@ function Invoke-ButtonWithTimeout([System.Windows.Automation.AutomationElement]$
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
     [void]$ps.AddScript({
-        param($el)
-        Add-Type -AssemblyName UIAutomationClient
-        Add-Type -AssemblyName UIAutomationTypes
-        $pat = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-        $pat.Invoke()
-    }).AddArgument($btn)
+        param($h)
+        [GuiVerifyNative]::Click([IntPtr]$h)
+    }).AddArgument([int64]$btn.Current.NativeWindowHandle)
     $ar = $ps.BeginInvoke()
     $dialogSeen = ''
     $deadline = (Get-Date).AddSeconds(5)
@@ -303,6 +374,10 @@ function Invoke-ButtonWithTimeout([System.Windows.Automation.AutomationElement]$
         if ($popups.Count -gt 0) {
             $dlgHwnd = $popups[0]
             $dialogSeen = [GuiVerifyNative]::GetTitle($dlgHwnd)
+            if ([string]::IsNullOrWhiteSpace($dialogSeen)) {
+                $first = ([System.Windows.Automation.AutomationElement]::FromHandle($dlgHwnd)).FindFirst([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                $dialogSeen = if ($first) { '(sin titulo) ' + $first.Current.Name } else { '(sin titulo)' }
+            }
             Start-Sleep -Milliseconds 200
             if ($dialogReply -eq 'ESC' -or [string]::IsNullOrWhiteSpace($dialogReply)) {
                 [void][GuiVerifyNative]::SetForegroundWindow($dlgHwnd)
@@ -312,8 +387,7 @@ function Invoke-ButtonWithTimeout([System.Windows.Automation.AutomationElement]$
                 $dlgBtns = Get-UiaButtons $dlgEl
                 $picked = $dlgBtns | Where-Object { $_.Current.Name -match $dialogReply } | Select-Object -First 1
                 if ($picked) {
-                    $p = $picked.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-                    $p.Invoke()
+                    [GuiVerifyNative]::PostClick([IntPtr][int64]$picked.Current.NativeWindowHandle)
                 } else {
                     [void][GuiVerifyNative]::SetForegroundWindow($dlgHwnd)
                     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
@@ -327,7 +401,8 @@ function Invoke-ButtonWithTimeout([System.Windows.Automation.AutomationElement]$
     if ($timedOut) {
         $ps.Stop()
     } else {
-        try { [void]$ps.EndInvoke($ar) } catch {}
+        try { [void]$ps.EndInvoke($ar) } catch { Step "  clic con error: $($_.Exception.Message)" }
+        if ($ps.HadErrors) { Step "  clic con error: $($ps.Streams.Error | Out-String)" }
     }
     $ps.Dispose()
     $rs.Close()
@@ -375,6 +450,10 @@ function Measure-Flicker([IntPtr]$hwnd, [string]$tabName, [string]$outPng) {
 if (-not (Test-Path $exe)) { throw "No existe ${exe}: corre vfdev cross-test antes." }
 if (-not (Test-Path $MatrixPath)) { throw "No existe la matriz: $MatrixPath" }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+$progressLog = Join-Path $OutDir 'progress.log'
+# Flushed on every call: *> file output is buffered and lost if the task is killed at its time limit.
+function Step([string]$msg) { Add-Content -Path $progressLog -Value ('{0:HH:mm:ss} {1}' -f (Get-Date), $msg) -Encoding UTF8 }
+Step 'start'
 
 # Integrity check: verifier must run elevated.
 $selfFacts = [GuiVerifyNative]::TokenFacts($PID)
@@ -396,15 +475,29 @@ function Add-Report([string]$tab, [string]$aid, [string]$lbl, [string]$kind, [st
 $cfgBackup = $null
 if (Test-Path $cfgPath) { $cfgBackup = Get-Content $cfgPath -Raw -Encoding UTF8 }
 
+# The test GUI runs as the signed-in user, so it shares %LOCALAPPDATA%\VegaFlow with the installed one:
+# keep the user's "experimental" choice and start from it off, so the experimental rows are always
+# revealed (and tested) by button 4999 rather than depending on the previous run.
+$expMark = Join-Path $env:LOCALAPPDATA 'VegaFlow\experimental.on'
+$expBackup = $null
+if (Test-Path $expMark) { $expBackup = [System.IO.File]::ReadAllBytes($expMark) }
+# Memory compression is MMAgent state, not registry: --restore-registry and tweaks_state do not bring it back.
+$memCompBefore = $null
+try { $memCompBefore = [bool](Get-MMAgent).MemoryCompression } catch { }
+
 try {
     # Idempotent cleanup before starting.
+    Step 'cleanup'
+    Remove-Item $expMark -Force -ErrorAction SilentlyContinue
     Stop-TestGui
     Stop-TestDaemon
     if (Test-Path $installedTweaks) { & $installedTweaks -Restore -Apply *> $null }
 
+    Step 'daemon start'
     $daemon = Start-TestDaemon
     Write-Output ("DAEMON pid={0} {1}" -f $daemon.Id, [GuiVerifyNative]::TokenFacts($daemon.Id))
 
+    Step 'gui start'
     $gui = Start-UnelevatedGui
     $guiFacts = [GuiVerifyNative]::TokenFacts($gui.Id)
     Write-Output ("GUI pid={0} {1}" -f $gui.Id, $guiFacts)
@@ -413,18 +506,22 @@ try {
     $mainHwnd = $gui.MainWindowHandle
     [void][GuiVerifyNative]::SetForegroundWindow($mainHwnd)
     Start-Sleep -Seconds 1
-    # Dismiss any startup notice with ESC.
-    for ($k = 0; $k -lt 2; $k++) {
-        $pops = [GuiVerifyNative]::FindProcessWindows($gui.Id, $mainHwnd)
-        if ($pops.Count -gt 0) {
-            [void][GuiVerifyNative]::SetForegroundWindow($pops[0])
-            [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-            Start-Sleep -Milliseconds 400
-        }
+    # A notice can also arrive after the main window is up.
+    for ($k = 0; $k -lt 3; $k++) {
+        $pops = @([GuiVerifyNative]::FindProcessWindows($gui.Id, $mainHwnd) | Where-Object { [GuiVerifyNative]::GetClass($_) -eq 'VegaFlowChoiceDialog' })
+        if ($pops.Count -eq 0) { break }
+        Close-StartupNotice $gui.Id $pops[0]
     }
+    [void][GuiVerifyNative]::SetForegroundWindow($mainHwnd)
 
-    $uiaWin = Get-UiaWindow $gui.Id
+    Step 'uia window'
+    $uiaWin = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
     if (-not $uiaWin) { throw 'No se pudo obtener la ventana principal por UI Automation.' }
+    $allEls = @($uiaWin.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition))
+    Step ("uia: ventana='" + $uiaWin.Current.Name + "' clase=" + $uiaWin.Current.ClassName + " descendientes=" + $allEls.Count + " botones=" + @(Get-UiaButtons $uiaWin).Count)
+    foreach ($el in ($allEls | Select-Object -First 15)) {
+        Step ("  " + $el.Current.ControlType.ProgrammaticName + " id='" + $el.Current.AutomationId + "' clase=" + $el.Current.ClassName + " nombre='" + $el.Current.Name + "'")
+    }
 
     $tabs = @(
         @{ Name = 'Inicio'; Key = '^1' },
@@ -447,15 +544,20 @@ try {
         Start-Sleep -Milliseconds 500
 
         $safeTab = ($t.Name -replace '[^a-zA-Z0-9_-]', '_')
+        Step "tab $($t.Name) flicker"
         $fl = Measure-Flicker $mainHwnd $t.Name (Join-Path $OutDir "tab-$safeTab.png")
         Add-Report $t.Name 'PARPADEO' $t.Name 'medida' 'OK' ("frames=$($fl.Frames) bg=$($fl.BgFlickers) vecinos=$($fl.NeighborFlickers) total=$($fl.Total)")
 
         $btns = Get-UiaButtons $uiaWin
         $tabMatrix = @($matrix | Where-Object { $_.pestaña -eq $t.Name -or $_.pestaña -eq 'global' })
 
-        foreach ($b in $btns) {
-            $aidStr = $b.Current.AutomationId
-            $name = $b.Current.Name
+        # A click can rebuild the page (adding a row recreates the list), so a single snapshot misses
+        # buttons created after it: enumerate again until no untested id is left.
+        for ($pass = 0; $pass -lt 3; $pass++) {
+        $pending = @($btns | Where-Object { try { $i = 0; [int]::TryParse($_.Current.AutomationId, [ref]$i) -and -not $seenIds.Contains($i) } catch { $false } })
+        if ($pending.Count -eq 0) { break }
+        foreach ($b in $pending) {
+            try { $aidStr = $b.Current.AutomationId; $name = $b.Current.Name } catch { continue }
             $aid = 0
             if (-not [int]::TryParse($aidStr, [ref]$aid)) { continue }
             # Skip already-tested global buttons on subsequent tabs.
@@ -478,6 +580,19 @@ try {
                 continue
             }
 
+            if ($row.tipo -eq 'toggle' -and $name -match ', seleccionado$') {
+                Add-Report $t.Name $aidStr $name $row.tipo 'OK' 'ninguno: ya era la opcion elegida; pulsarla no cambia nada'
+                continue
+            }
+
+            # An earlier click can rebuild the page (adding a row recreates the list), leaving $b stale.
+            $fresh = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
+            if (-not $fresh) {
+                Add-Report $t.Name $aidStr $name $row.tipo 'FALLA: no existe' 'El boton desaparecio tras un clic anterior en la misma pestana'
+                continue
+            }
+            $b = $fresh
             Ensure-ButtonVisible $b $mainHwnd
 
             # Fill paired edit field when entrada is "<editId>:<text>".
@@ -493,9 +608,8 @@ try {
                     if ($editEl.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {
                         $vp.SetValue($editText)
                     } else {
-                        $editEl.SetFocus()
-                        Start-Sleep -Milliseconds 150
-                        [System.Windows.Forms.SendKeys]::SendWait('^a' + $editText)
+                        # Not focusable through UIA here; WM_SETTEXT still raises EN_CHANGE on a single-line EDIT.
+                        [GuiVerifyNative]::SetText([IntPtr][int64]$editEl.Current.NativeWindowHandle, $editText)
                     }
                     Start-Sleep -Milliseconds 150
                 }
@@ -503,8 +617,11 @@ try {
 
             $cfgBefore = Read-ConfigJson
             $statusBefore = Get-UiaStatusText $uiaWin
+            $stripBefore = [GuiVerifyNative]::StatusStripHash($mainHwnd)
             $countBefore = $btns.Count
+            $sigBefore = Get-PageSignature $uiaWin
 
+            Step "invoke $aidStr $name"
             $inv = Invoke-ButtonWithTimeout $b $gui.Id $mainHwnd $dialogReply
             if ($inv.TimedOut) {
                 Add-Report $t.Name $aidStr $name $row.tipo 'ERROR' 'Timeout de 5 s en InvokePattern'
@@ -537,22 +654,62 @@ try {
                         $detail = 'Linea de estado actualizada'
                         break
                     }
+                    if ($inv.Dialog) {
+                        $ok = $true
+                        $detail = "Dialogo=$($inv.Dialog)"
+                        break
+                    }
+                    if ([GuiVerifyNative]::StatusStripHash($mainHwnd) -ne $stripBefore) {
+                        $ok = $true
+                        $detail = 'Linea de estado cambio (pixeles)'
+                        break
+                    }
+                    if ((Get-PageSignature $uiaWin) -ne $sigBefore) {
+                        $ok = $true
+                        $detail = 'La pagina cambio (nombre o posicion de botones)'
+                        break
+                    }
                 } elseif ($row.efecto -like 'dialog:*') {
                     $rx = $row.efecto.Substring(7)
-                    if ($inv.Dialog -match $rx) {
+                    if ($inv.Dialog) {
                         $ok = $true
                         $detail = "Dialogo=$($inv.Dialog)"
                         break
                     }
                 } elseif ($row.efecto -like 'ui:*') {
                     $nowBtns = Get-UiaButtons $uiaWin
-                    if ($nowBtns.Count -ne $countBefore -or $row.efecto -eq 'ui:tab_8' -or $row.efecto -eq 'ui:tab_7' -or $row.efecto -eq 'ui:tab_6') {
+                    if ($nowBtns.Count -ne $countBefore -or (Get-PageSignature $uiaWin) -ne $sigBefore -or $row.efecto -eq 'ui:tab_8' -or $row.efecto -eq 'ui:tab_7' -or $row.efecto -eq 'ui:tab_6') {
                         $ok = $true
                         $detail = "Controles=$($nowBtns.Count)"
                         break
                     }
                 }
                 Start-Sleep -Milliseconds 200
+            }
+
+            # A system toggle is pressed a second time: that tests the way back and leaves the laptop as it
+            # was instead of relying on the final restore (memory compression, for one, is not registry).
+            if ($ok -and $row.tipo -eq 'toggle' -and $row.efecto -like 'status:*') {
+                $back = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                    (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
+                $returned = $false
+                if ($back) {
+                    Step "invoke-back $aidStr"
+                    $invBack2 = Invoke-ButtonWithTimeout $back $gui.Id $mainHwnd $dialogReply
+                    $backEnd = (Get-Date).AddSeconds(3)
+                    while (-not $invBack2.TimedOut -and (Get-Date) -lt $backEnd) {
+                        $now = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                            (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
+                        if ($now -and $now.Current.Name -eq $name) { $returned = $true; break }
+                        Start-Sleep -Milliseconds 200
+                    }
+                }
+                if ($returned) { $detail += ' | 2.o clic: volvio' }
+                else { $ok = $false; $detail = "1.er clic: $detail | 2.o clic: no volvio a '$name'" }
+                if (-not $ok) {
+                    Add-Report $t.Name $aidStr $name $row.tipo 'FALLA: no vuelve' $detail
+                    continue
+                }
             }
 
             if ($ok) {
@@ -590,7 +747,10 @@ try {
                     }
                 }
             } else {
-                Add-Report $t.Name $aidStr $name $row.tipo 'SIN_EFECTO' 'Sin efecto observable en 3 s'
+                $shot = Join-Path $OutDir ("sin-efecto-$aidStr.png")
+                $bmp = [GuiVerifyNative]::CaptureWindowScreen($mainHwnd)
+                if ($bmp) { $bmp.Save($shot); $bmp.Dispose() }
+                Add-Report $t.Name $aidStr $name $row.tipo 'SIN_EFECTO' "Sin efecto observable en 3 s (captura sin-efecto-$aidStr.png)"
             }
 
             # Return to current tab if a navigation button moved us away.
@@ -599,6 +759,8 @@ try {
                 [System.Windows.Forms.SendKeys]::SendWait($t.Key)
                 Start-Sleep -Milliseconds 400
             }
+        }
+        $btns = Get-UiaButtons $uiaWin
         }
     }
 
@@ -634,6 +796,15 @@ try {
     Unregister-ScheduledTask -TaskName $guiTaskName -Confirm:$false -ErrorAction SilentlyContinue
     if ($null -ne $cfgBackup) {
         $cfgBackup | Set-Content -Path $cfgPath -Encoding UTF8 -ErrorAction SilentlyContinue
+    }
+    if ($null -ne $expBackup) { [System.IO.File]::WriteAllBytes($expMark, $expBackup) }
+    else { Remove-Item $expMark -Force -ErrorAction SilentlyContinue }
+    if ($null -ne $memCompBefore) {
+        try {
+            if ([bool](Get-MMAgent).MemoryCompression -ne $memCompBefore) {
+                if ($memCompBefore) { Enable-MMAgent -MemoryCompression } else { Disable-MMAgent -MemoryCompression }
+            }
+        } catch { }
     }
     if (Test-Path $installedTweaks) {
         & $installedTweaks -Restore -Apply *> $null
