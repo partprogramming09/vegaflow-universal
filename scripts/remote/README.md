@@ -74,6 +74,14 @@ Cada condición es un lanzamiento (~7 min con `Warmup=1 Captures=1`): cierra el 
 - **Si se cancela `octo` o se pasa de su límite**, el ejecutor mata su árbol de procesos y el `finally` no corre: `Engine.ini` queda con la última variante, la copia sigue en `C:\ProgramData\VegaFlow\octo` y el juego (hijo de Steam, no del trabajo) sigue abierto. Arréglalo con `vfdev run octo-close`.
 - SCSKiller: la línea de inicio dice si corre y si su `d3d11.dll` está en la carpeta del juego; cerrarlo es a mano (procedimiento autorizado en la memoria del proyecto).
 
+## Verificar la GUI (`gui-verify`)
+
+```sh
+scripts/remote/vfdev gui-verify [DESTINO]   # build/gui-verify por defecto
+```
+
+Ejecuta `cross-test`, bloquea la ACL de `C:\dev\vf-run\build\` y lanza `jobs/gui_verify.ps1` elevado en sesión 1 (tarea programada única, sin necesitar `vfdev deploy`). Arranca el daemon de prueba (`--daemon` sin `--observe`) elevado y la GUI (`--gui`) sin elevar, recorre las 8 pestañas (más Requisitos), pulsa cada botón por UI Automation contra `tests/e2e/gui_buttons.tsv`, comprueba el efecto real y la persistencia tras reabrir la GUI, y mide parpadeos por `BitBlt` sobre la pantalla compuesta. Trae `report.tsv` y las capturas a `build/gui-verify/` y sale con `1` si alguna fila no está en `OK`. Al final siempre limpia, restaura la ACL y comprueba `state`.
+
 ## Seguridad
 
 - El ejecutor corre elevado en la sesión del escritorio. Solo ejecuta scripts del paquete instalado en la carpeta del ejecutor (solo administradores pueden escribirla) y comprueba su SHA-256; los parámetros se validan con una expresión regular y no pueden empezar por `-` ni llevar comillas.

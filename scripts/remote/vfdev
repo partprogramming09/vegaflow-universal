@@ -19,11 +19,12 @@
 #   vfdev regress BASE.json GLOB      regression gate: compares new captures with a scene's baseline (baselines/); --make creates it
 #   vfdev ps 'POWERSHELL'             runs that PowerShell text on the laptop (-EncodedCommand), without CLIXML noise and with user paths masked; exits with ssh's code
 #   vfdev gui-tour [DEST]             cross-test, test daemon (--daemon --observe) + test GUI, Ctrl+1..8 with a screenshot each (to DEST, build/gui-tour by default), then closes, restores and prints the state; exit 0 only with 8/8 and a clean state
+#   vfdev gui-verify [DEST]           cross-test, elevated test daemon (--daemon) + unelevated GUI, UIA button verifier + flicker capture, fetches report.tsv and PNGs to DEST (build/gui-verify by default); exit 1 if any row is not OK
 # Variables: VFJOB_HOST (user@ip), VFJOB_KEY (SSH key), VFJOB_RUNNER_SHA256 (deploy: sha256 of runner.ps1 from the WinBridge source repo) or VFJOB_WINBRIDGE_SRC (that repo's folder: deploy computes the hash itself), WINBRIDGE_BIN (winbridge client, `winbridge` by default),
 #   VFJOB_REPO (repository on the laptop), VFJOB_MINGW (g++ bin folder), VFJOB_BASE (bundle base branch, main),
 #   VFJOB_QUEUE=1 (build-test even if jobs are running), VFJOB_PKG_ZIP (package-test: zip to use, skips package.sh),
 #   VFJOB_PKG_OUT (package-test: folder for the output, build/package-test by default),
-#   VFJOB_STOP_INSTALLED=1 (build-test, cross-test, gui-tour: instead of refusing while the INSTALLED VegaFlow runs, close it cleanly and run --recover)
+#   VFJOB_STOP_INSTALLED=1 (build-test, cross-test, gui-tour, gui-verify: instead of refusing while the INSTALLED VegaFlow runs, close it cleanly and run --recover)
 set -u
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -265,6 +266,81 @@ gui_tour() {
     done
 }
 
+VERIFY_RC=1
+verify_cleanup() {
+    trap - EXIT INT TERM
+    local rc=0 out st
+    echo "-- cierre gui-verify: tarea, GUI, daemon de prueba, ACL, restore, state"
+    remote_ps "Unregister-ScheduledTask -TaskName 'VegaFlowVerify-Run' -Confirm:\$false -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'VegaFlowVerify-Gui' -Confirm:\$false -ErrorAction SilentlyContinue" >/dev/null 2>&1 || true
+    "$WB" jobs run kill-gui 2>&1 | grep 'gui cerradas' || true
+    tour_stop_daemon || rc=1
+    tour_restore_acl || rc=1
+    out="$("$WB" jobs run restore 2>&1)" || { rc=1; echo "restore fallo:"; printf '%s\n' "$out" | tail -8; }
+    st="$("$WB" jobs run state 2>&1)" || rc=1
+    if printf '%s\n' "$st" | grep 'DIFERENTE' | grep -qv 'solo informe'; then rc=1; fi
+    printf '%s\n' "$st"
+    [ "$VERIFY_RC" -eq 0 ] && [ "$rc" -eq 0 ] && exit 0
+    exit 1
+}
+
+gui_verify() {
+    local dest="$1"
+    mkdir -p "$dest" || exit 1
+    "$0" cross-test || { echo "gui-verify: cross-test fallo; no se abre la GUI"; exit 1; }
+    trap verify_cleanup EXIT
+    trap 'exit 130' INT TERM
+
+    # Lock build\ and build\config\ ACLs so the test daemon can save config.json without triggering the security notice.
+    remote_ps "\$work = Split-Path (Split-Path '$TEST_EXE'); \$buildDir = Join-Path \$work 'build'; \$cfgDir = Join-Path \$buildDir 'config'; \$aclFile = 'C:\\dev\\vf-tour-build.acl'; if (-not (Test-Path \$aclFile)) { \$null = icacls \$buildDir /save \$aclFile /t /c 2>&1 }; \$null = icacls \$buildDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' 2>&1; \$null = icacls \$cfgDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' 2>&1; New-Item -ItemType Directory -Path 'C:\\dev\\vf-run\\gui_verify\\out' -Force | Out-Null" || { echo "gui-verify: fallo al preparar carpetas/ACL"; exit 1; }
+
+    scp -q -i "$KEY" -o BatchMode=yes "$HERE/jobs/gui_verify.ps1" "$HOST:C:/dev/vf-run/gui_verify/gui_verify.ps1" || { echo "gui-verify: fallo scp gui_verify.ps1"; exit 1; }
+    scp -q -i "$KEY" -o BatchMode=yes "$REPO/tests/e2e/gui_buttons.tsv" "$HOST:C:/dev/vf-run/gui_verify/gui_buttons.tsv" || { echo "gui-verify: fallo scp gui_buttons.tsv"; exit 1; }
+
+    # Launch gui_verify.ps1 elevated in interactive session 1 (same pattern as ipc_e2e.sh, no vfdev deploy needed).
+    local run_ps
+    IFS= read -r -d '' run_ps <<'EOF' || true
+$ErrorActionPreference = 'Stop'
+$d = 'C:\dev\vf-run\gui_verify'
+$o = "$d\run.txt"
+$done = "$d\done"
+Remove-Item $o, $done, "$d\out\*" -Force -ErrorAction SilentlyContinue
+$u = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$arg = '-NoProfile -ExecutionPolicy Bypass -Command "& { try { & ''C:\dev\vf-run\gui_verify\gui_verify.ps1'' -MatrixPath ''C:\dev\vf-run\gui_verify\gui_buttons.tsv'' -OutDir ''C:\dev\vf-run\gui_verify\out'' *> ''' + $o + '''; $c = $LASTEXITCODE } catch { $_ | Out-String | Add-Content ''' + $o + '''; $c = 1 }; [string]$c | Set-Content ''' + $done + ''' }"'
+$a = New-ScheduledTaskAction -Execute powershell.exe -Argument $arg
+$p = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 9)
+Unregister-ScheduledTask -TaskName 'VegaFlowVerify-Run' -Confirm:$false -ErrorAction SilentlyContinue
+Register-ScheduledTask -TaskName 'VegaFlowVerify-Run' -Action $a -Principal $p -Settings $s | Out-Null
+Start-ScheduledTask -TaskName 'VegaFlowVerify-Run'
+$t = (Get-Date).AddSeconds(560)
+while (-not (Test-Path $done) -and (Get-Date) -lt $t) { Start-Sleep -Seconds 2 }
+Unregister-ScheduledTask -TaskName 'VegaFlowVerify-Run' -Confirm:$false -ErrorAction SilentlyContinue
+if (Test-Path $o) { Get-Content $o } else { 'gui-verify: sin salida del trabajo' }
+if (Test-Path $done) { $code = (Get-Content $done -Raw).Trim(); Write-Output "REMOTE_EXIT=$code" } else { Write-Output 'REMOTE_EXIT=124' }
+EOF
+    local out
+    out="$(remote_ps "$run_ps")"
+    printf '%s\n' "$out"
+
+    rm -f "$dest/report.tsv" "$dest"/tab-*.png "$dest"/sin-efecto-*.png "$dest/progress.log"
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/progress.log" "$dest/progress.log" 2>/dev/null && { echo "-- progreso (ultimas lineas)"; tail -15 "$dest/progress.log"; }
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/report.tsv" "$dest/report.tsv" || { echo "gui-verify: no se pudo traer report.tsv"; VERIFY_RC=1; return; }
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/tab-*.png" "$dest/" 2>/dev/null || true
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/dev/vf-run/gui_verify/out/sin-efecto-*.png" "$dest/" 2>/dev/null || true
+
+    echo "gui-verify: informe en $dest/report.tsv"
+    if awk -F'\t' 'NR>1 && $5 != "OK" { bad++ } END { exit(bad > 0 ? 1 : 0) }' "$dest/report.tsv"; then
+        if printf '%s\n' "$out" | grep -q '^REMOTE_EXIT=0$'; then
+            VERIFY_RC=0
+        else
+            VERIFY_RC=1
+        fi
+    else
+        echo "gui-verify: hay filas que no estan en OK (revisa $dest/report.tsv)"
+        VERIFY_RC=1
+    fi
+}
+
 case "${1:-}" in
 run | submit | wait | status | cancel | busy | list)
     exec "$WB" jobs "$@"
@@ -406,6 +482,12 @@ gui-tour)
     require_idle
     require_no_installed
     gui_tour "${2:-$REPO/build/gui-tour}"
+    ;;
+gui-verify)
+    # E2E UIA verifier for every GUI button + BitBlt flicker measurement.
+    require_idle
+    require_no_installed
+    gui_verify "${2:-$REPO/build/gui-verify}"
     ;;
 *)
     sed -n "2,26p" "$0"
