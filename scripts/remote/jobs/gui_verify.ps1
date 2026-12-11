@@ -318,6 +318,19 @@ function Get-PageSignature([System.Windows.Automation.AutomationElement]$win) {
     return ($parts -join ';')
 }
 
+# Orders are answered after the click returns; a late answer that rebuilds the page between finding a button and
+# invoking it sends the click to a destroyed window. Wait until the page and the status strip stop changing (max 4 s).
+function Wait-PageSettled([System.Windows.Automation.AutomationElement]$win, [IntPtr]$mainHwnd) {
+    $end = (Get-Date).AddSeconds(4)
+    $prev = ''
+    while ((Get-Date) -lt $end) {
+        $now = "$(Get-PageSignature $win)#$([GuiVerifyNative]::StatusStripHash($mainHwnd))"
+        if ($now -eq $prev) { return }
+        $prev = $now
+        Start-Sleep -Milliseconds 400
+    }
+}
+
 function Get-UiaStatusText([System.Windows.Automation.AutomationElement]$win) {
     $cond = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -615,6 +628,7 @@ try {
             }
 
             # An earlier click can rebuild the page (adding a row recreates the list), leaving $b stale.
+            Wait-PageSettled $uiaWin $mainHwnd
             $fresh = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
                 (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
             if (-not $fresh) {
@@ -642,6 +656,10 @@ try {
                     }
                     Start-Sleep -Milliseconds 150
                 }
+                # The fill can trigger a rebuild too: find the button again so the click lands on a live window.
+                $again = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                    (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
+                if ($again) { $b = $again }
             }
 
             $cfgBefore = Read-ConfigJson
