@@ -242,6 +242,8 @@ const KNOWN_APPS: &[KnownRule] = &[
     // Stores & launchers (default: Throttle)
     KnownRule::App { exe: "steamwebhelper.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["\\steam"] },
     KnownRule::App { exe: "steam.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["\\steam"] },
+    // Arknights: Endfield's PlatformProcess.exe starts the game and opens the same D3D12 window, so by name it looks like the game.
+    KnownRule::App { exe: "platformprocess.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["endfield", "hypergryph", "gryphline"] },
     KnownRule::App { exe: "epicgameslauncher.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["epic games", "epicgames"] },
     KnownRule::App { exe: "epicwebhelper.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["epic games", "epicgames"] },
     KnownRule::App { exe: "battlenet.exe", class: VF_PROC_CLASS_STORES_LAUNCHERS, need_std_root: false, path_markers: &["battle.net", "blizzard"] },

@@ -76,6 +76,10 @@ bool QueryAntiCheatServiceRunning() {
         L"HoYoKProtect",
         L"mhyprot2",
         L"AntiCheatExpert",
+        // Arknights: Endfield (Steam) registers ACE under these names.
+        L"AntiCheatExpert Protection",
+        L"ACE-ADVT",
+        L"ACE-BASE",
         L"SGuard64",
         L"npggsvc",
     };
