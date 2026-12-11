@@ -469,21 +469,50 @@ function Add-Report([string]$tab, [string]$aid, [string]$lbl, [string]$kind, [st
     $cleanDetail = ($detail -replace "[\r\n\t]+", ' ').Trim()
     $cleanLbl = ($lbl -replace "[\r\n\t]+", ' ').Trim()
     $rowsOut.Add("$tab`t$aid`t$cleanLbl`t$kind`t$verdict`t$cleanDetail")
-    if ($verdict -ne 'OK') { $script:failures++ }
+    # OMITIDO = not clicked by design; OK_DEBIL = only pixels or the page layout changed, the expected text was not seen.
+    if ($verdict -notin @('OK', 'OK_DEBIL', 'OMITIDO')) { $script:failures++ }
 }
 
-$cfgBackup = $null
-if (Test-Path $cfgPath) { $cfgBackup = Get-Content $cfgPath -Raw -Encoding UTF8 }
-
-# The test GUI runs as the signed-in user, so it shares %LOCALAPPDATA%\VegaFlow with the installed one:
-# keep the user's "experimental" choice and start from it off, so the experimental rows are always
-# revealed (and tested) by button 4999 rather than depending on the previous run.
 $expMark = Join-Path $env:LOCALAPPDATA 'VegaFlow\experimental.on'
+
+# The originals are kept on disk, not only in memory: if the task time limit kills PowerShell, finally does
+# not run, and the next run would take the changed state as "before". A complete backup left behind by an
+# aborted run is restored first and stays the original. The test GUI shares %LOCALAPPDATA%\VegaFlow with
+# the installed one, so the user's "experimental" choice is kept too; memory compression is MMAgent state,
+# not registry, so --restore-registry and tweaks_state do not bring it back.
+$backupDir = Join-Path (Split-Path $OutDir) 'backup'
+$backupDone = Join-Path $backupDir 'complete'
+$cfgBackup = $null
 $expBackup = $null
-if (Test-Path $expMark) { $expBackup = [System.IO.File]::ReadAllBytes($expMark) }
-# Memory compression is MMAgent state, not registry: --restore-registry and tweaks_state do not bring it back.
 $memCompBefore = $null
-try { $memCompBefore = [bool](Get-MMAgent).MemoryCompression } catch { }
+if (Test-Path $backupDone) {
+    Write-Output 'BACKUP restaurando lo que dejo una corrida abortada'
+    $f = Join-Path $backupDir 'config.bin'; if (Test-Path $f) { $cfgBackup = [System.IO.File]::ReadAllBytes($f) }
+    $f = Join-Path $backupDir 'experimental.bin'; if (Test-Path $f) { $expBackup = [System.IO.File]::ReadAllBytes($f) }
+    $f = Join-Path $backupDir 'memcomp.txt'; if (Test-Path $f) { $memCompBefore = ((Get-Content $f -Raw).Trim() -eq 'True') }
+} else {
+    Remove-Item $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    if (Test-Path $cfgPath) { $cfgBackup = [System.IO.File]::ReadAllBytes($cfgPath); [System.IO.File]::WriteAllBytes((Join-Path $backupDir 'config.bin'), $cfgBackup) }
+    if (Test-Path $expMark) { $expBackup = [System.IO.File]::ReadAllBytes($expMark); [System.IO.File]::WriteAllBytes((Join-Path $backupDir 'experimental.bin'), $expBackup) }
+    try { $memCompBefore = [bool](Get-MMAgent).MemoryCompression; Set-Content (Join-Path $backupDir 'memcomp.txt') ([string]$memCompBefore) } catch { }
+    Set-Content $backupDone 'ok'
+}
+
+function Restore-Originals {
+    # Byte-for-byte, so the user's config keeps its encoding (Set-Content -Encoding UTF8 adds a BOM in PS 5.1).
+    if ($null -ne $cfgBackup) { [System.IO.File]::WriteAllBytes($cfgPath, $cfgBackup) }
+    if ($null -ne $expBackup) { [System.IO.File]::WriteAllBytes($expMark, $expBackup) }
+    else { Remove-Item $expMark -Force -ErrorAction SilentlyContinue }
+    if ($null -ne $memCompBefore) {
+        try {
+            if ([bool](Get-MMAgent).MemoryCompression -ne $memCompBefore) {
+                if ($memCompBefore) { Enable-MMAgent -MemoryCompression } else { Disable-MMAgent -MemoryCompression }
+            }
+        } catch { }
+    }
+}
+if (Test-Path $backupDone) { Restore-Originals }
 
 try {
     # Idempotent cleanup before starting.
@@ -571,17 +600,17 @@ try {
             }
 
             if ($row.efecto -like 'ninguno:*') {
-                Add-Report $t.Name $aidStr $name $row.tipo 'OK' $row.efecto
+                Add-Report $t.Name $aidStr $name $row.tipo 'OMITIDO' $row.efecto
                 continue
             }
 
             if ($row.tipo -eq 'navegacion' -and $aid -ge 100 -and $aid -le 107) {
-                Add-Report $t.Name $aidStr $name $row.tipo 'OK' 'Pestana recorrida en el ciclo'
+                Add-Report $t.Name $aidStr $name $row.tipo 'OMITIDO' 'Pestana recorrida en el ciclo'
                 continue
             }
 
             if ($row.tipo -eq 'toggle' -and $name -match ', seleccionado$') {
-                Add-Report $t.Name $aidStr $name $row.tipo 'OK' 'ninguno: ya era la opcion elegida; pulsarla no cambia nada'
+                Add-Report $t.Name $aidStr $name $row.tipo 'OMITIDO' 'ninguno: ya era la opcion elegida; pulsarla no cambia nada'
                 continue
             }
 
@@ -630,6 +659,7 @@ try {
 
             # Poll up to 3 s for effect.
             $ok = $false
+            $weak = $false
             $detail = ''
             $pollEnd = (Get-Date).AddSeconds(3)
             while ((Get-Date) -lt $pollEnd) {
@@ -656,16 +686,19 @@ try {
                     }
                     if ($inv.Dialog) {
                         $ok = $true
+                        $weak = $true
                         $detail = "Dialogo=$($inv.Dialog)"
                         break
                     }
                     if ([GuiVerifyNative]::StatusStripHash($mainHwnd) -ne $stripBefore) {
                         $ok = $true
+                        $weak = $true
                         $detail = 'Linea de estado cambio (pixeles)'
                         break
                     }
                     if ((Get-PageSignature $uiaWin) -ne $sigBefore) {
                         $ok = $true
+                        $weak = $true
                         $detail = 'La pagina cambio (nombre o posicion de botones)'
                         break
                     }
@@ -678,7 +711,7 @@ try {
                     }
                 } elseif ($row.efecto -like 'ui:*') {
                     $nowBtns = Get-UiaButtons $uiaWin
-                    if ($nowBtns.Count -ne $countBefore -or (Get-PageSignature $uiaWin) -ne $sigBefore -or $row.efecto -eq 'ui:tab_8' -or $row.efecto -eq 'ui:tab_7' -or $row.efecto -eq 'ui:tab_6') {
+                    if ($nowBtns.Count -ne $countBefore -or (Get-PageSignature $uiaWin) -ne $sigBefore) {
                         $ok = $true
                         $detail = "Controles=$($nowBtns.Count)"
                         break
@@ -713,7 +746,7 @@ try {
             }
 
             if ($ok) {
-                Add-Report $t.Name $aidStr $name $row.tipo 'OK' $detail
+                Add-Report $t.Name $aidStr $name $row.tipo $(if ($weak) { 'OK_DEBIL' } else { 'OK' }) $detail
                 # If we navigated to Requisitos (8901), also verify its Back button (9600).
                 if ($aid -eq 8901) {
                     Start-Sleep -Milliseconds 300
@@ -794,18 +827,9 @@ try {
     Stop-TestGui
     Stop-TestDaemon
     Unregister-ScheduledTask -TaskName $guiTaskName -Confirm:$false -ErrorAction SilentlyContinue
-    if ($null -ne $cfgBackup) {
-        $cfgBackup | Set-Content -Path $cfgPath -Encoding UTF8 -ErrorAction SilentlyContinue
-    }
-    if ($null -ne $expBackup) { [System.IO.File]::WriteAllBytes($expMark, $expBackup) }
-    else { Remove-Item $expMark -Force -ErrorAction SilentlyContinue }
-    if ($null -ne $memCompBefore) {
-        try {
-            if ([bool](Get-MMAgent).MemoryCompression -ne $memCompBefore) {
-                if ($memCompBefore) { Enable-MMAgent -MemoryCompression } else { Disable-MMAgent -MemoryCompression }
-            }
-        } catch { }
-    }
+    $restored = $true
+    try { Restore-Originals } catch { $restored = $false; Write-Output "BACKUP fallo al restaurar: $_" }
+    if ($restored) { Remove-Item $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path $installedTweaks) {
         & $installedTweaks -Restore -Apply *> $null
         $stOut = & $installedTweaks 2>&1
