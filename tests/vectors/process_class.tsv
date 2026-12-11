@@ -25,6 +25,7 @@ chrome_fg_3d_not_game	C:\Program Files\Google\Chrome\Application\chrome.exe	defa
 edge_bg_throttle	C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe	default	none	none	none	0	0	0	browsers	throttle	0	1
 firefox_override_eco	C:\Program Files\Mozilla Firefox\firefox.exe	browsers=eco_only	none	none	none	0	0	0	browsers	eco_only	0	1
 steamweb_throttle	C:\Program Files (x86)\Steam\bin\cef\cef.win7x64\steamwebhelper.exe	default	none	none	none	0	0	0	stores_launchers	throttle	0	1
+endfield_platform_process_3d	C:\Program Files (x86)\Steam\steamapps\common\Arknights Endfield\PlatformProcess.exe	default	none	none	none	0	1	0	stores_launchers	throttle	0	1
 epic_throttle	D:\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe	default	none	none	none	0	0	0	stores_launchers	throttle	0	1
 spotify_default_eco	C:\Users\alice\AppData\Roaming\Spotify\Spotify.exe	default	none	none	none	0	1	0	music	eco_only	0	1
 spotify_override_keep	C:\Users\alice\AppData\Roaming\Spotify\Spotify.exe	default	spotify.exe=do_not_touch	none	none	0	0	0	music	do_not_touch	0	1

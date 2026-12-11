@@ -114,7 +114,13 @@ SteamGameEntry SteamEngineOptimizer::InspectGameDirectory(
                 ContainsInsensitiveW(filename, L"easyanticheat") ||
                 ContainsInsensitiveW(filename, L"beservice") ||
                 ContainsInsensitiveW(filename, L"launcher_helper") ||
-                ContainsInsensitiveW(filename, L"unitycrashhandler");
+                ContainsInsensitiveW(filename, L"unitycrashhandler") ||
+                // Endfield ships its ACE binaries next to the game and the game under a shim, so neither
+                // the anti-cheat folder nor the launcher/UE/Qt helpers may win the pick.
+                SandboxGuard::PathContainsAntiCheatSignature(itemPathStr) ||
+                ContainsInsensitiveW(filename, L"platformprocess") ||
+                ContainsInsensitiveW(filename, L"qtwebengineprocess") ||
+                ContainsInsensitiveW(filename, L"cefview");
 
             if (!is_auxiliary) {
                 exe_count++;
