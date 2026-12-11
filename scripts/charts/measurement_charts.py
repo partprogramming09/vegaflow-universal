@@ -64,14 +64,14 @@ def panel(ax, rows, title, unit="FPS", xmax=FPS_MAX):
     ax.set_title(title, fontsize=12, color=INK, loc="left", pad=8)
 
 
-def make_fig(headline, rows_per_row, ncols=1, ratios=None):
+def make_fig(headline, rows_per_row, ncols=1, ratios=None, left=0.25):
     """Figura de 1000 px de ancho con márgenes calculados en píxeles (título, ejes y pie no se pisan)."""
     import textwrap
     lines = textwrap.wrap(headline, 62)
     head_px, foot_px = 36 * len(lines) + 46, 100
     h_px = head_px + foot_px + int(46 * rows_per_row)
     fig = plt.figure(figsize=(10, h_px / DPI), facecolor="white")
-    gs = fig.add_gridspec(len(ratios or [1]), ncols, height_ratios=ratios or [1], left=0.25, right=0.975,
+    gs = fig.add_gridspec(len(ratios or [1]), ncols, height_ratios=ratios or [1], left=left, right=0.975,
                           top=1 - head_px / h_px, bottom=foot_px / h_px,
                           wspace=0.08 if ncols > 1 else 0, hspace=0.45)
     axes = [[fig.add_subplot(gs[r, c]) for c in range(ncols)] for r in range(len(ratios or [1]))]
@@ -522,8 +522,38 @@ def chart_endfield():
            "daemon 0.5.0; sin carga 3 × 90 s, con Chrome (6 workers) 5 × 120 s · fuente: assets/2026-12-11-endfield/.")
 
 
+def chart_matriz():
+    # Every effect is copied from its dated report (column fuente); metrics and scenes differ, so each bar says both.
+    rows = [r for r in csv.DictReader(open(MEAS / "assets/2026-12-11-matriz-funciones/matriz.csv")) if r["efecto_pct"]]
+    color = {"mejora": BLUE, "empeora": "#cf222e", "igual": GRAY, "no concluyente": "#bf8700"}
+    lim = 70
+    fig, ((ax,),) = make_fig("Qué función mueve los FPS: el aislamiento con carga, los recortes de Unreal y la "
+                             "resolución interna suben; confinar el juego y DXVK bajan; el resto da igual",
+                             len(rows) * 0.75, left=0.32)
+    for y, r in enumerate(rows):
+        v = float(r["efecto_pct"])
+        ax.barh(y, max(-lim, min(lim, v)), color=color[r["veredicto"]], height=0.62, zorder=2)
+        # Text always to the right of the bar's positive end, so negative values never cover the row labels.
+        txt = f"{v:+.1f} % {r['metrica']}".replace(".", ",") + (" (cortada)" if abs(v) > lim else "")
+        ax.text(max(0, min(lim, v)) + 1.5, y, txt, va="center", ha="left", fontsize=9.5, color=INK, zorder=4)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([f"{r['funcion']}\n{r['escenario']}" for r in rows], fontsize=8.5, color=INK, linespacing=1.1)
+    ax.invert_yaxis()
+    ax.set_xlim(-30, lim + 45)
+    ax.axvline(0, color=INK, lw=1)
+    ax.axvspan(-3, 3, color="#eef1f4", zorder=0)
+    ax.set_xlabel("efecto frente a sin la función (%) · franja gris: ±3 %", fontsize=10, color=MUTED, labelpad=2)
+    ax.tick_params(axis="y", length=0)
+    for sp in ("top", "right", "left"):
+        ax.spines[sp].set_visible(False)
+    finish(fig, "matriz-funciones.png",
+           "2026-12-11 · Azul mejora, rojo empeora, gris igual, ocre no concluyente. Cada barra cita su informe en "
+           "assets/2026-12-11-matriz-funciones/matriz.csv; drawstress es sintético, Octopath y Endfield son juegos reales. "
+           "Endfield: solo el daemon entero (las funciones por separado se miden en F1c).")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
               chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
-              chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk, chart_endfield):
+              chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk, chart_endfield, chart_matriz):
         f()

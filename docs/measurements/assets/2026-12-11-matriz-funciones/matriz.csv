@@ -1,0 +1,30 @@
+funcion,de_fabrica,clave,escenario,metrica,efecto_pct,ic95,veredicto,fuente
+Aislamiento de fondo,si,background_isolation,Octopath con 4 workers de Chrome,1% Low,30,,mejora,2026-11-09-diagnostico-laptop.md
+Aislamiento de fondo,si,background_isolation,drawstress D3D11 con 6 workers de Chrome,FPS medio,114,,mejora,2026-11-ab-daemon.md
+Aislamiento de fondo,si,background_isolation,Octopath sin carga (daemon entero),1% Low,1.76,-0.1..3.5,no concluyente,2026-11-22-octopath-f2-4.md
+E/S muy baja al fondo,si,background_isolation,Octopath con lector de disco de fondo,FPS medio,0,,igual,2026-12-05-i2-disco-fondo.md
+Prioridad alta del juego,si,game_priority_boost,Octopath sin carga,FPS medio,0,,igual,2026-11-09-diagnostico-laptop.md
+Flip model (SwapEffectUpgrade),si,flip_model_upgrade,,,,,no medido,
+Purga de standby y recorte,si,memory_purge,Octopath,FPS medio,-0.16,,no concluyente,2026-12-06-purga-standby.md
+Guardian de memoria UMA,segun dispositivo,uma_memory_guard,,,,,no medido,
+Win32PrioritySeparation,no,auto_priority_separation,drawstress D3D11,FPS medio,1,,igual,2026-11-ab-daemon.md
+Plan APU (ASPM EPP boost),no,auto_power_profile,drawstress D3D11,FPS medio,1,,igual,2026-11-ab-daemon.md
+CPMINCORES=100 (retirado),retirado,,drawstress D3D11,FPS medio,-21,,empeora,2026-11-ab-daemon.md
+Confinar el juego a 8 de 12 hilos,no,restrict_game_cpu_sets,drawstress D3D11,FPS medio,-18.9,,empeora,2026-11-ab-daemon.md
+GameDVR apagado,no,auto_game_dvr_off,Octopath sin carga,FPS medio,0.2,,igual,2026-11-juegos-reales.md
+MPO apagado,manual,,Octopath,1% Low,0.98,-1.2..3.9,no concluyente,2026-12-06-reinicio.md
+FSE (claves de pantalla completa),manual,,Octopath,FPS medio,0,,igual,2026-11-20-fse-octopath.md
+Compresion de memoria apagada,manual,,Octopath,,,,no medido,2026-12-06-reinicio.md
+DisablePagingExecutive,manual,,Octopath,,,,no medido,2026-12-06-reinicio.md
+Preset Unreal: recortes visuales,no,auto_engine_presets,Octopath,1% Low,38.42,33.0..43.5,mejora,2026-12-05-recortes-niveles.md
+Preset Unreal: streaming y AsyncCompute,no,auto_engine_presets,Octopath,FPS medio,-0.26,,igual,2026-11-22-octopath-f2-4.md
+Resolucion interna 85% (FXAA),no,unreal_internal_resolution,Octopath,FPS medio,24,,mejora,2026-12-04-i1-resolucion.md
+DXVK (Vulkan sobre DX11),manual,,Octopath,1% Low,-19,-20.0..-18.0,empeora,2026-12-06-dxvk.md
+ApuPowerMode,no,apu_gpu_priority_at_start,,,,,no medido,
+Informe de VRAM,no,auto_vram_reporting,,,,,no medido,
+MMCSS,manual,,,,,,no medido,
+Cache de shaders AMD,manual,,,,,,no medido,
+UMA boost,manual,,,,,,no medido,
+Tope de teselacion,manual,,,,,,no medido,
+Todas a la vez (daemon de fabrica),si,,Endfield con Chrome de fondo,1% Low,60.3,,mejora,2026-12-11-endfield.md
+Todas a la vez (daemon de fabrica),si,,Endfield sin carga,FPS medio,0,,igual,2026-12-11-endfield.md
