@@ -55,6 +55,8 @@ const char* FailureReason(LinkFailure failure);
 // "El daemon lo rechazó: <reason in Spanish>" for a refused answer; one sentence per Reject, none empty.
 std::string RejectText(ipc::Reject reason);
 std::string RejectedText(ipc::Reject reason);
+// "Hecho: <what was done>" for every write order: two orders must never leave the same text, so the line says which one finished.
+std::string DoneText(ipc::Op op);
 // What an order that did not get an answer says, by why.
 std::string OrderFailedText(LinkFailure failure);
 

@@ -1,7 +1,9 @@
 #include "ui/programs_view.hpp"
 
 #include <algorithm>
+#include <cwctype>
 
+#include "session/remote_cache.hpp"
 #include "ui/native_controls.hpp"
 #include "ui/texts.hpp"
 
@@ -212,6 +214,32 @@ HWND FindById(const GuiWindowState* st, int id) {
     return nullptr;
 }
 
+bool SameNameFold(const std::wstring& a, const std::wstring& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (std::towlower(a[i]) != std::towlower(b[i])) return false;
+    }
+    return true;
+}
+
+// The daemon's snapshot is what proves an addition: the row is there only when it was really saved. Clear the field only
+// if it still holds what was sent; typing something else means a new name in progress, which is left alone.
+void ClearConfirmedPending(GuiWindowState* st) {
+    if (st->programs_pending_edit_id == 0) return;
+    const bool exception = st->programs_pending_edit_id == kProgExcEditId;
+    bool found = false;
+    if (exception) {
+        for (const auto& e : st->programs_model.exceptions) found = found || SameNameFold(Utf8ToWide(e.exe), st->programs_pending_text);
+    } else {
+        for (const auto& g : st->programs_model.games) found = found || SameNameFold(Utf8ToWide(g), st->programs_pending_text);
+    }
+    if (!found) return;
+    HWND edit = FindById(st, st->programs_pending_edit_id);
+    if (edit && SameNameFold(EditWide(edit), st->programs_pending_text)) SetWindowTextW(edit, L"");
+    st->programs_pending_edit_id = 0;
+    st->programs_pending_text.clear();
+}
+
 void Build(HWND hwnd, GuiWindowState* st) {
     const size_t n = ExcShown(st);
     const size_t m = GamesShown(st);
@@ -313,6 +341,7 @@ void ProgramsViewRefresh(HWND hwnd, GuiWindowState* st) {
         }
         for (size_t j = 0; j < GamesShown(st); ++j) SetNameIfChanged(st->programs_controls[GameIdx(n, j)], RemoveName(st->programs_model.games[j]));
     }
+    ClearConfirmedPending(st);
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
@@ -415,7 +444,8 @@ ProcessAction NextAction(ProcessAction a) {
 
 void Say(GuiWindowState* st, const std::string& msg) { st->data.last_action_status = msg; }
 
-// Add from a field: send the text, and clear the field only if the list grew (a refusal keeps it to be fixed).
+// Add from a field: send the text and clear the field once the row is in the list. In --gui the list grows later, with the
+// daemon's snapshot, so the field waits for ProgramsViewRefresh to see the row; a refusal keeps it to be fixed.
 void AddFrom(HWND hwnd, GuiWindowState* st, int edit_id, bool exception) {
     HWND edit = FindById(st, edit_id);
     const auto& cb = exception ? st->callbacks.on_AddException : st->callbacks.on_AddManualGame;
@@ -425,10 +455,22 @@ void AddFrom(HWND hwnd, GuiWindowState* st, int edit_id, bool exception) {
         Say(st, "Se muestran hasta 100 filas. Quita alguna antes de añadir otra.");
         return;
     }
-    Say(st, cb(ToUtf8(EditWide(edit))));
+    const std::wstring typed = EditWide(edit);
+    const std::string answer = cb(ToUtf8(typed));
+    Say(st, answer);
+    st->programs_pending_edit_id = 0;
+    st->programs_pending_text.clear();
     ProgramsViewRefresh(hwnd, st);
     const size_t after = exception ? st->programs_model.exceptions.size() : st->programs_model.games.size();
-    if (after != before) SetWindowTextW(FindById(st, edit_id), L"");
+    if (after != before) {
+        SetWindowTextW(FindById(st, edit_id), L"");
+        return;
+    }
+    // Not in the list yet: wait for the snapshot, but only if the order really went out (a refusal or a lost link is already said).
+    if (answer == session::remote::kSent || answer == session::remote::kAlreadyInFlight) {
+        st->programs_pending_edit_id = edit_id;
+        st->programs_pending_text = typed;
+    }
 }
 
 } // namespace

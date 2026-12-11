@@ -2,6 +2,7 @@
 // orders, what is read and when (fake clock), the bounded order queue and the "no connection" behaviour.
 // Called by tests/test_main.cpp; see tests/test_support.hpp.
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -256,7 +257,7 @@ void Test184() {
         const auto o2 = c.NextOrder();
         const bool fifo = o1 && o1->op == ipc::Op::PurgeMemory && o2 && o2->op == ipc::Op::GiveBackAll && !c.NextOrder().has_value() && s2.accepted;
         c.OnOrderAnswered(*o1, Ok(), 20);
-        const bool done = c.StatusLine(21) == kDone;
+        const bool done = c.StatusLine(21) == DoneText(ipc::Op::PurgeMemory);
         c.OnOrderAnswered(*o2, Rejected(ipc::Reject::LimitReached), 22);
         const bool rejected = c.StatusLine(23) == RejectedText(ipc::Reject::LimitReached);
         c.OnOrderFailed(*o2, LinkFailure::Timeout, 24);
@@ -266,7 +267,7 @@ void Test184() {
         c.OnOrderAnswered(*o1, Ok(), 27);
         const bool done_hidden = c.StatusLine(28).find("no se sabe si") != std::string::npos;
         c.StoreRead(Snap::Status, StatusBody("daemon dice"), 29);
-        const bool expires = c.StatusLine(29 + kNoticeMs + 1) == "daemon dice" && c.StatusLine(30) == kDone;
+        const bool expires = c.StatusLine(29 + kNoticeMs + 1) == "daemon dice" && c.StatusLine(30) == DoneText(ipc::Op::PurgeMemory);
         RecordResult(refused_down && queued && fifo && done && rejected && timeout && sticky && done_hidden && expires,
                      "Test 184g: orders: 'Sin conexión' with no link, 'Enviado…' then 'Hecho.' or the rejection, FIFO, timeout says 'no se sabe si'");
     }
@@ -279,6 +280,19 @@ void Test184() {
         const auto extra = c.Submit(BuildNoArgs(ipc::Op::PurgeMemory), 2);
         RecordResult(all_ok && !extra.accepted && extra.text == kQueueFull && c.QueuedOrders() == kQueueCapacity,
                      "Test 184h: the order queue holds 16; the 17th answers 'cola llena' and the 16 stay");
+    }
+    // 8b. Each write order answers with its own sentence: "Buscar juegos" (9904) and "Restablecer" (8000) must not leave the same line.
+    {
+        std::vector<std::string> seen;
+        bool all = true;
+        for (const ipc::Op op : ipc::kAllOps) {
+            if (ipc::IsRead(op)) continue;
+            const std::string t = DoneText(op);
+            all = all && t.rfind("Hecho", 0) == 0 && std::find(seen.begin(), seen.end(), t) == seen.end();
+            seen.push_back(t);
+        }
+        RecordResult(all && seen.size() == ipc::kAllOps.size() - 6,
+                     "Test 184m: every write order answers with its own sentence starting with 'Hecho', never two the same");
     }
     // 9. Losing the link: the banner shows with the reason, queued orders are counted, never lost silently; coming back clears it and re-reads.
     {

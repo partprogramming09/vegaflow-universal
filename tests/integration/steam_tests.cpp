@@ -71,7 +71,7 @@ void Test13() {
         auto game = vegaflow::SteamEngineOptimizer::InspectGameDirectory(temp_base.wstring(), 999999, "My Unreal Game");
         bool engine_ok = (game.engine == vegaflow::GameEngineType::UnrealEngine4_5);
         bool ac_clean_ok = (!game.has_anticheat);
-        bool exe_ok = (!game.primary_exe_path.empty());
+        bool exe_ok = (game.primary_exe_path == dummy_exe.wstring());
 
         // 2. Safe config modification and .vegaflow.bak creation
         auto custom_cfg_dir = temp_base / "Config";
@@ -146,19 +146,56 @@ void Test13() {
         }
         const bool gameguard_detect_ok = vegaflow::SteamEngineOptimizer::InspectGameDirectory(temp_base.wstring(), 999999, "Old MMO").has_anticheat;
 
+        // 4d. Arknights: Endfield (Steam, Unity, ACE). Its ACE binaries sit in a subfolder and the D3D12
+        // window belongs to PlatformProcess.exe, so neither they nor the Qt/Cef helpers may take Endfield.exe's place.
+        const std::filesystem::path endfield_dir = std::filesystem::temp_directory_path(ec) / "vegaflow_test_endfield";
+        std::filesystem::remove_all(endfield_dir, ec);
+        std::filesystem::create_directories(endfield_dir / "AntiCheatExpert", ec);
+        std::filesystem::create_directories(endfield_dir / "CefView", ec);
+        std::filesystem::create_directories(endfield_dir / "Endfield_Data", ec);
+        const auto make_fake_exe = [](const std::filesystem::path& path, uintmax_t size) {
+            { std::ofstream out(path, std::ios::binary); out << "MZ"; }
+            std::error_code size_ec;
+            std::filesystem::resize_file(path, size, size_ec);
+        };
+        // Real sizes: a fake layout where the anti-cheat and the crash handler are larger than the game.
+        make_fake_exe(endfield_dir / "Endfield.exe", 893912);
+        make_fake_exe(endfield_dir / "PlatformProcess.exe", 276360);
+        make_fake_exe(endfield_dir / "QtWebEngineProcess.exe", 666880);
+        make_fake_exe(endfield_dir / "UnityCrashHandler64.exe", 938888);
+        make_fake_exe(endfield_dir / "AntiCheatExpert" / "ACE-Service64.exe", 3251672);
+        make_fake_exe(endfield_dir / "AntiCheatExpert" / "ACE-Setup64.exe", 904520);
+        make_fake_exe(endfield_dir / "CefView" / "CefViewWing.exe", 664456);
+
+        const auto endfield = vegaflow::SteamEngineOptimizer::InspectGameDirectory(endfield_dir.wstring(), 999999, "Arknights: Endfield");
+        const bool endfield_exe_ok = (endfield.primary_exe_path == (endfield_dir / "Endfield.exe").wstring());
+        const bool endfield_ac_ok = endfield.has_anticheat;
+        std::filesystem::remove_all(endfield_dir, ec);
+
+        // 4e. A game whose own name is in the anti-cheat list keeps its exe as the primary one.
+        const std::filesystem::path zzz_dir = std::filesystem::temp_directory_path(ec) / "vegaflow_test_zzz" / "ZenlessZoneZero Game";
+        std::filesystem::remove_all(zzz_dir.parent_path(), ec);
+        std::filesystem::create_directories(zzz_dir, ec);
+        make_fake_exe(zzz_dir / "ZenlessZoneZero.exe", 800000);
+        const auto zzz = vegaflow::SteamEngineOptimizer::InspectGameDirectory(zzz_dir.wstring(), 999998, "Zenless Zone Zero");
+        const bool zzz_exe_ok = (zzz.primary_exe_path == (zzz_dir / "ZenlessZoneZero.exe").wstring()) && zzz.has_anticheat;
+        std::filesystem::remove_all(zzz_dir.parent_path(), ec);
+
         // Cleanup
         std::filesystem::remove_all(temp_base, ec);
 
         bool t13_success = gameguard_detect_ok && engine_ok && ac_clean_ok && exe_ok && apply_ok && bak_created &&
                            bak_exists && has_preset && restore_ok && bak_removed &&
                            preset_removed && orig_intact && ac_detect_ok && ac_block_ok &&
-                           hoyo_detect_ok && hoyo_block_ok;
+                           hoyo_detect_ok && hoyo_block_ok && endfield_exe_ok && endfield_ac_ok && zzz_exe_ok;
 
         std::string details = "UE Detection: " + std::string(engine_ok ? "PASS" : "FAIL") + ", "
             + "Backup Created: " + std::string(bak_created && bak_exists ? "PASS" : "FAIL") + ", "
             + "Preset Applied: " + std::string(has_preset ? "PASS" : "FAIL") + ", "
             + "Restored & Bak Cleared: " + std::string(restore_ok && bak_removed && orig_intact ? "PASS" : "FAIL") + ", "
-            + "AntiCheat Blocking: " + std::string(ac_detect_ok && ac_block_ok && hoyo_detect_ok && hoyo_block_ok ? "PASS" : "FAIL");
+            + "AntiCheat Blocking: " + std::string(ac_detect_ok && ac_block_ok && hoyo_detect_ok && hoyo_block_ok ? "PASS" : "FAIL") + ", "
+            + "Endfield.exe over ACE/PlatformProcess: " + std::string(endfield_exe_ok && endfield_ac_ok ? "PASS" : "FAIL") + ", "
+            + "ZenlessZoneZero.exe kept as primary: " + std::string(zzz_exe_ok ? "PASS" : "FAIL");
 
         RecordResult(t13_success, "Test 13: SteamEngineOptimizer Engine Detection, Safe Backup & Restore", details);
     }

@@ -318,6 +318,19 @@ function Get-PageSignature([System.Windows.Automation.AutomationElement]$win) {
     return ($parts -join ';')
 }
 
+# Orders are answered after the click returns; a late answer that rebuilds the page between finding a button and
+# invoking it sends the click to a destroyed window. Wait until the page and the status strip stop changing (max 4 s).
+function Wait-PageSettled([System.Windows.Automation.AutomationElement]$win, [IntPtr]$mainHwnd) {
+    $end = (Get-Date).AddSeconds(4)
+    $prev = ''
+    while ((Get-Date) -lt $end) {
+        $now = "$(Get-PageSignature $win)#$([GuiVerifyNative]::StatusStripHash($mainHwnd))"
+        if ($now -eq $prev) { return }
+        $prev = $now
+        Start-Sleep -Milliseconds 400
+    }
+}
+
 function Get-UiaStatusText([System.Windows.Automation.AutomationElement]$win) {
     $cond = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -615,8 +628,14 @@ try {
             }
 
             # An earlier click can rebuild the page (adding a row recreates the list), leaving $b stale.
+            Wait-PageSettled $uiaWin $mainHwnd
             $fresh = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
                 (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
+            if (-not $fresh -and $row.tipo -eq 'opcional') {
+                # Rows of an item the add/remove test created and already removed (the exception's action cycle).
+                Add-Report $t.Name $aidStr $name $row.tipo 'OMITIDO' 'El elemento de prueba ya se quito en la prueba de anadir y quitar'
+                continue
+            }
             if (-not $fresh) {
                 Add-Report $t.Name $aidStr $name $row.tipo 'FALLA: no existe' 'El boton desaparecio tras un clic anterior en la misma pestana'
                 continue
@@ -642,6 +661,10 @@ try {
                     }
                     Start-Sleep -Milliseconds 150
                 }
+                # The fill can trigger a rebuild too: find the button again so the click lands on a live window.
+                $again = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                    (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
+                if ($again) { $b = $again }
             }
 
             $cfgBefore = Read-ConfigJson
@@ -726,6 +749,14 @@ try {
                 $back = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
                     (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
                 $returned = $false
+                # The first click is seen as soon as the status says "Enviado"; while that order is in flight a
+                # second click is refused, so wait for the answer (the label changes) before pressing again.
+                $answerEnd = (Get-Date).AddSeconds(5)
+                while ($back -and (Get-Date) -lt $answerEnd -and $back.Current.Name -eq $name) {
+                    Start-Sleep -Milliseconds 200
+                    $back = $uiaWin.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aidStr)))
+                }
                 if ($back) {
                     Step "invoke-back $aidStr"
                     $invBack2 = Invoke-ButtonWithTimeout $back $gui.Id $mainHwnd $dialogReply
@@ -764,6 +795,22 @@ try {
                 if ($row.tipo -eq 'añadir' -and $row.entrada -match '^\d+:(.+)$') {
                     $addedName = $Matches[1]
                     Start-Sleep -Milliseconds 300
+                    # The new item's action button is tested before the item is removed again.
+                    $cycBtn = (Get-UiaButtons $uiaWin) | Where-Object { $_.Current.Name -match ('^' + [regex]::Escape($addedName) + ':.*Pulsa para cambiar la acci') } | Select-Object -First 1
+                    if ($cycBtn) {
+                        $cycId = $cycBtn.Current.AutomationId; $cycName = $cycBtn.Current.Name
+                        $cycKey = $row.efecto.Substring(7)
+                        $beforeCyc = Get-JsonPathValue (Read-ConfigJson) $cycKey
+                        $invCyc = Invoke-ButtonWithTimeout $cycBtn $gui.Id $mainHwnd ''
+                        $cycEnd = (Get-Date).AddSeconds(4); $afterCyc = $beforeCyc
+                        while (-not $invCyc.TimedOut -and (Get-Date) -lt $cycEnd -and $afterCyc -eq $beforeCyc) {
+                            Start-Sleep -Milliseconds 200
+                            $afterCyc = Get-JsonPathValue (Read-ConfigJson) $cycKey
+                        }
+                        if ($afterCyc -ne $beforeCyc) { Add-Report $t.Name $cycId $cycName 'opcional' 'OK' "$cycKey cambio" }
+                        else { Add-Report $t.Name $cycId $cycName 'opcional' 'SIN_EFECTO' 'La accion de la excepcion no cambio' }
+                        Wait-PageSettled $uiaWin $mainHwnd
+                    }
                     $rmBtn = (Get-UiaButtons $uiaWin) | Where-Object { $_.Current.Name -match ("Quitar\s+" + [regex]::Escape($addedName)) } | Select-Object -First 1
                     if ($rmBtn) {
                         $rmId = $rmBtn.Current.AutomationId

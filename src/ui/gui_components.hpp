@@ -186,6 +186,8 @@ struct GuiWindowState {
     size_t programs_exceptions = 0;      // rows the controls were built for
     size_t programs_games = 0;
     int programs_focus_id = 0;           // the EDIT that has the keyboard, for its focus ring
+    int programs_pending_edit_id = 0;    // an addition already sent whose row arrives with a later snapshot (0 = none)
+    std::wstring programs_pending_text;  // the text that was sent, to leave alone a field the person typed over
 
     // Inicio screen (ui/home_view.cpp): the numbers are drawn from `data` on every paint; three native buttons
     std::vector<HWND> home_controls;
