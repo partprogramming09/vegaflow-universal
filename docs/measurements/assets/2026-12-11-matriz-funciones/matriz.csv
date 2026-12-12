@@ -3,12 +3,16 @@ Aislamiento de fondo,si,background_isolation,Octopath con 4 workers de Chrome,1%
 Aislamiento de fondo,si,background_isolation,drawstress D3D11 con 6 workers de Chrome,FPS medio,114,,mejora,2026-11-ab-daemon.md
 Aislamiento de fondo,si,background_isolation,Octopath sin carga (daemon entero),1% Low,1.76,-0.1..3.5,no concluyente,2026-11-22-octopath-f2-4.md
 E/S muy baja al fondo,si,background_isolation,Octopath con lector de disco de fondo,FPS medio,0,,igual,2026-12-05-i2-disco-fondo.md
+Aislamiento de fondo,si,background_isolation,"Octopath con Chrome, función sola (F1c)",1% Low,79.87,72.8..86.2,mejora,2026-12-11-matriz-funciones.md
 Prioridad alta del juego,si,game_priority_boost,Octopath sin carga,FPS medio,0,,igual,2026-11-09-diagnostico-laptop.md
-Flip model (SwapEffectUpgrade),si,flip_model_upgrade,,,,,no medido,
+Prioridad alta del juego,si,game_priority_boost,"Octopath con Chrome, función sola (F1c)",1% Low,-5.79,-11.2..0.3,no concluyente,2026-12-11-matriz-funciones.md
 Purga de standby y recorte,si,memory_purge,Octopath,FPS medio,-0.16,,no concluyente,2026-12-06-purga-standby.md
-Guardian de memoria UMA,segun dispositivo,uma_memory_guard,,,,,no medido,
+Purga de standby y recorte,si,memory_purge,"Octopath con Chrome, función sola (F1c)",1% Low,0.13,-1.7..2.0,igual,2026-12-11-matriz-funciones.md
+Flip model (SwapEffectUpgrade),si,flip_model_upgrade,"Octopath con Chrome, función sola (F1c)",1% Low,-0.23,-2.1..1.6,igual,2026-12-11-matriz-funciones.md
+Guardian de memoria UMA,segun dispositivo,uma_memory_guard,"Octopath con Chrome, función sola (F1c)",1% Low,-3.94,-11.8..1.5,no concluyente,2026-12-11-matriz-funciones.md
 Win32PrioritySeparation,no,auto_priority_separation,drawstress D3D11,FPS medio,1,,igual,2026-11-ab-daemon.md
 Plan APU (ASPM EPP boost),no,auto_power_profile,drawstress D3D11,FPS medio,1,,igual,2026-11-ab-daemon.md
+Plan APU (ASPM EPP boost),no,auto_power_profile,"Octopath con Chrome, función sola (F1c)",1% Low,5.58,-1.3..16.3,no concluyente,2026-12-11-matriz-funciones.md
 CPMINCORES=100 (retirado),retirado,,drawstress D3D11,FPS medio,-21,,empeora,2026-11-ab-daemon.md
 Confinar el juego a 8 de 12 hilos,no,restrict_game_cpu_sets,drawstress D3D11,FPS medio,-18.9,,empeora,2026-11-ab-daemon.md
 GameDVR apagado,no,auto_game_dvr_off,Octopath sin carga,FPS medio,0.2,,igual,2026-11-juegos-reales.md

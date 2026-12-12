@@ -527,8 +527,9 @@ def chart_matriz():
     rows = [r for r in csv.DictReader(open(MEAS / "assets/2026-12-11-matriz-funciones/matriz.csv")) if r["efecto_pct"]]
     color = {"mejora": BLUE, "empeora": "#cf222e", "igual": GRAY, "no concluyente": "#bf8700"}
     lim = 70
-    fig, ((ax,),) = make_fig("Qué función mueve los FPS: el aislamiento con carga, los recortes de Unreal y la "
-                             "resolución interna suben; confinar el juego y DXVK bajan; el resto da igual",
+    fig, ((ax,),) = make_fig("Qué función mueve los FPS: el aislamiento con carga (+80 % medido solo), los recortes de "
+                             "Unreal y la resolución interna suben; confinar el juego y DXVK bajan; el resto da igual "
+                             "o no es concluyente",
                              len(rows) * 0.75, left=0.32)
     for y, r in enumerate(rows):
         v = float(r["efecto_pct"])
@@ -549,7 +550,7 @@ def chart_matriz():
     finish(fig, "matriz-funciones.png",
            "2026-12-11 · Azul mejora, rojo empeora, gris igual, ocre no concluyente. Cada barra cita su informe en "
            "assets/2026-12-11-matriz-funciones/matriz.csv; drawstress es sintético, Octopath y Endfield son juegos reales. "
-           "Endfield: solo el daemon entero (las funciones por separado se miden en F1c).")
+           "F1c: cada función sola en Octopath con Chrome, ABBA 6 + 6 × 60 s. Endfield: solo el daemon entero.")
 
 
 if __name__ == "__main__":
