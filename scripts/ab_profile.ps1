@@ -5,7 +5,7 @@
     -Start : launches vegaflow_daemon.exe hidden from C:\ProgramData\VegaFlow, saves its PID and keeps
              waiting until the daemon exits (the task stays "Running" while the daemon is alive).
     -Stop  : requests a clean shutdown with the Global\VegaFlowStop event (the daemon runs RestoreAll),
-             waits up to 20 s, restores the APU power profile and leaves the state in ab.log.
+             waits up to 20 s and leaves the state in ab.log; it leaves the power plan alone (G-Helper owns power).
     If the daemon does not exit within 20 s, -Stop fails and does not kill it: killing the process would skip RestoreAll.
     Requires administrator. By default it uses the protected copy in C:\ProgramData\VegaFlow; -Dir allows
     another folder with vegaflow_daemon.exe, config\config.json, logs\ and tweaks_state.ps1 (elevated SSH session, no tasks).
@@ -69,6 +69,4 @@ if (-not $p) {
 }
 Remove-Item $pidFile -ErrorAction SilentlyContinue
 
-& $exe --apu-balanced 2>&1 | ForEach-Object { Add-Content -Path $log -Value "apu-balanced: $_" }
-Write-Ab 'Perfil de energia APU restaurado.'
 & (Join-Path $dir 'tweaks_state.ps1') 2>&1 | ForEach-Object { Add-Content -Path $log -Value "estado: $_" }

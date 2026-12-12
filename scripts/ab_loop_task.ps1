@@ -173,7 +173,7 @@ function Wait-TasksIdle($seconds) {
     return $false
 }
 
-# Launches the VegaFlow-Stop task, waits for the tasks to finish (shutdown launches a brief --apu-balanced process) and logs whether it recorded a game session.
+# Launches the VegaFlow-Stop task, waits for the tasks to finish and logs whether it recorded a game session.
 function Stop-Daemon {
     $before = Get-LogStamp
     Start-ScheduledTask -TaskName 'VegaFlow-Stop'
