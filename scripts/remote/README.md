@@ -28,6 +28,7 @@ Hace falta el cliente `winbridge` de la Mac (`cd <winbridge>/cli && go build -o 
 scripts/remote/vfdev run doctor
 scripts/remote/vfdev run game Api=d3d11 Dim=30
 scripts/remote/vfdev run ab Api=d3d11 Reps=5 Seconds=30 LabelPrefix=run1 Load=chrome
+scripts/remote/vfdev run ab Api=d3d11 Reps=5 Seconds=30 LabelPrefix=cfg1 ConfigA=memory_purge=false,uma_memory_guard=false ConfigB=memory_purge=true,uma_memory_guard=true   # A/B entre dos configuraciones del daemon (cfga vs cfgb)
 scripts/remote/vfdev run bg-factors Mode=confine Workers=4 Reps=3 Seconds=30 Diag=1
 scripts/remote/vfdev busy                   # que hay en curso o en cola
 scripts/remote/vfdev cancel ID              # cancela un trabajo y su arbol de procesos

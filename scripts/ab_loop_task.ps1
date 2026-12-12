@@ -12,6 +12,12 @@
 .PARAMETER Sensors
     1 samples the ACPI thermal-zone temperature and CPU performance every 5 s during each capture and
     appends one sens row per capture at the end (power is not measured: the machine exposes no power counters).
+.PARAMETER ConfigA
+    Comma-separated key=value overrides applied to config.json for condition cfga (e.g. memory_purge=false,uma_memory_guard=false).
+    When ConfigA or ConfigB is set, the loop runs an ABBA comparison between two daemon configurations (cfga vs cfgb) instead of daemon off vs on.
+.PARAMETER ConfigB
+    Comma-separated key=value overrides applied to config.json for condition cfgb.
+    Leave empty while setting ConfigA to compare ConfigA against the original config.json.
 #>
 param(
     [Parameter(Mandatory)][string]$Api,
@@ -23,7 +29,9 @@ param(
     [ValidateSet('none', 'chrome', 'mix')][string]$Load = 'none',
     [ValidateRange(1, 12)][int]$LoadWorkers = 6,
     [ValidateSet('0', '1')][string]$Sensors = '0',
-    [ValidateSet('0', '1')][string]$Warmup = '0'
+    [ValidateSet('0', '1')][string]$Warmup = '0',
+    [string]$ConfigA = '',
+    [string]$ConfigB = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,6 +48,38 @@ $sensRows = [System.Collections.Generic.List[string]]::new()
 
 # Appends a timestamped line to ab_runs.log.
 function Write-Run($msg) { Add-Content -Path $runsLog -Value ('{0} {1}' -f (Get-Date -Format o), $msg) }
+
+# Parses comma-separated key=value overrides into typed values (bool, int, or string).
+function ConvertFrom-ConfigOverrides([string]$Spec) {
+    $map = [ordered]@{}
+    if ([string]::IsNullOrWhiteSpace($Spec)) { return $map }
+    foreach ($entry in ($Spec -split ',')) {
+        $idx = $entry.IndexOf('=')
+        if ($idx -le 0) { throw "Override invalido '$entry': se esperaba clave=valor." }
+        $key = $entry.Substring(0, $idx).Trim()
+        if ([string]::IsNullOrEmpty($key)) { throw "Override invalido '$entry': clave vacia." }
+        $raw = $entry.Substring($idx + 1).Trim()
+        $intVal = 0
+        if ($raw -ieq 'true') { $val = $true }
+        elseif ($raw -ieq 'false') { $val = $false }
+        elseif ([int]::TryParse($raw, [Globalization.NumberStyles]::Integer, [Globalization.CultureInfo]::InvariantCulture, [ref]$intVal)) { $val = $intVal }
+        else { $val = $raw }
+        $map[$key] = $val
+    }
+    return $map
+}
+
+# Writes config.json from the saved original plus the condition's overrides (the daemon reads config.json only on startup).
+function Set-ConditionConfig($cond) {
+    $overrides = if ($cond -eq 'cfga') { $overridesA } else { $overridesB }
+    $c = Get-Content -LiteralPath $cfgOrig -Raw | ConvertFrom-Json
+    foreach ($kv in $overrides.GetEnumerator()) {
+        $c | Add-Member -NotePropertyName $kv.Key -NotePropertyValue $kv.Value -Force
+    }
+    [IO.File]::WriteAllText($cfg, ($c | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding $false))
+    $pairs = ($overrides.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
+    Write-Run ("config cond=$cond" + $(if ($pairs) { " $pairs" } else { ' (original)' }))
+}
 
 # Returns the status-report values that differ from stock, on a single line.
 function Get-Drift {
@@ -145,30 +185,63 @@ function Stop-Daemon {
     Start-Sleep -Seconds 5
 }
 
+$overridesA = ConvertFrom-ConfigOverrides $ConfigA
+$overridesB = ConvertFrom-ConfigOverrides $ConfigB
+$configMode = -not ([string]::IsNullOrWhiteSpace($ConfigA) -and [string]::IsNullOrWhiteSpace($ConfigB))
+$cfg = Join-Path $Dir 'config\config.json'
+$cfgOrig = Join-Path $Dir 'config\config.ab-orig.json'
+
 # If the game is not open and it is drawstress, opens it with game.ps1 (the remote runner installs it next to this script).
 if (-not (Get-Process $procName -ErrorAction SilentlyContinue)) {
     $game = Join-Path $PSScriptRoot 'game.ps1'
     if ($procName -ne 'drawstress' -or -not (Test-Path $game)) { throw "$Process no esta abierto." }
     & $game -Api $Api | Out-Null
 }
-Write-Run "inicio api=$Api reps=$Reps seconds=$Seconds prefijo=$LabelPrefix warmup=$Warmup"
+if ($configMode -and -not (Test-Path -LiteralPath $cfgOrig)) {
+    # Keep an existing backup from an aborted run so we never overwrite the true original.
+    Copy-Item -LiteralPath $cfg -Destination $cfgOrig -Force
+}
+Write-Run "inicio api=$Api reps=$Reps seconds=$Seconds prefijo=$LabelPrefix warmup=$Warmup configA=[$ConfigA] configB=[$ConfigB]"
 try {
-    # Warm-up capture without the daemon: it does not count (its label does not match the final summary pattern).
+    # Warm-up capture: it does not count (its label does not match the final summary pattern).
     if ($Warmup -eq '1') {
+        if ($configMode) {
+            Set-ConditionConfig 'cfga'
+            Start-Daemon
+        }
         Start-Load
-        try { & $bench -Process $Process -Label "$LabelPrefix-warmup" -Seconds $Seconds -WarmupSeconds 5 | Out-Null } finally { Stop-Load }
+        try { & $bench -Process $Process -Label "$LabelPrefix-warmup" -Seconds $Seconds -WarmupSeconds 5 | Out-Null } finally {
+            Stop-Load
+            if ($configMode) { Stop-Daemon }
+        }
     }
     for ($i = 1; $i -le $Reps; $i++) {
-        $order = if ($i % 2 -eq 1) { @('off', 'on') } else { @('on', 'off') }
+        $order = if ($configMode) {
+            if ($i % 2 -eq 1) { @('cfga', 'cfgb') } else { @('cfgb', 'cfga') }
+        } else {
+            if ($i % 2 -eq 1) { @('off', 'on') } else { @('on', 'off') }
+        }
         foreach ($cond in $order) {
-            if ($cond -eq 'on') { Start-Daemon }
-            Invoke-Capture $cond $i
-            if ($cond -eq 'on') { Stop-Daemon }
+            if ($configMode) {
+                # Restart the daemon per condition because hot-reload does not revert already-applied tweaks.
+                Set-ConditionConfig $cond
+                Start-Daemon
+                Invoke-Capture $cond $i
+                Stop-Daemon
+            } else {
+                if ($cond -eq 'on') { Start-Daemon }
+                Invoke-Capture $cond $i
+                if ($cond -eq 'on') { Stop-Daemon }
+            }
         }
     }
 } finally {
     Stop-Load
     if (Get-VfDaemon) { Start-ScheduledTask -TaskName 'VegaFlow-Stop'; Start-Sleep -Seconds 15 }
+    if ($configMode -and (Test-Path -LiteralPath $cfgOrig)) {
+        Copy-Item -LiteralPath $cfgOrig -Destination $cfg -Force
+        Remove-Item -LiteralPath $cfgOrig -Force
+    }
     if ($procName -eq 'drawstress') { Get-Process $procName -ErrorAction SilentlyContinue | Stop-Process -Force }
     Write-Run 'fin'
 }
