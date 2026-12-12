@@ -135,7 +135,8 @@ function Save-Screen($name) {
 
 # Unexpected state: keep the evidence and stop the whole job (the finally block closes the game and restores Engine.ini).
 function Stop-Block($why) {
-    $s = Save-Screen "$script:tag-fail"
+    # A failed capture must not hide why the job stopped.
+    $s = try { Save-Screen "$script:tag-fail" } catch { [pscustomobject]@{ text = "screen=sin captura ($($_.Exception.Message))" } }
     throw "$why ($($s.text))"
 }
 
@@ -167,12 +168,13 @@ function Get-IniPresetCount { @(Get-Content -LiteralPath $ini | Where-Object { $
 
 function Start-Game {
     Start-Process explorer.exe 'steam://rungameid/1971650' | Out-Null
-    $deadline = (Get-Date).AddSeconds(120)
+    # Steam can run the game's install script before every launch: 120 s fell short on 2026-12-11.
+    $deadline = (Get-Date).AddSeconds(300)
     do {
         Start-Sleep -Seconds 2
         $g = Get-Process $exe -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     } until ($g -or (Get-Date) -gt $deadline)
-    if (-not $g) { Stop-Block 'el juego no abrio su ventana en 120 s (Steam pide iniciar sesion, actualiza o muestra un aviso)' }
+    if (-not $g) { Stop-Block 'el juego no abrio su ventana en 300 s (Steam pide iniciar sesion, actualiza o muestra un aviso)' }
     $ppid = (Get-CimInstance Win32_Process -Filter "ProcessId=$($g.Id)").ParentProcessId
     $parent = (Get-Process -Id $ppid -ErrorAction SilentlyContinue).ProcessName
     if ($parent -ne 'steam') { Stop-Block "el juego no lo lanzo Steam (padre: '$parent')" }
