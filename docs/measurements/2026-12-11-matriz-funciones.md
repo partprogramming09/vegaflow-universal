@@ -97,6 +97,7 @@ Datos por captura: [`assets/2026-12-11-matriz-funciones/f1c-octopath.csv`](./ass
 1. 4 capturas de 120 s por lado (115 s sin los 5 primeros) y una de calentamiento descartada.
 2. Purga y flip no se repitieron: a 60 s su intervalo ya cabía entero dentro de ±3 %.
 3. Antes de empezar se paró el VegaFlow instalado, para que solo actuara el daemon de prueba.
+4. El `ab_profile.ps1` del laptop todavía devolvía el plan de energía «equilibrado» al parar el daemon tras cada captura (se quitó después, en `bde0d64`). Las dos ramas parten así del mismo plan; en el plan APU, la rama encendida mide su perfil frente a «equilibrado», no frente al plan que fija G-Helper.
 
 | Función | FPS medio | 1 % Low (apagada → encendida) | IC95 del 1 % Low | Veredicto | Cuadro más lento, apagada / encendida |
 |---|---|---|---|---|---|
