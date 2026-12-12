@@ -1,31 +1,31 @@
-# Paquete de VegaFlow para el ejecutor de WinBridge
+# VegaFlow package for the WinBridge runner
 
-Los 10 trabajos de `vfjob` (`state`, `doctor`, `restore`, `daemon-start`, `daemon-stop`, `game`, `kill-game`, `bench`, `ab`, `bg-factors`) como paquete del ejecutor de WinBridge (`docs/JOBS.md` del repositorio de WinBridge). `manifest.json` tiene los mismos parámetros, regex y límites que `install_runner.ps1`, más `env.PRESENTMON_EXE`. Los scripts son los mismos archivos de este repositorio, sin cambios:
+The 10 jobs of `vfjob` (`state`, `doctor`, `restore`, `daemon-start`, `daemon-stop`, `game`, `kill-game`, `bench`, `ab`, `bg-factors`) as a package for the WinBridge runner (`docs/JOBS.md` in the WinBridge repository). `manifest.json` has the same parameters, regular expressions and limits as `install_runner.ps1`, plus `env.PRESENTMON_EXE`. The scripts are the same files from this repository, unchanged:
 
-| Trabajo | Script |
+| Job | Script |
 | --- | --- |
-| `state`, `doctor`, `restore`, `daemon-start`, `daemon-stop`, `game`, `kill-game`, `bg-factors` | `scripts/remote/jobs/<nombre con _>.ps1` (`daemon_start.ps1`, `kill_game.ps1`, `bg_factors.ps1`...) |
+| `state`, `doctor`, `restore`, `daemon-start`, `daemon-stop`, `game`, `kill-game`, `bg-factors` | `scripts/remote/jobs/<name with _>.ps1` (`daemon_start.ps1`, `kill_game.ps1`, `bg_factors.ps1`...) |
 | `bench` | `scripts/bench.ps1` |
 | `ab` | `scripts/ab_loop_task.ps1` |
 
-## Instalar o actualizar (sin UAC, por SSH como administrador)
+## Install or update (without UAC, over SSH as administrator)
 
-En el laptop: copiar `manifest.json` a `%LOCALAPPDATA%\winbridge\bin\jobs\packages\vegaflow\` y los 10 scripts de la tabla a su subcarpeta `scripts\`; luego:
+On the laptop: copy `manifest.json` to `%LOCALAPPDATA%\winbridge\bin\jobs\packages\vegaflow\` and the 10 scripts from the table to its `scripts\` subfolder; then:
 
 ```
 powershell -File %LOCALAPPDATA%\winbridge\bin\jobs\Install-WinBridgeJobs.ps1 -Packages %LOCALAPPDATA%\winbridge\bin\jobs\packages -AgentUser <usuario> -Update
 ```
 
-Uso: `winbridge jobs run bench Process=drawstress.exe Label=x Seconds=15 WarmupSeconds=5`, `winbridge jobs run ab Api=d3d11 Reps=5 ...` (igual que `vfjob run`, con `Clave=valor`).
+Usage: `winbridge jobs run bench Process=drawstress.exe Label=x Seconds=15 WarmupSeconds=5`, `winbridge jobs run ab Api=d3d11 Reps=5 ...` (same as `vfjob run`, with `Key=value`).
 
-## Lo que cambia respecto a `vfjob`
+## What changes compared with `vfjob`
 
-- **Resultados de `bench` y `ab`:** los scripts los escriben en `<carpeta de scripts>\..\bench\results`, es decir `C:\ProgramData\WinBridgeJobs\bench\results` (antes `C:\ProgramData\VegaFlow\jobs\bench\results`). Hay que adaptar lo que los lea (`vfjob stats`, `sync`).
-- **Entorno de los trabajos:** `PATH` solo de sistema, `PSModulePath` de sistema, `TEMP` = `C:\ProgramData\WinBridgeJobs\tmp`. Si un trabajo necesita algo más en el `PATH`, va en `env` del manifiesto.
-- **Dependen de la instalación vieja** (sigue en `C:\ProgramData\VegaFlow`): las tareas `VegaFlow-Start/Stop/State/Restore`, el daemon, `tweaks_state.ps1`, `tools\` (PresentMon, drawstress, busy.html). No retirar esa carpeta ni esas tareas; solo la tarea `VegaFlow-Run` y `vfjob` cuando se haya comparado una medición.
-- Un trabajo a la vez, cola máxima de 20, valores que no empiezan por `-` ni llevan comillas, 200 bytes como máximo.
-- `game`/`drawstress` y `PresentMon` se lanzan elevados desde el ejecutor; con una ventana elevada delante, el `Click/Type/Move` de WinBridge falla (lo dice el error).
+- **Results of `bench` and `ab`:** the scripts write them to `<scripts folder>\..\bench\results`, that is `C:\ProgramData\WinBridgeJobs\bench\results` (previously `C:\ProgramData\VegaFlow\jobs\bench\results`). Whatever reads them (`vfjob stats`, `sync`) must be adapted.
+- **Job environment:** `PATH` from the system only, `PSModulePath` from the system only, `TEMP` = `C:\ProgramData\WinBridgeJobs\tmp`. If a job needs anything else on the `PATH`, it goes in `env` of the manifest.
+- **They depend on the old installation** (it stays in `C:\ProgramData\VegaFlow`): the tasks `VegaFlow-Start/Stop/State/Restore`, the daemon, `tweaks_state.ps1`, `tools\` (PresentMon, drawstress, busy.html). Do not retire that folder or those tasks; only the `VegaFlow-Run` task and `vfjob` once a measurement has been compared.
+- 1 job at a time, maximum queue of 20, values that do not start with `-` or contain quotes, 200 bytes at most.
+- `game`/`drawstress` and `PresentMon` are launched elevated from the runner; with an elevated window in front, WinBridge's `Click/Type/Move` fails (the error says so).
 
-## Estado (2026-11-05)
+## Status (2026-11-05)
 
-`vfjob` está retirado: la tarea `VegaFlow-Run` está deshabilitada (no borrada) y sus archivos están en `scripts/remote/archive/`. Los trabajos corren aquí; se instalan con `scripts/remote/vfdev deploy`. Probado en el ejecutor nuevo: `state`, `doctor` y un `bg-factors` corto en D3D12 con `Diag=1`.
+`vfjob` is retired: the `VegaFlow-Run` task is disabled (not deleted) and its files are in `scripts/remote/archive/`. The jobs run here; they are installed with `scripts/remote/vfdev deploy`. Tested on the new runner: `state`, `doctor` and a short `bg-factors` on D3D12 with `Diag=1`.

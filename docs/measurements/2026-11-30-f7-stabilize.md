@@ -1,51 +1,51 @@
-# F7: prueba de paquete, junctions en el instalador y launchers (2026-11-30)
+# F7: package test, junctions in the installer and launchers (2026-11-30)
 
-Banco: laptop Ryzen 5 4600H, Windows 11, sesión 1; binario de prueba de `main` más estos cambios. Complementa [`2026-11-30-f6-ipc.md`](2026-11-30-f6-ipc.md).
+Test bench: laptop with Ryzen 5 4600H, Windows 11, session 1; test binary of `main` plus these changes. Complements [`2026-11-30-f6-ipc.md`](2026-11-30-f6-ipc.md).
 
-## 1. Prueba del paquete: 65 de 65 (antes 62 de 63)
+## 1. Package test: 65 of 65 (before 62 of 63)
 
-| Paso | Comando | Resultado |
+| Step | Command | Result |
 |---|---|---|
-| Primer intento | `scripts/remote/vfdev package-test` | `62 PASSED, 1 FAILED` (`--elevate --observe ya elevado sí observa`) |
-| Causa | el mensaje de fallo ahora lista los procesos vivos | una ventana `--gui-local` que yo dejé abierta tenía el mutex del daemon; el segundo arranque salió con «ya está corriendo». No era del producto |
-| Arreglo | `kill-gui`, `gui-mem`, `gui-tray` y `gui` reconocen `--gui-local` | `63 PASSED, 0 FAILED` |
-| Prueba nueva 2b (junction dentro) y 2c (la propia carpeta es un junction) | ver abajo | ambas en rojo antes del arreglo; `67 PASSED, 0 FAILED` después |
+| First attempt | `scripts/remote/vfdev package-test` | `62 PASSED, 1 FAILED` (`--elevate --observe ya elevado sí observa`) |
+| Cause | the failure message now lists the live processes | a `--gui-local` window that I had left open held the daemon's mutex; the second start exited with "already running". It was not the product's fault |
+| Fix | `kill-gui`, `gui-mem`, `gui-tray` and `gui` recognise `--gui-local` | `63 PASSED, 0 FAILED` |
+| New test 2b (junction inside) and 2c (the folder itself is a junction) | see below | both red before the fix; `67 PASSED, 0 FAILED` after |
 
-## 2. Hallazgo: `icacls /T` sigue junctions y `/C` esconde fallos (medido)
+## 2. Finding: `icacls /T` follows junctions and `/C` hides failures (measured)
 
-Carpeta con `a.txt`, un junction `j` hacia otra carpeta con `secret.txt` y un junction roto `jg`:
+Folder with `a.txt`, a junction `j` pointing to another folder with `secret.txt`, and a broken junction `jg`:
 
-| Orden | Qué pasó |
+| Command | What happened |
 |---|---|
-| `icacls <dir> /setowner … /T /C` | procesó `j\secret.txt` (fuera de la carpeta) y `error al procesar 2 archivos`, pero **código 0** |
-| lo mismo con `/L` | sigue procesando `j\secret.txt`: `/L` no evita los junctions |
-| lo mismo sin `/C` | mismo resultado, pero **código 3**: el fallo se ve |
+| `icacls <dir> /setowner … /T /C` | processed `j\secret.txt` (outside the folder) and `error al procesar 2 archivos`, but **exit code 0** |
+| the same with `/L` | still processes `j\secret.txt`: `/L` does not avoid junctions |
+| the same without `/C` | same result, but **exit code 3**: the failure is seen |
 
-Camino realista: una carpeta de instalación fuera de Program Files (`-AllowOutsideProgramFiles`) que otra cuenta dejó con un `install.json` falso y un junction; el instalador elevado reseteaba los permisos del destino. El instalador no tenía que volver a dar permisos a nada fuera de su carpeta.
-Prueba 2b (`tests/package/package_tests.ps1`): antes del arreglo, la instalación salía con código 0 y el `SDDL` del archivo destino cambiaba; después, la instalación se rechaza («contiene un enlace») y el `SDDL` queda igual.
-Segundo caso (prueba 2c, hallazgo del revisor reproducido): si la propia carpeta de instalación era un junction hacia otra con `install.json`, el instalador copiaba el daemon al destino del enlace (`código 0`); ahora se rechaza.
-Arreglo: `scripts/package/install.ps1` y `scripts/setup_tasks.ps1` recorren la carpeta sin entrar en enlaces y rechazan cualquiera; `/C` fuera de los `/setowner` y `/reset` para que el control de `$LASTEXITCODE` funcione. `setup_tasks.ps1` solo se comprobó que parsea (toca las tareas del equipo de pruebas y no se ejecutó). `Riesgo: 2 y 5`, commit propio, revisor independiente (Antigravity, 2 hallazgos: el de la raíz se reprodujo y arregló).
+Realistic path: an installation folder outside Program Files (`-AllowOutsideProgramFiles`) that another account left with a fake `install.json` and a junction; the elevated installer reset the permissions of the target. The installer should not have to give permissions to anything outside its own folder.
+Test 2b (`tests/package/package_tests.ps1`): before the fix, the installation exited with code 0 and the `SDDL` of the target file changed; after it, the installation is rejected ("contains a link", translated) and the `SDDL` stays the same.
+Second case (test 2c, reviewer finding reproduced): if the installation folder itself was a junction to another one with `install.json`, the installer copied the daemon to the link's target (`exit code 0`); now it is rejected.
+Fix: `scripts/package/install.ps1` and `scripts/setup_tasks.ps1` walk the folder without following links and reject any; `/C` taken out of the `/setowner` and `/reset` calls so that the `$LASTEXITCODE` check works. `setup_tasks.ps1` was only checked to parse (it touches the test machine's tasks and was not run). `Riesgo: 2 y 5`, own commit, independent reviewer (Antigravity, 2 findings: the one at the root was reproduced and fixed).
 
-**Carrera cerrada (2026-12-01, `2747c2b`):** `scripts/package/protect_tree.ps1` (`Protect-VegaTree`) recorre el árbol con handles abiertos sin seguir enlaces (`FILE_FLAG_OPEN_REPARSE_POINT`, compartir solo lectura/escritura, ruta final igual a la esperada, sin hardlinks) y fija propietario y DACL por el handle, en vez de `icacls /T` por ruta; `install.ps1` lo ejecuta tras verificar su hash. Prueba del paquete en el laptop: 73 de 73 (pruebas 2d: un junction dentro lanza error y su destino no cambia; árbol limpio con propietario Administradores, raíz protegida e hijos heredados). Revisión independiente (Antigravity neon-low): 3 hallazgos; el de los flags de `SetKernelObjectSecurity` se refutó con la propia prueba (la raíz queda protegida y los hijos no). **Límites declarados:** una ruta de instalación de más de 260 caracteres o una ruta UNC hacen fallar el instalador con error, sin tocar nada; un handle que otra cuenta abrió antes del cambio de permisos conserva su acceso; `setup_tasks.ps1` no verifica el hash del helper (confía en el repositorio, como con los demás scripts que copia).
+**Race condition closed (2026-12-01, `2747c2b`):** `scripts/package/protect_tree.ps1` (`Protect-VegaTree`) walks the tree with open handles without following links (`FILE_FLAG_OPEN_REPARSE_POINT`, read/write-only sharing, final path equal to the expected one, no hardlinks) and sets owner and DACL through the handle, instead of `icacls /T` by path; `install.ps1` runs it after verifying its hash. Package test on the laptop: 73 of 73 (tests 2d: a junction inside throws an error and its target does not change; clean tree with Administrators as owner, protected root and inherited children). Independent review (Antigravity neon-low): 3 findings; the one about the `SetKernelObjectSecurity` flags was refuted by the test itself (the root is protected and the children are not). **Declared limits:** an installation path longer than 260 characters or a UNC path makes the installer fail with an error, without touching anything; a handle that another account opened before the permission change keeps its access; `setup_tasks.ps1` does not verify the hash of the helper (it trusts the repository, as with the other scripts it copies).
 
-## 3. Sospecha descartada: excepciones C++ en callbacks de Rust
+## 3. Suspicion ruled out: C++ exceptions in Rust callbacks
 
-Los 10 callbacks que Rust invoca (`config.cpp`, `profile_reasons.cpp`, `engine_presets.cpp`, `apu_shadow_config.cpp`, `steam_paths.cpp`, `game_launchers.cpp`) son `noexcept` con `try/catch`: nueve vía `RunCallbackGuarded` y uno directo. Hay prueba unitaria con `bad_alloc` (`ffi_callback_guard_unit_tests.cpp`). No se reproduce.
+The 10 callbacks that Rust invokes (`config.cpp`, `profile_reasons.cpp`, `engine_presets.cpp`, `apu_shadow_config.cpp`, `steam_paths.cpp`, `game_launchers.cpp`) are `noexcept` with `try/catch`: nine via `RunCallbackGuarded` and one directly. There is a unit test with `bad_alloc` (`ffi_callback_guard_unit_tests.cpp`). Not reproduced.
 
-## 4. F5.3 (Epic) y F5.4 (GOG) con datos fabricados en el formato real
+## 4. F5.3 (Epic) and F5.4 (GOG) with fabricated data in the real format
 
-No hay juego de Epic ni de GOG en el laptop (el launcher de Epic está instalado, sin manifiestos). Se fabricó: dos `.item` en `ProgramData\Epic\EpicGamesLauncher\Data\Manifests` (uno normal y uno cuyo ejecutable es `EasyAntiCheat_Launcher.exe`), una clave `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\9999990001`, y carpetas con una copia de `notepad.exe` como juego. Se preguntó al daemon real con `--dry-run --dxvk-remove <carpeta>` (pasa por `SandboxGuard`):
+There is no Epic or GOG game on the laptop (the Epic launcher is installed, without manifests). Fabricated: two `.item` files in `ProgramData\Epic\EpicGamesLauncher\Data\Manifests` (one normal and one whose executable is `EasyAntiCheat_Launcher.exe`), a key `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\9999990001`, and folders with a copy of `notepad.exe` as the game. The real daemon was asked with `--dry-run --dxvk-remove <folder>` (it goes through `SandboxGuard`):
 
-| Carpeta | Sin datos | Con datos |
+| Folder | No data | With data |
 |---|---|---|
-| juego Epic | rechazada (exit 1) | **aceptada** (exit 0) |
-| juego GOG | rechazada | **aceptada** |
-| juego Epic con anti-cheat | rechazada | **rechazada** |
-| carpeta fuera de todo | rechazada | rechazada |
+| Epic game | rejected (exit 1) | **accepted** (exit 0) |
+| GOG game | rejected | **accepted** |
+| Epic game with anti-cheat | rejected | **rejected** |
+| folder outside everything | rejected | rejected |
 
-Se borró todo (manifiestos, clave, carpetas y la carpeta `Manifests` vacía que creó el script). **No medido:** un juego real instalado por Epic o GOG (pide una cuenta; bloqueo físico), y la escritura real de DXVK en él.
+Everything was deleted (manifests, key, folders and the empty `Manifests` folder the script created). **Not measured:** a real game installed by Epic or GOG (it requires an account; a physical block), and the real writing of DXVK into it.
 
-## Límites de F7
+## Limits of F7
 
-- F5.1 con procesos hijos de otro nombre (ABBA con Slack o Teams) y F5.2 con `llama-bench`: siguen sin medirse (no hay esas aplicaciones ni un modelo local en el laptop; instalarlos no se justifica por una cifra).
-- El job de CI `package-test` (ubicado en `.github/workflows/ci.yml`) está validado como YAML y su prueba corre en el laptop, pero **no se ha ejecutado en GitHub**: requiere un push, que no está autorizado.
+- F5.1 with child processes of another name (ABBA with Slack or Teams) and F5.2 with `llama-bench`: they remain unmeasured (those applications and a local model are not on the laptop; installing them is not justified by one figure).
+- The CI job `package-test` (located in `.github/workflows/ci.yml`) is validated as YAML and its test runs on the laptop, but **it has not been run on GitHub**: that requires a push, which is not authorised.

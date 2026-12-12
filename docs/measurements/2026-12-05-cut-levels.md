@@ -1,50 +1,50 @@
-# Recortes visuales de Unreal por grupos en Octopath Traveler II (2026-12-05)
+# Unreal visual cuts by group in Octopath Traveler II (2026-12-05)
 
-> **Note:** this dated report is kept in Spanish, as it was recorded. Use your browser's translator to read it in another language; the living summary in English is [Verification status](./verification-status.md).
+> **Note:** this dated report records the measurement as it was taken; the living summary is [Verification status](./verification-status.md).
 
-**Lector:** quien decida qué recortes visuales del preset de Unreal conservar, quitar u ofrecer por separado.
+**Reader:** anyone deciding which visual cuts of the Unreal preset to keep, remove or offer separately.
 
-![Barras de FPS medio y 1 % Low: fábrica 29,94; solo sombras 30,88; solo luz 35,11; solo posproceso 33,86; los 18 juntos 42,35](img/recortes-niveles.png)
-> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe (media de las 4 capturas; las cifras de `vfdev frames` agrupan los frames y salen unas centésimas distintas).
+![Bars of average FPS and 1 % Low: factory 29.94; shadows only 30.88; light only 35.11; post-process only 33.86; all 18 together 42.35](img/recortes-niveles.png)
+> Chart generated with `python3 scripts/charts/measurement_charts.py` from the figures in this report (average of the 4 captures; the `vfdev frames` figures group the frames and come out a few hundredths different).
 
-## Qué se midió
+## What was measured
 
-- **Entrada:** Octopath en el escritorio (sesión 1), daemon apagado, SCSKiller activo, misma escena guardada. Cada condición escribe en el `Engine.ini` de fábrica solo su grupo de recortes; `octo.ps1` guarda el original y lo devuelve al final.
-- **Los 18 recortes visuales del preset** (`src/optimize/steam/engine_presets.cpp`, líneas 172-189), partidos en tres grupos:
-  - `vshadow` (6): las líneas `r.Shadow.*`.
-  - `vlight` (5): volumen de luz de translucidez, niebla volumétrica, SSR y las 2 de oclusión ambiental.
-  - `vpost` (7): franja de color, grano, desenfoque de movimiento, profundidad de campo, bloom, antialiasing y anisotropía.
-  - `visual`: los 18 juntos; `factory`: sin bloque.
-- **Orden ABBA:** `factory,vshadow,vlight,vpost,visual,visual,vpost,vlight,vshadow,factory`, con un lanzamiento previo de calentamiento que no cuenta; 2 capturas de 120 s por lanzamiento, así que 4 capturas por condición.
-- Comando: `vfdev octo Conditions=<lo de arriba> Prefix=tier Captures=2 Seconds=120 Warmup=0 WarmLaunch=1` (trabajo `j20261205T092721-5b57a5`). Todas las capturas en Legacy Flip y con las líneas escritas leídas de vuelta tras el arranque (6, 5, 7 y 18).
+- **Input:** Octopath on the desktop (session 1), daemon off, SCSKiller active, same saved scene. Each condition writes only its group of cuts into the factory `Engine.ini`; `octo.ps1` saves the original and returns it at the end.
+- **The 18 visual cuts of the preset** (`src/optimize/steam/engine_presets.cpp`, lines 172-189), split into three groups:
+  - `vshadow` (6): the `r.Shadow.*` lines.
+  - `vlight` (5): translucency light volume, volumetric fog, SSR and the 2 ambient occlusion ones.
+  - `vpost` (7): colour fringe, grain, motion blur, depth of field, bloom, antialiasing and anisotropy.
+  - `visual`: all 18 together; `factory`: no block.
+- **ABBA order:** `factory,vshadow,vlight,vpost,visual,visual,vpost,vlight,vshadow,factory`, with one warm-up launch that does not count; 2 captures of 120 s per launch, so 4 captures per condition.
+- Command: `vfdev octo Conditions=<the above> Prefix=tier Captures=2 Seconds=120 Warmup=0 WarmLaunch=1` (job `j20261205T092721-5b57a5`). All captures in Legacy Flip and with the written lines read back after startup (6, 5, 7 and 18).
 
-## Resultados
+## Results
 
-`vfdev frames` contra `factory` (29,91 FPS medio y 26,59 de 1 % Low, con los frames agrupados):
+`vfdev frames` against `factory` (29.91 average FPS and 26.59 1 % Low, with the frames grouped):
 
-| Grupo | FPS medio | Cambio | 1 % Low | Cambio (IC95) | Veredicto 1 % Low |
+| Group | Average FPS | Change | 1 % Low | Change (IC95) | 1 % Low verdict |
 |---|---|---|---|---|---|
-| Solo sombras (6) | 30,88 | +3,24 % | 26,92 | +1,27 % (−3,2 a +5,8) | no cuenta |
-| Solo luz (5) | 35,11 | +17,38 % | 31,08 | +16,90 % (+12,1 a +21,5) | cuenta |
-| Solo posproceso (7) | 33,92 | +13,41 % | 29,84 | +12,22 % (+8,3 a +16,2) | cuenta |
-| Los 18 juntos | 42,35 | +41,57 % | 36,80 | +38,42 % (+33,0 a +43,5) | cuenta |
+| Shadows only (6) | 30.88 | +3.24 % | 26.92 | +1.27 % (−3.2 to +5.8) | does not count |
+| Light only (5) | 35.11 | +17.38 % | 31.08 | +16.90 % (+12.1 to +21.5) | counts |
+| Post-process only (7) | 33.92 | +13.41 % | 29.84 | +12.22 % (+8.3 to +16.2) | counts |
+| All 18 together | 42.35 | +41.57 % | 36.80 | +38.42 % (+33.0 to +43.5) | counts |
 
-- En FPS medio los rangos de cada grupo no se solapan con los de fábrica, pero la herramienta marca «no cuenta» porque pide 5 capturas por condición y aquí hay 4.
+- On average FPS the ranges of each group do not overlap with those of factory, but the tool marks it "does not count" because it asks for 5 captures per condition and there are only 4 here.
 
-## Lectura
+## Reading
 
-- **Antes:** se sabía que los 18 juntos dan mucho (F2, I1), sin saber cuáles.
-- **Ahora:** la luz (5 líneas) y el posproceso (7) dan casi toda la ganancia; las sombras dan +3 % de FPS medio y nada medible en 1 % Low.
-- Los grupos se refuerzan entre sí: por separado multiplican a +37 % (1,032 × 1,174 × 1,134), y juntos dan +41,6 %.
-- **Etiqueta: medido.** Si algún día se ofrecen por separado, las sombras son las primeras candidatas a quedarse en calidad de fábrica, porque son las que menos rinden.
-- No se midió la calidad de imagen, que es lo que se paga con cada grupo.
+- **Before:** it was known that all 18 together give a lot (F2, I1), without knowing which ones.
+- **Now:** light (5 lines) and post-process (7) give almost all the gain; shadows give +3 % average FPS and nothing measurable on 1 % Low.
+- The groups reinforce each other: separately they multiply to +37 % (1.032 × 1.174 × 1.134), and together they give +41.6 %.
+- **Label: measured.** If they are ever offered separately, shadows are the first candidates to stay at factory quality, because they are the ones that gain least.
+- Image quality was not measured, which is what each group costs.
 
-## Límites
+## Limits
 
-- Una sola escena, un solo juego y un solo trabajo; 4 capturas por condición, sin temperatura.
-- El preset completo también lleva streaming y async (I1 y F2); aquí cada grupo va solo, sin ellos.
+- One scene, one game and one job; 4 captures per condition, no temperature.
+- The full preset also includes streaming and async (I1 and F2); here each group runs alone, without them.
 
-## Cierre
+## Wrap-up
 
-- `octo` cerró el juego y devolvió el `Engine.ini` (SHA-256 `678E18A4…F817B`, igual al original).
-- Archivos en el Mac: `build/tier/tier-*.csv` (fuera de git).
+- `octo` closed the game and returned the `Engine.ini` (SHA-256 `678E18A4…F817B`, same as the original).
+- Files on the Mac: `build/tier/tier-*.csv` (outside git).

@@ -1,67 +1,67 @@
-# Prototipo de ventana WebView2 frente a la ventana Win32 actual (2026-12-04)
+# WebView2 window prototype versus the current Win32 window (2026-12-04)
 
-> **Note:** this dated report is kept in Spanish, as it was recorded. Use your browser's translator to read it in another language; the living summary in English is [Verification status](./verification-status.md).
+> **Note:** this dated report records the measurement as it was taken; the living summary is [Verification status](./verification-status.md).
 
-**Lector:** quien decida si la ventana `--gui` pasa a una interfaz web (WebView2 + TypeScript) o se queda en Win32/GDI (fase A3 del plan).
+**Reader:** anyone deciding whether the `--gui` window moves to a web interface (WebView2 + TypeScript) or stays on Win32/GDI (phase A3 of the plan).
 
-![Barras de memoria: working set 26,4 MB en Win32 frente a 309,4 MB en WebView2; privado 6,5 MB frente a 67,8 MB](img/webview2-prototipo.png)
-> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe; las tablas de abajo no cambian.
+![Memory bars: working set 26.4 MB in Win32 versus 309.4 MB in WebView2; private 6.5 MB versus 67.8 MB](img/webview2-prototipo.png)
+> Chart generated with `python3 scripts/charts/measurement_charts.py` from the figures in this report; the tables below do not change.
 
-## Qué se probó
+## What was tested
 
-Un prototipo desechable, borrado tras la decisión: su código (`prototypes/webview2/`, `scripts/build/fetch-webview2.sh` y el trabajo remoto `webproto`) vivía en la rama `arq-a3` y no está en `main`. Es un `.exe` en C++ que aloja WebView2 y pinta una página HTML/JS escrita en TypeScript. El botón «Pedir estado» manda un mensaje al anfitrión C++, que pide la orden real `Status` al daemon por el pipe (el mismo cliente `src/windows/ipc_pipe_client*` que usa `--gui`) y devuelve la respuesta en JSON a la página.
+A throwaway prototype, deleted after the decision: its code (`prototypes/webview2/`, `scripts/build/fetch-webview2.sh` and the remote job `webproto`) lived on the branch `arq-a3` and is not in `main`. It is a C++ `.exe` that hosts WebView2 and shows an HTML/JS page written in TypeScript. The "Request status" button sends a message to the C++ host, which asks the daemon for the real `Status` command over the pipe (the same client `src/windows/ipc_pipe_client*` that `--gui` uses) and returns the response in JSON to the page.
 
-Tres preguntas:
+Three questions:
 
-1. **¿Compila con MinGW, sin MSVC?** Sí. `VF_WEBPROTO=1 bash scripts/build/build-cross.sh` deja `build/vf_webview_proto.exe`. `WebView2Loader.dll` se carga en tiempo de ejecución (`LoadLibraryW`/`GetProcAddress`) y los manejadores COM están escritos a mano, sin WRL. El SDK viene del NuGet `Microsoft.Web.WebView2` 1.0.4314.35, con el SHA-256 fijado en `scripts/build/fetch-webview2.sh`.
-2. **¿Funciona el ida y vuelta página → C++ → daemon → página?** Sí, con datos reales del daemon (captura abajo).
-3. **¿Cuánta memoria y cuánto arranque cuesta?** Ver «Resultados».
+1. **Does it compile with MinGW, without MSVC?** Yes. `VF_WEBPROTO=1 bash scripts/build/build-cross.sh` produces `build/vf_webview_proto.exe`. `WebView2Loader.dll` is loaded at run time (`LoadLibraryW`/`GetProcAddress`) and the COM handlers are written by hand, without WRL. The SDK comes from the NuGet package `Microsoft.Web.WebView2` 1.0.4314.35, with the SHA-256 pinned in `scripts/build/fetch-webview2.sh`.
+2. **Does the round trip page → C++ → daemon → page work?** Yes, with real daemon data (capture below).
+3. **How much memory and startup time does it cost?** See "Results".
 
-## Cómo se midió
+## How it was measured
 
-- Laptop de pruebas (Ryzen 5 4600H + Vega 6, 16 GB), WebView2 Runtime 158.0.4370.61.
-- El daemon instalado no abre el pipe, porque es una versión anterior a F6. Por eso se paró y se arrancó el daemon de prueba (`build/vegaflow_daemon.exe --daemon --observe`) en la sesión 1, con una tarea programada temporal. Al terminar, la tarea se borró y se volvió a arrancar el daemon instalado.
-- **WebView2:** trabajo remoto `webproto` (`scripts/remote/jobs/webproto.ps1`), lanzado sin elevar en la sesión 1. Abre el prototipo y espera la primera pantalla y el `roundtrip ok`. Luego suma el working set y el privado del exe y de todos sus procesos hijos `msedgewebview2.exe`, y cierra. Trabajo de referencia: `j20261205T013246-325b50`.
-- **Win32/GDI:** la ventana `--gui` actual, medida con el trabajo `gui-mem` (un solo proceso). Las tres lecturas dieron casi lo mismo (26,11 / 26,30 / 26,39 MB de working set). La tabla usa la última, tomada con los avisos ya cerrados.
-- Working set = memoria física que ocupa el proceso, incluidas las DLL compartidas con otros. Privado = la parte que solo es suya (working set privado). La cifra más justa para comparar es el privado.
+- Test laptop (Ryzen 5 4600H + Vega 6, 16 GB), WebView2 Runtime 158.0.4370.61.
+- The installed daemon does not open the pipe, because it is a version prior to F6. So the installed daemon was stopped and the test daemon (`build/vegaflow_daemon.exe --daemon --observe`) was started in session 1, with a temporary scheduled task. When finished, the task was deleted and the installed daemon was started again.
+- **WebView2:** remote job `webproto` (`scripts/remote/jobs/webproto.ps1`), launched without elevation in session 1. It opens the prototype and waits for the first screen and the `roundtrip ok`. Then it adds the working set and private memory of the exe and of all its child `msedgewebview2.exe` processes, and closes. Reference job: `j20261205T013246-325b50`.
+- **Win32/GDI:** the current `--gui` window, measured with the job `gui-mem` (a single process). The three readings gave almost the same result (26.11 / 26.30 / 26.39 MB of working set). The table uses the last one, taken with the warning dialogs already closed.
+- Working set = physical memory the process occupies, including DLLs shared with others. Private = the part that is only its own (private working set). The fairest figure for comparison is private.
 
-## Resultados
+## Results
 
-| Ventana | Procesos | Working set (MB) | Privado (MB) | Primera pantalla |
+| Window | Processes | Working set (MB) | Private (MB) | First screen |
 |---|---|---|---|---|
-| Win32/GDI (`--gui`) | 1 | 26,39 | 6,54 | (no medida) |
-| WebView2 (prototipo) | 7 | 309,38 | 67,78 | 398 ms (en frío: 850 ms) |
-| Proporción | ×7 | ×11,7 | ×10,4 | |
+| Win32/GDI (`--gui`) | 1 | 26.39 | 6.54 | (not measured) |
+| WebView2 (prototype) | 7 | 309.38 | 67.78 | 398 ms (cold: 850 ms) |
+| Ratio | ×7 | ×11.7 | ×10.4 | |
 
-Reparto del prototipo (working set / privado, MB):
+Breakdown of the prototype (working set / private, MB):
 
-| Proceso | Working set | Privado |
+| Process | Working set | Private |
 |---|---|---|
-| `vf_webview_proto.exe` | 19,60 | 2,04 |
-| `msedgewebview2` (navegador) | 114,18 | 24,07 |
-| `msedgewebview2` | 63,86 | 21,17 |
-| `msedgewebview2` | 49,88 | 10,58 |
-| `msedgewebview2` | 33,23 | 5,76 |
-| `msedgewebview2` | 19,07 | 2,66 |
-| `msedgewebview2` | 9,56 | 1,50 |
+| `vf_webview_proto.exe` | 19.60 | 2.04 |
+| `msedgewebview2` (browser) | 114.18 | 24.07 |
+| `msedgewebview2` | 63.86 | 21.17 |
+| `msedgewebview2` | 49.88 | 10.58 |
+| `msedgewebview2` | 33.23 | 5.76 |
+| `msedgewebview2` | 19.07 | 2.66 |
+| `msedgewebview2` | 9.56 | 1.50 |
 
-- Ida y vuelta de `Status` (página → daemon → página): 28 ms en el registro del trabajo y 22 a 24 ms en la pantalla.
-- Repeticiones anteriores del mismo trabajo: primera pantalla 850 ms (la primera vez, en frío), luego 380 y 395 ms. Working set entre 310 y 313 MB y privado entre 68 y 69 MB, así que la cifra es estable.
-- El exe solo ocupa poco (2 MB privados). Casi toda la memoria es del motor Edge que WebView2 arranca aparte.
+- Round trip of `Status` (page → daemon → page): 28 ms in the job log and 22 to 24 ms on screen.
+- Earlier repetitions of the same job: first screen 850 ms (the first time, cold), then 380 and 395 ms. Working set between 310 and 313 MB and private between 68 and 69 MB, so the figure is stable.
+- The exe itself uses little (2 MB private). Almost all the memory belongs to the Edge engine that WebView2 starts separately.
 
-### Capturas
+### Captures
 
-![Ventana del prototipo WebView2 con datos reales del daemon: CPU Ryzen 5 4600H, GPU AMD Radeon Graphics, RAM 5251 de 15788 MB, ningún juego activo, daemon elevado, SandboxGuard activo, ida y vuelta 23 ms](img/webview2-prototipo-ventana.png)
+![WebView2 prototype window with real daemon data: CPU Ryzen 5 4600H, GPU AMD Radeon Graphics, RAM 5251 of 15788 MB, no game active, daemon elevated, SandboxGuard active, round trip 23 ms](img/webview2-prototipo-ventana.png)
 
-![Ventana Win32 actual (--gui) en la pantalla Inicio: modo seguro, datos del equipo y memoria compartida al 43 %](img/webview2-prototipo-win32.png)
+![Current Win32 window (--gui) on the Home screen: safe mode, machine data and shared memory at 43 %](img/webview2-prototipo-win32.png)
 
-## Lectura
+## Reading
 
-- **Viable:** el SDK enlaza con MinGW y el ida y vuelta por el pipe funciona sin tocar el protocolo ni el daemon.
-- **Costo:** unos 10 veces más memoria privada (68 frente a 6,5 MB) y 7 procesos en vez de 1, mientras la ventana está abierta. El daemon no cambia: la regla de quedar bajo 15 MB en reposo es suya, no de la ventana.
-- **Contexto:** el usuario de esta app juega en una APU con memoria compartida con la gráfica. Unos 60 MB más solo pesan mientras la ventana está abierta. Si se cierra antes de jugar, no cuestan nada en partida.
-- **Sin medir:** el tiempo de arranque de la ventana Win32, y el uso de CPU en reposo de las dos.
+- **Viable:** the SDK links with MinGW and the round trip over the pipe works without touching the protocol or the daemon.
+- **Cost:** about 10 times more private memory (68 versus 6.5 MB) and 7 processes instead of 1, while the window is open. The daemon does not change: the rule of staying under 15 MB at rest belongs to it, not to the window.
+- **Context:** this app's user plays on an APU with memory shared with the graphics. About 60 MB more only weighs while the window is open. If it is closed before playing, it costs nothing during a game.
+- **Not measured:** the startup time of the Win32 window, and the CPU use at rest of both.
 
-## Decisión
+## Decision
 
-El 2026-12-04 el usuario eligió quedarse en Win32/GDI («Win32, dale y arregla la consola negra»). La regla del proyecto «GUI Win32/GDI» no cambia, y la rama del prototipo se borró.
+On 2026-12-04 the user chose to stay on Win32/GDI ("Win32, go ahead and fix the black console"). The project rule "GUI Win32/GDI" does not change, and the prototype branch was deleted.

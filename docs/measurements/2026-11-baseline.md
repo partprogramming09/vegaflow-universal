@@ -1,223 +1,222 @@
-# Mediciones de VegaFlow
+# VegaFlow measurements
 
-> **Note:** this dated report is kept in Spanish, as it was recorded. Use your browser's translator to read it in another language; the living summary in English is [Verification status](./verification-status.md).
+> **Note:** this dated report records the measurement as it was taken; the living summary is [Verification status](./verification-status.md).
 
-**Lector:** personas
+**Reader:** people
 
-Medición base del equipo de pruebas (laptop Ryzen 5 4600H, Radeon Vega 6): Octopath Traveler II sin el daemon, ruido de línea base por escena (2026-11-03 y 2026-11-05) y la palanca del preset `Engine.ini`. Es la referencia de ruido y de umbrales.
+Baseline measurement of the test laptop (Ryzen 5 4600H, Radeon Vega 6): Octopath Traveler II without the daemon, baseline noise per scene (2026-11-03 and 2026-11-05) and the lever of the `Engine.ini` preset. It is the reference for noise and thresholds.
 
-Los otros informes: [`2026-11-ab-daemon.md`](./2026-11-ab-daemon.md) (daemon apagado contra encendido con `drawstress` y el núcleo Rust), [`2026-11-juegos-reales.md`](./2026-11-juegos-reales.md) (Octopath, fallos inyectados, reposo y Zenless) y [`2026-11-octopath2-factorial.md`](./2026-11-octopath2-factorial.md). Qué está medido y qué no: [`verification-status.md`](./verification-status.md).
+The other reports: [`2026-11-ab-daemon.md`](./2026-11-ab-daemon.md) (daemon off against on with `drawstress` and the Rust core), [`2026-11-real-games.md`](./2026-11-real-games.md) (Octopath, injected failures, idle and Zenless) and [`2026-11-octopath2-factorial.md`](./2026-11-octopath2-factorial.md). What is measured and what is not: [`verification-status.md`](./verification-status.md).
 
 ---
 
-# Parte 1. Medición base (sin tweaks)
+# Part 1. Baseline measurement (no tweaks)
 
-Banco: `scripts/bench.ps1` con PresentMon 2.x, 60 s por corrida, 5 s de calentamiento.
+Bench: `scripts/bench.ps1` with PresentMon 2.x, 60 s per run, 5 s of warm-up.
 
-- Equipo: laptop Ryzen 5 4600H, Radeon Vega 6, 16 GB, Windows 11 build 26300.
-- Juego: Octopath Traveler II (`Octopath_Traveler2-Win64-Shipping.exe`), escena fija "Pueblo fantasma" (Tierras Radiantes), personaje quieto, con el overlay de monitoreo del equipo activo.
-- Modo de presentación medido: `Hardware: Legacy Flip` en el 100% de los cuadros.
-- Fecha: 2026-11-03.
+- Hardware: laptop Ryzen 5 4600H, Radeon Vega 6, 16 GB, Windows 11 build 26300.
+- Game: Octopath Traveler II (`Octopath_Traveler2-Win64-Shipping.exe`), fixed scene "Pueblo fantasma" (Tierras Radiantes), character standing still, with the hardware monitoring overlay active.
+- Presentation mode measured: `Hardware: Legacy Flip` in 100% of the frames.
+- Date: 2026-11-03.
 
-## Corridas limpias (juego en primer plano, sin tocar nada)
+## Clean runs (game in the foreground, nothing touched)
 
-| Corrida | Cuadros | FPS medio | 1% Low | 0.1% Low | Desv. frametime (ms) |
+| Run | Frames | Average FPS | 1% Low | 0.1% Low | Frametime dev. (ms) |
 | --- | --- | --- | --- | --- | --- |
 | baseline-1 | 2375 | 43.21 | 37.84 | 35.07 | 0.693 |
 | baseline-2 | 2379 | 43.28 | 38.45 | 36.72 | 0.681 |
 | baseline-3 | 2370 | 43.13 | 38.30 | 36.52 | 0.662 |
 
-Rango entre corridas: FPS medio 0.15 (0.35%), 1% Low 0.61 (1.6%), 0.1% Low 1.65 (4.7%).
-Un tweak solo se puede atribuir si supera ese ruido en la métrica que afirma mejorar.
+Range between runs: average FPS 0.15 (0.35%), 1% Low 0.61 (1.6%), 0.1% Low 1.65 (4.7%).
+A tweak can only be attributed if it exceeds that noise in the metric it claims to improve.
 
-## Corridas contaminadas (descartadas)
+## Contaminated runs (discarded)
 
-Con una ventana de escritorio delante del juego, o con cambios de ventana durante la captura:
+With a desktop window in front of the game, or with window changes during the capture:
 
-| Corrida | FPS medio | 1% Low | 0.1% Low | Desv. (ms) | Modo |
+| Run | Average FPS | 1% Low | 0.1% Low | Dev. (ms) | Mode |
 | --- | --- | --- | --- | --- | --- |
 | contaminated-2 | 42.23 | 15.88 | 3.42 | 10.03 | `Composed: Flip` |
-| contaminated-3 | 42.92 | 29.65 | 11.85 | 3.54 | `Legacy Flip` (parcial) |
-| contaminatedB-2 | 42.76 | 21.05 | 5.09 | 7.30 | `Legacy Flip` (parcial) |
-| contaminatedB-3 | 42.98 | 30.95 | 13.42 | 2.96 | `Legacy Flip` (parcial) |
+| contaminated-3 | 42.92 | 29.65 | 11.85 | 3.54 | `Legacy Flip` (partial) |
+| contaminatedB-2 | 42.76 | 21.05 | 5.09 | 7.30 | `Legacy Flip` (partial) |
+| contaminatedB-3 | 42.98 | 30.95 | 13.42 | 2.96 | `Legacy Flip` (partial) |
 
-El FPS medio casi no cambia, pero los lows se destruyen. Cualquier ventana propia (GUI, overlay) delante de un juego en `Legacy Flip` hay que medirla como una variable más.
+The average FPS barely changes, but the lows are destroyed. Any window of our own (GUI, overlay) in front of a game in `Legacy Flip` has to be measured as one more variable.
 
-## Temporizador NT a 0.5 ms (proceso aparte)
+## NT timer at 0.5 ms (separate process)
 
-Condición: `scripts/hold_timer.ps1` pidió 5000 (0.5 ms) en un proceso separado durante las 3 corridas. El propio proceso leyó `current_after=5000` (mínimo 156250, máximo 5000). Mismas condiciones y escena que la línea base.
+Condition: `scripts/hold_timer.ps1` requested 5000 (0.5 ms) in a separate process during the 3 runs. The process itself read `current_after=5000` (minimum 156250, maximum 5000). Same conditions and scene as the baseline.
 
-| Corrida | FPS medio | 1% Low | 0.1% Low | Desv. (ms) |
+| Run | Average FPS | 1% Low | 0.1% Low | Dev. (ms) |
 | --- | --- | --- | --- | --- |
 | timer-1 | 43.18 | 38.54 | 36.97 | 0.671 |
 | timer-2 | 43.19 | 38.56 | 35.90 | 0.658 |
 | timer-3 | 43.16 | 38.75 | 37.59 | 0.621 |
-| media timer | 43.18 | 38.62 | 36.82 | 0.650 |
-| media base | 43.21 | 38.20 | 36.10 | 0.679 |
+| timer mean | 43.18 | 38.62 | 36.82 | 0.650 |
+| base mean | 43.21 | 38.20 | 36.10 | 0.679 |
 
-Diferencia (timer menos base): FPS medio -0.07%, 1% Low +1.1%, 0.1% Low +2.0%, desviación -4%.
-Todas dentro del ruido entre corridas de la línea base (1.6% en 1% Low, 4.7% en 0.1% Low). No hay efecto demostrable.
+Difference (timer minus base): average FPS -0.07%, 1% Low +1.1%, 0.1% Low +2.0%, deviation -4%.
+All within the noise between baseline runs (1.6% in 1% Low, 4.7% in 0.1% Low). No demonstrable effect.
 
-Límites de esta prueba:
-- Una sola escena, limitada por GPU (99%); un temporizador fino solo debería importar en escenas limitadas por CPU o con muchos `Sleep` cortos.
-- Solo 3 corridas por condición, y las del temporizador se midieron después de las de base (deriva térmica no controlada).
-- No se verificó que el proceso del juego reciba la resolución; solo que el proceso solicitante la ve.
+Limits of this test:
+- A single scene, GPU-limited (99%); a fine timer should only matter in CPU-limited scenes or with many short `Sleep` calls.
+- Only 3 runs per condition, and the timer runs were measured after the base ones (uncontrolled thermal drift).
+- It was not verified that the game process receives the resolution; only that the requesting process sees it.
 
-## Estado del sistema durante las mediciones
+## System state during the measurements
 
-Todas las corridas anteriores se midieron con tweaks de ejecuciones antiguas del daemon ya aplicados en la laptop (lectura con `scripts/tweaks_state.ps1`, 2026-11-03). La línea base no es un Windows de fábrica.
+All the runs above were measured with tweaks from old daemon executions already applied on the laptop (read with `scripts/tweaks_state.ps1`, 2026-11-03). The baseline is not a factory Windows.
 
-Distintos del valor de fábrica:
+Values that differ from factory:
 
-| Valor | Actual | Fábrica |
+| Value | Current | Factory |
 | --- | --- | --- |
-| `OverlayTestMode` (MPO) | 5 | ausente |
+| `OverlayTestMode` (MPO) | 5 | absent |
 | `DisablePagingExecutive` | 1 | 0 |
 | `SystemResponsiveness` | 10 | 20 |
 | `NetworkThrottlingIndex` | 0xFFFFFFFF | 10 |
 | Tasks\Games `Priority` | 6 | 2 |
 | Tasks\Games `Scheduling Category` | High | Medium |
 | Tasks\Games `SFIO Priority` | High | Normal |
-| `TcpAckFrequency`, `TCPNoDelay` | 1 | ausente |
-| `NtfsMemoryUsage` | 2 | ausente |
-| `KMD_EnableSAM`, `LargePageSupport` | 1 | ausente |
+| `TcpAckFrequency`, `TCPNoDelay` | 1 | absent |
+| `NtfsMemoryUsage` | 2 | absent |
+| `KMD_EnableSAM`, `LargePageSupport` | 1 | absent |
 
-Sin diferencia con la fábrica (no hacen nada): `GPU Priority` 8, `Clock Rate` 10000, `Win32PrioritySeparation` 2, `LargeSystemCache` 0.
+No difference from factory (they do nothing): `GPU Priority` 8, `Clock Rate` 10000, `Win32PrioritySeparation` 2, `LargeSystemCache` 0.
 
-También activos (sin valor de fábrica confirmado, solo informe): `EnableUlps=0`, `ShaderCache`, `UMD\Tessellation=16` y otros valores `UMD`, 13 entradas en `UserGpuPreferences`, perfil de energía APU.
+Also active (no confirmed factory value, report only): `EnableUlps=0`, `ShaderCache`, `UMD\Tessellation=16` and other `UMD` values, 13 entries in `UserGpuPreferences`, APU power profile.
 
-Varios de estos tweaks ya no existen en el código, así que el daemon actual no los revierte.
-`scripts/tweaks_state.ps1 -Restore` simula la restauración (12 cambios); con `-Apply` la ejecuta y requiere consola de administrador. Algunos valores (DWM, paginación del kernel) solo se releen tras reiniciar sesión o reiniciar.
+Several of these tweaks no longer exist in the code, so the current daemon does not revert them.
+`scripts/tweaks_state.ps1 -Restore` simulates the restore (12 changes); with `-Apply` it runs it and requires an administrator console. Some values (DWM, kernel paging) are only re-read after restarting the session or restarting Windows.
 
-## Restauración a valores de fábrica
+## Restore to factory values
 
-2026-11-03 00:43: la tarea `VegaFlow-Restore` (elevada, `C:\ProgramData\VegaFlow`) aplicó 12 cambios con código de salida 0. Una lectura posterior con `scripts/tweaks_state.ps1` mostró los 16 valores controlados en su valor de fábrica.
+2026-11-03 00:43: the task `VegaFlow-Restore` (elevated, `C:\ProgramData\VegaFlow`) applied 12 changes with exit code 0. A later read with `scripts/tweaks_state.ps1` showed the 16 controlled values at their factory value.
 
-Pendiente tras la restauración: reiniciar Windows para que DWM y la paginación del kernel relean sus valores, y medir una línea base de Windows limpio. Las mediciones anteriores de esta página se hicieron antes de la restauración.
+Pending after the restore: restart Windows so that DWM and kernel paging re-read their values, and measure a baseline of a clean Windows. The earlier measurements on this page were made before the restore.
 
-Detalle del mecanismo: la primera ejecución falló con código 1 porque `IsInRole('Administrator')` busca el nombre en inglés y en Windows en español el grupo es "Administradores"; el script lo tomó por no administrador y no escribió nada. Se corrigió usando `WindowsBuiltInRole::Administrator`.
+Mechanism detail: the first run failed with code 1 because `IsInRole('Administrator')` looks the name up in English, and on Spanish Windows the group is "Administradores"; the script took it for a non-administrator and wrote nothing. It was fixed by using `WindowsBuiltInRole::Administrator`.
 
-Siguen sin tocarse (sin valor de fábrica confirmado): `EnableUlps`, `ShaderCache`, `UMD\*`, `UserGpuPreferences`, perfil de energía APU, compresión de memoria.
+Still untouched (no confirmed factory value): `EnableUlps`, `ShaderCache`, `UMD\*`, `UserGpuPreferences`, APU power profile, memory compression.
 
-## Windows limpio tras restaurar y reiniciar
+## Clean Windows after restore and restart
 
-2026-11-03 00:51, laptop reiniciada con los 16 valores en fábrica (lectura posterior al reinicio: 0 diferencias). Misma escena y protocolo manos libres. La app de EA arrancó con la sesión y se minimizó antes de medir.
+2026-11-03 00:51, laptop restarted with the 16 values at factory (read after restart: 0 differences). Same scene and hands-off protocol. The EA app started with the session and was minimised before measuring.
 
-| Corrida | FPS medio | 1% Low | 0.1% Low | Desv. (ms) |
+| Run | Average FPS | 1% Low | 0.1% Low | Dev. (ms) |
 | --- | --- | --- | --- | --- |
 | stock-1 | 43.30 | 28.04 | 17.86 | 1.843 |
 | stock-2 | 43.17 | 36.33 | 33.43 | 0.858 |
 | stock-3 | 43.42 | 38.74 | 32.31 | 0.661 |
 
-Comparado con la línea base anterior (tweaks viejos aplicados):
+Compared with the earlier baseline (old tweaks applied):
 
-- FPS medio: 43.30 contra 43.21. Sin diferencia.
-- 1% Low: media 34.4 (rango 10.7) contra 38.2 (rango 0.6). Sin `stock-1`: 37.5, dentro del ruido de la línea anterior.
-- 0.1% Low: media 27.9 (rango 15.6) contra 36.1 (rango 1.7). Sin `stock-1`: 32.9.
+- Average FPS: 43.30 against 43.21. No difference.
+- 1% Low: mean 34.4 (range 10.7) against 38.2 (range 0.6). Without `stock-1`: 37.5, within the noise of the earlier baseline.
+- 0.1% Low: mean 27.9 (range 15.6) against 36.1 (range 1.7). Without `stock-1`: 32.9.
 
-No se puede concluir que los tweaks viejos mejoren los lows. La dispersión de las corridas limpias es unas 10 veces mayor que la de la línea anterior, y `stock-1` (la primera tras el arranque) es un valor atípico. Causa no verificada: actividad de fondo posterior al arranque (EA, indexado, shaders) o la propia restauración. Antes de comparar hay que repetir la medición con la máquina asentada y más corridas.
+It cannot be concluded that the old tweaks improve the lows. The spread of the clean runs is about 10 times that of the earlier baseline, and `stock-1` (the first run after start-up) is an outlier. Unverified cause: background activity after start-up (EA, indexing, shader caches) or the restore itself. Before comparing, the measurement has to be repeated with the machine settled and more runs.
 
-## Windows limpio, máquina asentada (corridas 4 a 8)
+## Clean Windows, machine settled (runs 4 to 8)
 
-Cinco corridas más, 00:57 a 01:05, sin tocar la laptop. Todas con el 100% de los cuadros en `Hardware: Legacy Flip`.
+Five more runs, 00:57 to 01:05, with the laptop untouched. All with 100% of the frames in `Hardware: Legacy Flip`.
 
-| Corrida | FPS medio | 1% Low | 0.1% Low | Desv. (ms) |
+| Run | Average FPS | 1% Low | 0.1% Low | Dev. (ms) |
 | --- | --- | --- | --- | --- |
 | stock-4 | 43.49 | 39.44 | 37.37 | 0.641 |
 | stock-5 | 43.55 | 40.03 | 37.23 | 0.564 |
 | stock-6 | 43.52 | 39.75 | 36.07 | 0.582 |
 | stock-7 | 43.52 | 39.25 | 36.30 | 0.598 |
 | stock-8 | 43.56 | 39.83 | 37.05 | 0.566 |
-| media | 43.53 | 39.66 | 36.80 | 0.590 |
-| media con tweaks viejos | 43.21 | 38.20 | 36.10 | 0.679 |
+| mean | 43.53 | 39.66 | 36.80 | 0.590 |
+| mean with old tweaks | 43.21 | 38.20 | 36.10 | 0.679 |
 
-Diferencia (limpio menos tweaks viejos): FPS medio +0.7%, 1% Low +3.8%, 0.1% Low +1.9%, desviación -13%.
+Difference (clean minus old tweaks): average FPS +0.7%, 1% Low +3.8%, 0.1% Low +1.9%, deviation -13%.
 
-Las primeras tres corridas tras el reinicio (`stock-1` a `stock-3`) fueron peores y más dispersas, y se estabilizaron a partir de la cuarta, unos 6 minutos después. Una medición justa necesita descartar los primeros minutos tras arrancar.
+The first three runs after restart (`stock-1` to `stock-3`) were worse and more scattered, and settled from the fourth, about 6 minutes later. A fair measurement needs the first minutes after start-up discarded.
 
-Lectura: sin los tweaks viejos, el resultado no es peor y puede ser algo mejor. El 1% Low supera el rango entre corridas de la línea anterior (1.6%) y el de estas cinco (2%); el resto está dentro del ruido.
+Reading: without the old tweaks, the result is not worse and may be slightly better. The 1% Low exceeds the between-run range of the earlier series (1.6%) and that of these five (2%); the rest is within noise.
 
-Límites:
-- Las dos series no se intercalaron: la anterior se midió con la máquina encendida desde hacía horas y esta tras un reinicio. Deriva térmica y estado del sistema no controlados.
-- Una sola escena, limitada por GPU, y un solo juego.
-- No se puede atribuir la diferencia a un tweak concreto; es el conjunto de 12 valores contra ninguno.
+Limits:
+- The two series were not interleaved: the earlier one was measured with the machine on for hours and this one after a restart. Uncontrolled thermal drift and system state.
+- A single scene, GPU-limited, and a single game.
+- The difference cannot be attributed to a specific tweak; it is the set of 12 values against none.
 
-## Temporizador NT: ¿lo hereda otro proceso?
+## NT timer: does another process inherit it?
 
-Prueba sin administrador y sin el juego (2026-11-03 09:36 a 09:38). `scripts/sleep_probe.ps1` mide 1000 `Sleep(1)` en un proceso; `scripts/hold_timer.ps1` pide 0.5 ms desde otro proceso. Tres rondas alternadas, sin y con el temporizador. En las tres rondas "con", el proceso externo registró `set_status=0` y `current_after=5000`.
+Test without administrator and without the game (2026-11-03 09:36 to 09:38). `scripts/sleep_probe.ps1` measures 1000 `Sleep(1)` calls in one process; `scripts/hold_timer.ps1` requests 0.5 ms from another process. Three alternating rounds, without and with the timer. In the three "with" rounds, the external process recorded `set_status=0` and `current_after=5000`.
 
-| Ronda | Sin temporizador (media) | Con temporizador externo (media) |
+| Round | Without timer (mean) | With external timer (mean) |
 | --- | --- | --- |
 | 1 | 15.487 ms | 15.376 ms |
 | 2 | 15.501 ms | 15.385 ms |
 | 3 | 15.499 ms | 15.389 ms |
 
-p99 de 16.0 a 16.5 ms en ambos casos.
+p99 of 16.0 to 16.5 ms in both cases.
 
-Resultado: `Sleep(1)` sigue en ~15.4 ms con la resolución pedida por otro proceso. La diferencia de 0.11 ms es constante pero irrelevante frente a los ~15.6 ms de la granularidad por defecto; no se acerca a 1 ms ni a 0.5 ms. Una resolución de temporizador pedida por el daemon no cambia la planificación de otro proceso en esta máquina (Windows 11), así que no puede mejorar el juego. Esto complementa la medición de FPS, que ya no mostraba efecto.
+Result: `Sleep(1)` stays at ~15.4 ms with the resolution requested by another process. The 0.11 ms difference is constant but irrelevant against the ~15.6 ms of the default granularity; it does not approach 1 ms or 0.5 ms. A timer resolution requested by the daemon does not change the scheduling of another process on this machine (Windows 11), so it cannot improve the game. This complements the FPS measurement, which already showed no effect.
 
-Límite: solo se probó un proceso que no es el juego; no se midió el `Sleep` dentro del propio juego.
+Limit: only a process other than the game was tested; the `Sleep` inside the game itself was not measured.
 
-## Observaciones
+## Observations
 
-- El juego se presenta en `Legacy Flip`, no en borderless. Los tweaks de DirectFlip y MPO apuntan a otro modo de presentación y no se pueden evaluar con este juego tal como está configurado.
-- Escena limitada por GPU (GPU 99%, ~43 FPS).
-- `bench.ps1` marca `clean: true` cuando al menos el 99% de los cuadros comparten modo de presentación. `baseline-1` es anterior a esa marca y se considera limpia por protocolo.
+- The game presents in `Legacy Flip`, not borderless. The DirectFlip and MPO tweaks point to another presentation mode and cannot be evaluated with this game as configured.
+- GPU-limited scene (GPU 99%, ~43 FPS).
+- `bench.ps1` marks `clean: true` when at least 99% of the frames share a presentation mode. `baseline-1` predates that mark and is considered clean by protocol.
 
-## Ruido de línea base por escena, 2026-11-05 (Fase 1 del plan de pruebas)
+## Per-scene baseline noise, 2026-11-05 (Phase 1 of the test plan)
 
-Octopath Traveler II, D3D11, `Hardware: Independent Flip` en todas las capturas, ajustes de fábrica, daemon apagado, ruido ambiental de `ryzenadj.exe` (se cae cada ~20 s) presente en todas. Cada lanzamiento del juego: una captura de calentamiento que no cuenta y 5 capturas de 120 s de datos (`Seconds=125`, 5 s descartados). 3 lanzamientos por escena, 30 capturas en total, sin ventanas delante del juego.
+Octopath Traveler II, D3D11, `Hardware: Independent Flip` in all captures, factory settings, daemon off, `ryzenadj.exe` ambient noise (it drops every ~20 s) present in all. Each game launch: one warm-up capture that does not count and 5 captures of 120 s of data (`Seconds=125`, 5 s discarded). 3 launches per scene, 30 captures in total, no windows in front of the game.
 
-Clase de cada escena según el CSV de PresentMon (mediana en ms):
+Class of each scene according to the PresentMon CSV (median in ms):
 
-| Escena | `MsBetweenPresents` | `MsCPUBusy` | `MsGPUBusy` | Lectura |
+| Scene | `MsBetweenPresents` | `MsCPUBusy` | `MsGPUBusy` | Reading |
 | --- | --- | --- | --- | --- |
-| Mundo (autoguardado, el personaje quieto) | 23.16 | 5.37 | 22.94 | limitada por GPU: la GPU ocupa casi todo el cuadro |
-| Menú principal (Continuar resaltado) | 16.67 | 13.98 | 7.01 | con tope de 60 FPS; la GPU va holgada y la CPU ocupa el 84% del cuadro |
+| World (autosave, character standing still) | 23.16 | 5.37 | 22.94 | GPU-limited: the GPU occupies almost the whole frame |
+| Main menu (Continue highlighted) | 16.67 | 13.98 | 7.01 | capped at 60 FPS; the GPU has headroom and the CPU occupies 84% of the frame |
 
-Mundo, FPS medio y 1% Low (mediana y rango de las 5 capturas; 1% Low agrupado de los cuadros de las 5):
+World, average FPS and 1% Low (median and range of the 5 captures; 1% Low grouped from the frames of the 5):
 
-| Lanzamiento | FPS medio | 1% Low | 1% Low agrupado |
+| Launch | Average FPS | 1% Low | 1% Low grouped |
 | --- | --- | --- | --- |
 | 1 | 43.10 [43.10-43.12] | 39.14 [38.67-39.35] | 39.08 |
 | 2 | 43.20 [43.18-43.22] | 39.05 [39.00-39.56] | 39.22 |
 | 3 | 43.15 [43.12-43.15] | 39.43 [38.44-39.71] | 39.24 |
 
-Menú:
+Menu:
 
-| Lanzamiento | FPS medio | 1% Low | 1% Low agrupado |
+| Launch | Average FPS | 1% Low | 1% Low grouped |
 | --- | --- | --- | --- |
 | 2 | 60.00 [59.99-60.00] | 52.59 [51.44-53.08] | 52.31 |
 | 3 | 60.00 [59.99-60.00] | 52.26 [51.31-52.90] | 52.13 |
 | 4 | 60.00 [60.00-60.00] | 52.25 [51.30-53.01] | 52.21 |
 
-Ruido medido:
+Noise measured:
 
-- FPS medio del mundo: rango de 0.05 a 0.09% dentro de un lanzamiento y 0.23% entre medianas de lanzamientos (43.10, 43.20, 43.15). Es 13 veces menor que el umbral de 3% del plan, así que el umbral se baja a 1%.
-- 1% Low del mundo: rango de 1.4 a 3.3% entre capturas de 120 s de un lanzamiento, contra 18 a 59% con capturas de 30 s (las tres series de 30 s de esta misma escena). Agrupando los cuadros el rango entre lanzamientos baja a 0.41%.
-- Control nulo (lanzamiento contra lanzamiento, sin nada cambiado): el 1% Low agrupado difiere entre +0.04 y +0.41% y los tres intervalos de confianza del 95% por remuestreo de bloques de un segundo incluyen 0 (de -1.1 a +1.8%). El umbral del 1% Low agrupado se baja de 5% a 3% (el doble de la semianchura de esos intervalos).
-- Desviación del frametime: rango de 26% entre medianas de lanzamientos (0.53 a 0.68 ms) y de 19 a 42% entre capturas de un lanzamiento en la desviación del tiempo en pantalla. No sirve como métrica de veredicto salvo con diferencias mucho mayores (con carga de fondo pasó de 4.6 a 2.3 ms).
-- Tirones (cuadros sobre 2 veces la mediana): 0 por minuto en el mundo y como máximo 0.5 por minuto en el menú. Cuadros tardíos (tiempo en pantalla sobre 1.5 veces la mediana): 0.0025% de media en el mundo y 0.0056% en el menú, máximo 0.028%.
-- El menú va a 60.00 FPS en todas las capturas: sin carga no tiene margen de mejora. Solo discrimina bajo carga de fondo, donde el porcentaje de cuadros tardíos puede subir.
-- La luz del mundo cambió de día (lanzamiento 1) a noche (lanzamientos 2 y 3) sin efecto visible en el FPS medio (43.10 contra 43.20 y 43.15).
+- Average FPS of the world: range of 0.05 to 0.09% within a launch and 0.23% between launch medians (43.10, 43.20, 43.15). It is 13 times smaller than the 3% threshold of the plan, so the threshold is lowered to 1%.
+- 1% Low of the world: range of 1.4 to 3.3% between 120 s captures of one launch, against 18 to 59% with 30 s captures (the three 30 s series of this same scene). Grouping the frames, the between-launch range drops to 0.41%.
+- Null control (launch against launch, nothing changed): the grouped 1% Low differs between +0.04 and +0.41%, and the three 95% confidence intervals from one-second block resampling include 0 (from -1.1 to +1.8%). The grouped 1% Low threshold is lowered from 5% to 3% (twice the half-width of those intervals).
+- Frametime deviation: range of 26% between launch medians (0.53 to 0.68 ms) and 19 to 42% between captures of one launch. It is not a useful verdict metric except with much larger differences (with background load it went from 4.6 to 2.3 ms).
+- Stutters (frames over 2 times the median): 0 per minute in the world and at most 0.5 per minute in the menu. Late frames (frame time over 1.5 times the median): 0.0025% on average in the world and 0.0056% in the menu, maximum 0.028%.
+- The menu runs at 60.00 FPS in all captures: without load it has no room for improvement. It only discriminates under background load, where the percentage of late frames can rise.
+- The world light changed from day (launch 1) to night (launches 2 and 3) with no visible effect on the average FPS (43.10 against 43.20 and 43.15).
 
-Estado del motor, descubierto el 2026-11-05 después de estas mediciones: el `Engine.ini` de Octopath (`%LOCALAPPDATA%\Octopath_Traveler2\Saved\Config\WindowsNoEditor\`) lleva el preset UMA de VegaFlow desde el 2026-10-29 (`r.Streaming.PoolSize=3000`, `LimitPoolSizeToVRAM=0`, `FullyLoadUsedTextures=1`, `FramesForFullUpdate=1`, `MaxNumTexturesToStreamPerFrame=100`, `AmortizeCPUToGPUCopy=0`, `Boost=1.5` y `r.RDG.AsyncCompute=0`), con su copia `Engine.ini.vegaflow.bak`. `tweaks_state.ps1` solo mira el registro y no lo ve. Todas las capturas de Octopath de este documento, con daemon apagado y encendido, corrieron con ese preset, así que la línea base de motor no es la de fábrica; la comparación A/B no se ve afectada porque el archivo es igual en las dos condiciones. La fecha de modificación del archivo (2026-11-05 16:29) coincide con un arranque del juego con el daemon apagado, así que lo reescribe el propio juego.
+Engine state, discovered on 2026-11-05 after these measurements: Octopath's `Engine.ini` (`%LOCALAPPDATA%\Octopath_Traveler2\Saved\Config\WindowsNoEditor\`) has carried VegaFlow's UMA preset since 2026-10-29 (`r.Streaming.PoolSize=3000`, `LimitPoolSizeToVRAM=0`, `FullyLoadUsedTextures=1`, `FramesForFullUpdate=1`, `MaxNumTexturesToStreamPerFrame=100`, `AmortizeCPUToGPUCopy=0`, `Boost=1.5` and `r.RDG.AsyncCompute=0`), with its copy `Engine.ini.vegaflow.bak`. `tweaks_state.ps1` only looks at the registry and does not see it. All the Octopath captures in this document, with the daemon off and on, ran with that preset, so the engine baseline is not the factory one; the A/B comparison is not affected because the file is the same in both conditions. The file's modification date (2026-11-05 16:29) coincides with a game start with the daemon off, so the game itself rewrites it.
 
-### Palanca: preset UMA del `Engine.ini` contra el original (2026-11-05)
+### Lever: UMA preset of the `Engine.ini` against the original (2026-11-05)
 
-Mundo "Pueblo fantasma", daemon apagado, un lanzamiento con el `Engine.ini.vegaflow.bak` (original) y 5 capturas de 120 s, contra las 15 capturas de Phase 1 con el preset (3 lanzamientos). Umbrales del plan, fijados antes.
+World "Pueblo fantasma", daemon off, one launch with `Engine.ini.vegaflow.bak` (original) and 5 captures of 120 s, against the 15 Phase 1 captures with the preset (3 launches). Plan thresholds, set beforehand.
 
-| Condición | FPS medio | 1% Low agrupado |
+| Condition | Average FPS | 1% Low grouped |
 | --- | --- | --- |
-| Preset UMA (A) | 43.15 [43.10-43.22] | 39.17 |
-| Original (B) | 30.72 [30.69-30.74] | 28.19 (IC95 del cambio -29.0% a -27.1%) |
+| UMA preset (A) | 43.15 [43.10-43.22] | 39.17 |
+| Original (B) | 30.72 [30.69-30.74] | 28.19 (95% CI of the change -29.0% to -27.1%) |
 
-El preset da +40% de FPS medio y +39% de 1% Low en este escena, y no cambia el modo de presentación (Independent Flip), 0 errores y 0 tirones en las dos. Cuenta contra los umbrales.
+The preset gives +40% average FPS and +39% 1% Low in this scene, and does not change the presentation mode (Independent Flip), with 0 errors and 0 stutters in both. It counts against the thresholds.
 
-Límites: no está intercalado (el preset viene de lanzamientos anteriores del mismo día y el original es un solo lanzamiento; el ruido entre lanzamientos medido es 0.23%, muy por debajo de la diferencia), escena limitada por GPU, un solo juego y motor UE4. Causa no aislada: Octopath corre en D3D11, que no tiene cola de cómputo asíncrono, así que `r.RDG.AsyncCompute=0` no es el candidato; los candidatos son las claves de streaming (`PoolSize=3000`, `LimitPoolSizeToVRAM=0`), según el análisis de la memoria de la APU (la BIOS reporta 512 MB y UE4 recorta el pool). Tampoco se releyó el `Engine.ini` que el juego usó realmente tras arrancar, y el juego lo reescribe al iniciar; el FPS de 31 contra 43 y la diferencia de 28% frente a un ruido de 0.23% sostienen la conclusión. El archivo quedó restaurado y se comprobó idéntico.
+Limits: it is not interleaved (the preset comes from earlier launches on the same day and the original is a single launch; the between-launch noise measured is 0.23%, far below the difference), GPU-limited scene, a single game and the UE4 engine. Cause not isolated: Octopath runs on D3D11, which has no asynchronous compute queue, so `r.RDG.AsyncCompute=0` is not the candidate; the candidates are the streaming keys (`PoolSize=3000`, `LimitPoolSizeToVRAM=0`), according to the analysis of the APU memory (the BIOS reports 512 MB and UE4 trims the pool). The `Engine.ini` the game actually used after start-up was not re-read either, and the game rewrites it at launch; the 31 against 43 FPS and the 28% difference against 0.23% noise support the conclusion. The file was restored and verified identical.
 
-
-Límites: una sola máquina, un solo juego y 2 escenas; el mundo es una escena estática con el personaje quieto, así que no incluye streaming ni movimiento. Los umbrales nuevos se fijaron con estos datos antes de medir ninguna palanca.
+Limits: one machine, one game and 2 scenes; the world is a static scene with the character standing still, so it includes no streaming or movement. The new thresholds were set with this data before measuring any lever.
 
 ---
 

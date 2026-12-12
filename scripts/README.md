@@ -1,67 +1,67 @@
 # scripts/
 
-Solo Windows (PowerShell) salvo `remote/`, que corre en la Mac. Ninguno forma parte del producto: son para compilar, medir y probar.
+Windows (PowerShell) only, except `remote/`, which runs on the Mac. None of them is part of the product: they are for building, measuring and testing.
 
-## Compilar: `build/`
+## Build: `build/`
 
-| Script | Qué hace |
+| Script | What it does |
 | --- | --- |
-| `build/build.ps1` | Compila el daemon y la suite de pruebas; con `-RunTests` corre la suite entera |
-| `build/build-cross.sh` | Lo mismo desde un Mac o Linux con mingw-w64 (compilación cruzada); los `.exe` se prueban luego en Windows |
-| `build/package.sh` | Arma `dist/VegaFlow-<versión>-win-x64.zip` (daemon, `install.ps1`, `uninstall.ps1`, `SHA256SUMS`); se niega si `Cargo.toml`, `src/ui/app_identity.hpp` y el `CHANGELOG.md` no coinciden. Los scripts del paquete están en `scripts/package/`; su prueba, en `tests/package/package_tests.ps1` |
+| `build/build.ps1` | Builds the daemon and the test suite; with `-RunTests` runs the whole suite |
+| `build/build-cross.sh` | The same from a Mac or Linux with mingw-w64 (cross-compilation); the `.exe` files are tested later on Windows |
+| `build/package.sh` | Builds `dist/VegaFlow-<versión>-win-x64.zip` (daemon, `install.ps1`, `uninstall.ps1`, `SHA256SUMS`); it refuses to run if `Cargo.toml`, `src/ui/app_identity.hpp` and `CHANGELOG.md` do not match. The package scripts are in `scripts/package/`; their test is in `tests/package/package_tests.ps1` |
 
-Los tres suben dos niveles hasta la raíz del repo (`cd "$(dirname "$0")/../.."`, `Split-Path` dos veces) y solo se corren desde un clon.
+All 3 go up 2 levels to the repo root (`cd "$(dirname "$0")/../.."`, `Split-Path` called 2 times) and only run from a clone.
 
 ## CI: `ci/`
 
-| Script | Qué hace |
+| Script | What it does |
 | --- | --- |
-| `ci/check_layers.sh` | Comprueba que cada carpeta de `src/` solo incluye las capas permitidas (tabla en el plan maestro, sección 3b); corre en el CI |
-| `ci/host-unit-tests.sh` | Compila con `clang++` y corre en el propio Mac (sin Wine ni mingw) las pruebas unitarias de C++ que no necesitan Windows, contra un `windows.h` falso de solo tipos (`tests/host/`). Qué entra lo fija a mano `tests/host/allowlist.txt` (cada `tests/unit/*_tests.cpp` debe estar como `test` o `exclude` con un motivo de una palabra: `compile`, `link` o `stub`). Imprime `HOST UNIT TESTS: N PASSED, M FAILED`, la lista de excluidos y sale con 0 solo si todas pasan. No reemplaza la suite del laptop (`build.ps1 -RunTests`) |
+| `ci/check_layers.sh` | Checks that each folder of `src/` only includes the layers it is allowed to (table in the master plan, section 3b); runs in CI |
+| `ci/host-unit-tests.sh` | Compiles with `clang++` and runs on the Mac itself (no Wine or mingw) the C++ unit tests that do not need Windows, against a fake `windows.h` with types only (`tests/host/`). What goes in is set by hand in `tests/host/allowlist.txt` (each `tests/unit/*_tests.cpp` must be listed as `test` or `exclude` with a 1-word reason: `compile`, `link` or `stub`). It prints `HOST UNIT TESTS: N PASSED, M FAILED`, the list of excluded tests, and exits with 0 only if all pass. It does not replace the laptop suite (`build.ps1 -RunTests`) |
 
-## Medir (PresentMon y A/B)
+## Measure (PresentMon and A/B)
 
-| Script | Qué hace |
+| Script | What it does |
 | --- | --- |
-| `bench.ps1` | Mide FPS medio, 1% Low y 0.1% Low de un proceso y guarda JSON |
-| `bench_pack.ps1` | Mide una escena con el protocolo y empaqueta resultados con la huella del equipo |
-| `ab_loop.ps1` | A/B intercalado (ABBA) de un juego ya abierto, daemon apagado contra encendido |
-| `ab_loop_task.ps1` | El mismo A/B con el daemon en la sesión del escritorio (tareas `VegaFlow-Start` y `-Stop`); con `-ConfigA` / `-ConfigB` hace ABBA entre dos configuraciones del daemon (`cfga` vs `cfgb`) restaurando `config.json` al final |
-| (log de sesión) | Desde E2.6 el daemon escribe `logs\session_reports.log` junto a su `.exe` (no en la carpeta de trabajo) y lo rota a `.log.1` al pasar de 2 MB; `ab_loop.ps1` y `ab_loop_task.ps1` lo buscan en la carpeta del `.exe` (`-WorkDir` / `-Dir`) y detectan la sesión por la hora de escritura, no por el tamaño |
-| `ab_capture.ps1` | Una sola captura de una condición A/B (ningún archivo la cita; candidata a borrar) |
-| `charts/measurement_charts.py` | Regenera los PNG de `docs/measurements/img/` (informes de Octopath) desde las cifras ya medidas; requiere matplotlib, no mide nada |
-| `ab_profile.ps1` | Arranca (con `--daemon` explícito) o detiene el daemon como condición "aplicado" |
+| `bench.ps1` | Measures average FPS, 1% Low and 0.1% Low of a process and saves JSON |
+| `bench_pack.ps1` | Measures a scene with the protocol and packs the results with the machine fingerprint |
+| `ab_loop.ps1` | Interleaved A/B (ABBA) of a game that is already open, daemon off vs. on |
+| `ab_loop_task.ps1` | The same A/B with the daemon in the desktop session (tasks `VegaFlow-Start` and `-Stop`); with `-ConfigA` / `-ConfigB` it runs ABBA between 2 daemon configurations (`cfga` vs `cfgb`), restoring `config.json` at the end |
+| (session log) | Since E2.6 the daemon writes `logs\session_reports.log` next to its `.exe` (not in the working folder) and rotates it to `.log.1` when it passes 2 MB; `ab_loop.ps1` and `ab_loop_task.ps1` look for it in the `.exe` folder (`-WorkDir` / `-Dir`) and detect the session by write time, not by size |
+| `ab_capture.ps1` | A capture of 1 A/B condition (no file references it; candidate for deletion) |
+| `charts/measurement_charts.py` | Regenerates the PNG files in `docs/measurements/img/` (Octopath reports) from the figures already measured; requires matplotlib, measures nothing |
+| `ab_profile.ps1` | Starts (with an explicit `--daemon`) or stops the daemon as the "applied" condition |
 
-## Estado y ajustes de Windows
+## State and Windows settings
 
-| Script | Qué hace |
+| Script | What it does |
 | --- | --- |
-| `tweaks_state.ps1` | Muestra los tweaks de registro frente al valor de fábrica |
-| `setup_tasks.ps1` | Crea las dos tareas programadas elevadas que restauran y revisan los tweaks |
-| `games_tweak.ps1` | Activa o desactiva el perfil MMCSS de juegos para el A/B |
-| `hold_timer.ps1` | Pide una resolución de temporizador NT y la mantiene |
-| `sleep_probe.ps1` | Mide cuánto dura `Sleep(1)` de verdad |
+| `tweaks_state.ps1` | Shows the registry tweaks against the factory value |
+| `setup_tasks.ps1` | Creates the 2 elevated scheduled tasks that restore and review the tweaks |
+| `games_tweak.ps1` | Turns the games MMCSS profile on or off for the A/B |
+| `hold_timer.ps1` | Requests an NT timer resolution and holds it |
+| `sleep_probe.ps1` | Measures how long `Sleep(1)` really lasts |
 
-## Por qué los de medir y de estado siguen en la raíz
+## Why the measuring and state scripts stay in the root
 
-Los `.ps1` de medir y de estado de Windows no se mueven a una subcarpeta a propósito. Corren en dos disposiciones: el clon y una copia plana desplegada (`vfdev` y `remote/gui-install.sh` copian `bench.ps1`, `bench_pack.ps1` y `ab_loop_task.ps1` a `C:\dev\vf-pkg\scripts\`; `setup_tasks.ps1` y `remote/deploy_package.ps1` copian `tweaks_state.ps1`, `games_tweak.ps1` y `ab_profile.ps1` a `C:\ProgramData\VegaFlow`). Su ruta asume que están un nivel bajo la raíz: `bench.ps1`, `bench_pack.ps1`, `ab_loop.ps1`, `ab_loop_task.ps1` y `hold_timer.ps1` usan `Split-Path $PSScriptRoot` para `bench\results`, y `setup_tasks.ps1` busca `..\build` y `..\config`. En `scripts/bench/` el clon escribiría en `scripts/bench/results`, y cambiarlo a dos niveles rompería la copia desplegada; ninguna de las dos cosas se puede comprobar sin el laptop y un juego abierto. Por eso el orden por tema de esos scripts vive en las tablas de arriba y no en carpetas.
+The Windows measuring and state `.ps1` scripts are deliberately not moved into a subfolder. They run in 2 layouts: the clone and a flat deployed copy (`vfdev` and `remote/gui-install.sh` copy `bench.ps1`, `bench_pack.ps1` and `ab_loop_task.ps1` to `C:\dev\vf-pkg\scripts\`; `setup_tasks.ps1` and `remote/deploy_package.ps1` copy `tweaks_state.ps1`, `games_tweak.ps1` and `ab_profile.ps1` to `C:\ProgramData\VegaFlow`). Their path assumes they sit 1 level below the root: `bench.ps1`, `bench_pack.ps1`, `ab_loop.ps1`, `ab_loop_task.ps1` and `hold_timer.ps1` use `Split-Path $PSScriptRoot` for `bench\results`, and `setup_tasks.ps1` looks for `..\build` and `..\config`. In `scripts/bench/` the clone would write to `scripts/bench/results`, and moving them 2 levels down would break the deployed copy; neither can be checked without the laptop and an open game. That is why the topical order of these scripts lives in the tables above and not in folders.
 
-## `remote/`: operar el laptop desde la Mac
+## `remote/`: operating the laptop from the Mac
 
-Herramienta de desarrollo con `vfdev`, los trabajos en `jobs/`, las referencias en `baselines/` y el paquete de WinBridge. Su guía completa está en [`remote/README.md`](remote/README.md).
+Development tool with `vfdev`, the jobs in `jobs/`, the references in `baselines/` and the WinBridge package. Its full guide is in [`remote/README.md`](remote/README.md).
 
-`vfdev package-test [ZIP]` prueba el paquete en el laptop con el `tests/package/package_tests.ps1` de la rama actual: arma el zip con `build/package.sh` (o usa el que le pases o `VFJOB_PKG_ZIP`), lo copia con el script a `C:\ProgramData\VegaFlow\pkgtest`, corre el trabajo `package-test` (`jobs/package_test.ps1`, comprueba el SHA-256 de ambos) y trae la salida entera, con fecha, a `build/package-test/`. Sale con 0 solo si hubo `0 FAILED`. El trabajo se instala una vez con `vfdev deploy`.
+`vfdev package-test [ZIP]` tests the package on the laptop with the `tests/package/package_tests.ps1` of the current branch: it builds the zip with `build/package.sh` (or uses the one you pass, or `VFJOB_PKG_ZIP`), copies it with the script to `C:\ProgramData\VegaFlow\pkgtest`, runs the `package-test` job (`jobs/package_test.ps1`, which checks the SHA-256 of both) and brings back the full output, dated, to `build/package-test/`. It exits with 0 only if there was `0 FAILED`. The job is installed once with `vfdev deploy`.
 
-`vfdev octo Conditions=full,factory,... Prefix=x [Captures=1 Seconds=120 Warmup=1 Leave=0]` mide Octopath Traveler II sin nadie en el laptop: por cada condición cierra el juego, escribe la variante de `Engine.ini` (`factory`, `streaming`, `visual`, `async`, `full` o `keep`), lo abre por Steam, carga el autoguardado, comprueba la escena (captura `dda` no negra, juego en primer plano y 15-55 FPS) y mide con `bench.ps1`. Al final cierra el juego y devuelve el `Engine.ini` original (con `Leave=1` lo deja abierto para otro trabajo, y `vfdev run octo-close` lo cierra y lo devuelve). Trae las capturas de verificación a `build/octo/`. Detalle en [`remote/README.md`](remote/README.md).
+`vfdev octo Conditions=full,factory,... Prefix=x [Captures=1 Seconds=120 Warmup=1 Leave=0]` measures Octopath Traveler II with nobody at the laptop. For each condition it closes the game, writes the `Engine.ini` variant (`factory`, `streaming`, `visual`, `async`, `full` or `keep`), opens it through Steam, loads the autosave, checks the scene (a non-black `dda` capture, game in the foreground and 15-55 FPS) and measures with `bench.ps1`. At the end it closes the game and returns the original `Engine.ini` (with `Leave=1` it leaves the game open for another job, and `vfdev run octo-close` closes it and returns the file). It brings the verification captures to `build/octo/`. Details in [`remote/README.md`](remote/README.md).
 
-`vfdev ps '<PowerShell>'` corre un comando de PowerShell en el laptop sin problemas de comillas: lo manda con `-NoProfile -EncodedCommand` (UTF-16LE en base64; si es largo lo comprime con gzip dentro de un arranque corto, por el tope de ~8191 caracteres de la línea de comandos de Windows), quita el ruido CLIXML y los `\r`, tapa `Users\<nombre>` como `Users\<usuario>` y devuelve el código de salida de ssh. `build-test` y la guarda de abajo usan la misma función.
+`vfdev ps '<PowerShell>'` runs a PowerShell command on the laptop without quoting problems: it sends it with `-NoProfile -EncodedCommand` (UTF-16LE in base64; if it is long it compresses it with gzip inside a short launcher, because of the ~8191-character limit of the Windows command line), strips the CLIXML noise and the `\r`, masks `Users\<nombre>` as `Users\<usuario>`, and returns the ssh exit code. `build-test` and the guard below use the same function.
 
-**Guarda del VegaFlow instalado.** `cross-test`, `build-test` y `gui-tour` salen con código 3 y un mensaje en español si en el laptop corre el VegaFlow instalado (un `vegaflow_daemon` cuya ruta es `C:\Program Files\VegaFlow\vegaflow_daemon.exe`), porque las pruebas cambian el registro y el instalado se pisaría con ellas. Con `VFJOB_STOP_INSTALLED=1` la guarda lo cierra sola (activa `Global\VegaFlowStop`, espera hasta 20 s, mata lo que quede de esa ruta y corre `vegaflow_daemon.exe --recover`, mostrando su salida); sin la variable no toca nada.
+**Guard for the installed VegaFlow.** `cross-test`, `build-test` and `gui-tour` exit with code 3 and a message in Spanish if the installed VegaFlow is running on the laptop (a `vegaflow_daemon` whose path is `C:\Program Files\VegaFlow\vegaflow_daemon.exe`), because the tests change the registry and the installed copy would be overwritten by them. With `VFJOB_STOP_INSTALLED=1` the guard stops it itself (it sets `Global\VegaFlowStop`, waits up to 20 s, kills whatever is left of that path and runs `vegaflow_daemon.exe --recover`, showing its output); without the variable it does nothing.
 
-`vfdev gui-tour [DEST]` (DEST por defecto `build/gui-tour`) recorre las 8 pantallas de la GUI en el laptop: comprueba que no haya nadie ni el instalado, corre `cross-test` (si falla, para), cierra GUIs viejas, arranca el daemon de PRUEBA (`C:\dev\vf-run\build`, `--daemon --observe`, elevado y oculto, en la sesión 1 porque el pipe es por sesión), bloquea esa carpeta `build\` a Administradores/SYSTEM para que la GUI no muestre el aviso de `config.json` (la ACL original se guarda y se restaura al final; también borra el `change_journal.vfj` de esa carpeta y sus copias `.stale-*`), abre `--gui`, cierra con `Esc` (hasta 3 veces) los avisos de arranque que `--observe` siempre abre (Modo Seguro; Esc es la opción de cancelar, que nunca manda una orden al daemon) y por cada N de 1 a 8 manda solo `Ctrl+N`, espera 2 s, captura y trae `tour-N.png`. Una pantalla es `falla` si la captura sale negra o casi igual de grande que la anterior (un aviso modal o una GUI parada la tapan). Al salir, siempre (trampa): cierra la GUI, para el daemon de prueba por su ruta, corre `restore` y `state`. Imprime `pantalla N: ok|falla (motivo)` y `tour: N/8 ok`; sale 0 solo con 8/8 y un `state` sin fallos.
+`vfdev gui-tour [DEST]` (DEST defaults to `build/gui-tour`) goes through the 8 GUI screens on the laptop: it checks that nobody is there and that the installed one is not running, runs `cross-test` (if it fails, it stops), closes old GUIs, starts the TEST daemon (`C:\dev\vf-run\build`, `--daemon --observe`, elevated and hidden, in session 1 because the pipe is per session), locks that `build\` folder to Administrators/SYSTEM so the GUI does not show the `config.json` warning (the original ACL is saved and restored at the end; it also deletes the `change_journal.vfj` in that folder and its `.stale-*` copies), opens `--gui`, closes with `Esc` (up to 3 times) the startup prompts that `--observe` always opens (Safe Mode; Esc is the cancel option, which never sends a command to the daemon), and for each N from 1 to 8 it sends only `Ctrl+N`, waits 2 s, captures and brings back `tour-N.png`. A screen is `falla` (fail) if the capture is black or almost the same size as the previous one (a modal prompt or a frozen GUI covers it). On exit, always (trap): it closes the GUI, stops the TEST daemon by its path, and runs `restore` and `state`. It prints `pantalla N: ok|falla (motivo)` and `tour: N/8 ok`; it exits 0 only with 8/8 and a `state` with no failures.
 
-`vfdev gui-verify [DEST]` (DEST por defecto `build/gui-verify`) lanza `remote/jobs/gui_verify.ps1` en el laptop (elevado en sesión 1, tras `cross-test` y con ACL temporal en `build\`) para pulsar cada botón de la GUI sin elevar por UI Automation contra `tests/e2e/gui_buttons.tsv`, comprobar efectos reales, medir parpadeos por `BitBlt` y traer `report.tsv` al Mac; sale con `1` si hay cualquier fila fuera de `OK` y siempre limpia y restaura al salir.
+`vfdev gui-verify [DEST]` (DEST defaults to `build/gui-verify`) launches `remote/jobs/gui_verify.ps1` on the laptop (elevated in session 1, after `cross-test` and with a temporary ACL on `build\`) to press each GUI button without elevation through UI Automation against `tests/e2e/gui_buttons.tsv`, check the real effects, measure flicker through `BitBlt` and bring `report.tsv` back to the Mac; it exits with `1` if any row is not `OK` and always cleans up and restores on exit.
 
-`vfdev run gui-mem [Wait=N]` lee, sin tocar nada, el working set y el working set privado (MB) de la GUI de prueba que abrió `vfdev run gui` (espera N segundos antes de leer; falla con un mensaje si no hay GUI abierta). `vfdev screen NAME [DEST]` trae al Mac el PNG que dejó `vfdev run screenshot Name=NAME` (por `scp`, con la clave de `.env`; `NAME` solo letras, dígitos, punto, guion y guion bajo) para abrirlo con la herramienta de lectura de imágenes.
+`vfdev run gui-mem [Wait=N]` reads, without touching anything, the working set and the private working set (MB) of the TEST GUI that `vfdev run gui` opened (it waits N seconds before reading; it fails with a message if no GUI is open). `vfdev screen NAME [DEST]` brings to the Mac the PNG that `vfdev run screenshot Name=NAME` left (by `scp`, with the key from `.env`; `NAME` only letters, digits, dot, dash and underscore) so it can be opened with the image-reading tool.
 
-**Daemon y GUI (F6.5).** Desde F6.5 `--gui` es el cliente sin elevar del pipe del daemon y ambos son `vegaflow_daemon.exe`: los scripts que cuentan o cierran procesos los distinguen por la línea de comandos (CIM `Win32_Process`: `--daemon` el daemon, `--gui` la GUI), no por el nombre. Los que arrancan el daemon pasan `--daemon` explícito. `remote/jobs/gui.ps1` abre solo la GUI y ya no exige sesión de administrador, pero el daemon debe estar arrancado aparte (`vfdev run daemon-start`, o un `--daemon --observe` elevado). Es la única ventana (A2): un arranque sin argumentos abre `--gui`.
+**Daemon and GUI (F6.5).** Since F6.5 `--gui` is the unelevated client of the daemon's pipe and both are `vegaflow_daemon.exe`: the scripts that count or close processes tell them apart by their command line (CIM `Win32_Process`: `--daemon` is the daemon, `--gui` is the GUI), not by name. Those that start the daemon pass an explicit `--daemon`. `remote/jobs/gui.ps1` opens only the GUI and no longer requires an administrator session, but the daemon must be started separately (`vfdev run daemon-start`, or an elevated `--daemon --observe`). It is the only window (A2): a start without arguments opens `--gui`.

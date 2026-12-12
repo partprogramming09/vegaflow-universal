@@ -1,133 +1,133 @@
-# Resolución interna en Octopath Traveler II: 100, 85 y 75 % (2026-12-04)
+# Internal resolution in Octopath Traveler II: 100, 85 and 75 % (2026-12-04)
 
-> **Note:** this dated report is kept in Spanish, as it was recorded. Use your browser's translator to read it in another language; the living summary in English is [Verification status](./verification-status.md).
+> **Note:** this dated report records the measurement as it was taken; the living summary is [Verification status](./verification-status.md).
 
-**Lector:** quien decida si VegaFlow ofrece una opción de resolución interna para juegos Unreal (idea I1 del plan).
+**Reader:** anyone deciding whether VegaFlow should offer an internal resolution option for Unreal games (idea I1 of the plan).
 
-![Barras de FPS medio y 1 % Low por condición: 100 % 42,86; 85 % TAAU 46,28; 75 % TAAU 52,48; 85 % FXAA 53,05](img/i1-resolucion.png)
-> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe; las tablas de abajo no cambian.
+![Bars of average FPS and 1 % Low per condition: 100 % 42.86; 85 % TAAU 46.28; 75 % TAAU 52.48; 85 % FXAA 53.05](img/i1-resolucion.png)
+> Chart generated with `python3 scripts/charts/measurement_charts.py` from the figures in this report; the tables below do not change.
 
-## Qué se midió
+## What was measured
 
-Misma escena que la [base M](./2026-12-04-base-m.md): autoguardado en el mundo, D3D11, 1920×1080, daemon apagado y SCSKiller activo. Cuatro condiciones, todas sobre el preset `full` (29 líneas en `[SystemSettings]` de `Engine.ini`):
+Same scene as the [M baseline](./2026-12-04-baseline-m.md): autosave in the world, D3D11, 1920×1080, daemon off and SCSKiller active. Four conditions, all on the `full` preset (29 lines in `[SystemSettings]` of `Engine.ini`):
 
-| Condición | Líneas que añade a `full` |
+| Condition | Lines it adds to `full` |
 |---|---|
-| `full` (100 %) | ninguna (`r.DefaultFeature.AntiAliasing=1`, FXAA) |
-| `fullres85` | `r.ScreenPercentage=85` y `r.TemporalAA.Upsampling=1`; antialiasing pasa a `=2` (TAA) |
-| `fullres75` | igual, con `75` |
-| `fullres85fxaa` | solo `r.ScreenPercentage=85` (se queda en FXAA) |
+| `full` (100 %) | none (`r.DefaultFeature.AntiAliasing=1`, FXAA) |
+| `fullres85` | `r.ScreenPercentage=85` and `r.TemporalAA.Upsampling=1`; antialiasing changes to `=2` (TAA) |
+| `fullres75` | same, with `75` |
+| `fullres85fxaa` | only `r.ScreenPercentage=85` (stays on FXAA) |
 
-- Comando: `scripts/remote/vfdev octo Conditions=full,fullres85,fullres75,fullres85fxaa,fullres85fxaa,fullres75,fullres85,full Prefix=i1 Captures=2 Seconds=120 Warmup=0 WarmLaunch=1`.
-- Orden ABCDDCBA: 8 lanzamientos que cuentan y, antes, uno de calentamiento (`full`) que no se mide, porque en la base M el primer lanzamiento en frío subía el ruido de 0,2 % a 1,7 %.
-- 2 capturas de 125 s por lanzamiento (se descartan 5 s). PresentMon. Modo `Hardware: Legacy Flip` en las 16 capturas.
-- La comprobación de escena dio entre 42,1 y 52,5 FPS: ninguna condición tocó el tope de 60.
-- `octo.ps1` devolvió el `Engine.ini` original: mismo SHA-256 antes y después.
-- Capturas entre las 13:45 y las 14:35. Trabajo `j20261204T183650-c3ada7`, salida 0.
+- Command: `scripts/remote/vfdev octo Conditions=full,fullres85,fullres75,fullres85fxaa,fullres85fxaa,fullres75,fullres85,full Prefix=i1 Captures=2 Seconds=120 Warmup=0 WarmLaunch=1`.
+- Order ABCDDCBA: 8 launches that count and, before them, one warm-up launch (`full`) that is not measured, because in the M baseline the first cold launch raised noise from 0.2 % to 1.7 %.
+- 2 captures of 125 s per launch (5 s discarded). PresentMon. `Hardware: Legacy Flip` mode in all 16 captures.
+- The scene check gave between 42.1 and 52.5 FPS: no condition touched the 60 FPS cap.
+- `octo.ps1` returned the original `Engine.ini`: same SHA-256 before and after.
+- Captures between 13:45 and 14:35. Job `j20261204T183650-c3ada7`, exit 0.
 
-## Resultados
+## Results
 
-Por captura (c1 es la primera tras cargar, c2 la segunda):
+By capture (c1 is the first after loading, c2 the second):
 
-| Captura | FPS medio | 1 % Low | 0,1 % Low | Desv. frametime (ms) | Tirones |
+| Capture | Average FPS | 1 % Low | 0.1 % Low | Frametime std. dev. (ms) | Hitches |
 |---|---|---|---|---|---|
-| full b02c1 | 43,05 | 36,61 | 25,45 | 0,889 | 0 |
-| full b02c2 | 43,10 | 39,13 | 35,51 | 0,680 | 0 |
-| full b09c1 | 42,50 | 36,20 | 25,66 | 0,900 | 0 |
-| full b09c2 | 42,78 | 39,06 | 35,53 | 0,690 | 0 |
-| fullres85 b03c1 | 46,24 | 39,41 | 28,01 | 0,870 | 1 |
-| fullres85 b03c2 | 46,49 | 42,03 | 36,73 | 0,703 | 0 |
-| fullres85 b08c1 | 46,20 | 39,32 | 31,22 | 0,817 | 1 |
-| fullres85 b08c2 | 46,18 | 41,89 | 38,20 | 0,701 | 0 |
-| fullres75 b04c1 | 52,60 | 44,53 | 35,63 | 0,728 | 0 |
-| fullres75 b04c2 | 52,76 | 47,30 | 41,04 | 0,662 | 1 |
-| fullres75 b07c1 | 52,18 | 44,37 | 30,99 | 0,819 | 2 |
-| fullres75 b07c2 | 52,39 | 47,12 | 43,06 | 0,671 | 0 |
-| fullres85fxaa b05c1 | 53,13 | 42,89 | 24,24 | 1,051 | 5 |
-| fullres85fxaa b05c2 | 53,32 | 47,81 | 42,45 | 0,694 | 0 |
-| fullres85fxaa b06c1 | 52,75 | 45,25 | 35,88 | 0,787 | 1 |
-| fullres85fxaa b06c2 | 53,00 | 47,73 | 43,34 | 0,698 | 0 |
+| full b02c1 | 43.05 | 36.61 | 25.45 | 0.889 | 0 |
+| full b02c2 | 43.10 | 39.13 | 35.51 | 0.680 | 0 |
+| full b09c1 | 42.50 | 36.20 | 25.66 | 0.900 | 0 |
+| full b09c2 | 42.78 | 39.06 | 35.53 | 0.690 | 0 |
+| fullres85 b03c1 | 46.24 | 39.41 | 28.01 | 0.870 | 1 |
+| fullres85 b03c2 | 46.49 | 42.03 | 36.73 | 0.703 | 0 |
+| fullres85 b08c1 | 46.20 | 39.32 | 31.22 | 0.817 | 1 |
+| fullres85 b08c2 | 46.18 | 41.89 | 38.20 | 0.701 | 0 |
+| fullres75 b04c1 | 52.60 | 44.53 | 35.63 | 0.728 | 0 |
+| fullres75 b04c2 | 52.76 | 47.30 | 41.04 | 0.662 | 1 |
+| fullres75 b07c1 | 52.18 | 44.37 | 30.99 | 0.819 | 2 |
+| fullres75 b07c2 | 52.39 | 47.12 | 43.06 | 0.671 | 0 |
+| fullres85fxaa b05c1 | 53.13 | 42.89 | 24.24 | 1.051 | 5 |
+| fullres85fxaa b05c2 | 53.32 | 47.81 | 42.45 | 0.694 | 0 |
+| fullres85fxaa b06c1 | 52.75 | 45.25 | 35.88 | 0.787 | 1 |
+| fullres85fxaa b06c2 | 53.00 | 47.73 | 43.34 | 0.698 | 0 |
 
-Tirones = `hitches_2x_median` (frames que duran más del doble de la mediana).
+Hitches = `hitches_2x_median` (frames that last more than twice the median).
 
-Comparación con `vfregress.py`. La base se hizo con `--make` y las 4 capturas `full` de esta misma corrida (2 lanzamientos): 42,86 FPS, ruido 1,01 % (FPS) y 0,73 % (1 % Low), límite de FPS −4,04 %. `vfregress` avisa de que 2 lanzamientos es poco para estimar el ruido.
+Comparison with `vfregress.py`. The baseline was made with `--make` from the 4 `full` captures of this same run (2 launches): 42.86 FPS, noise 1.01 % (FPS) and 0.73 % (1 % Low), FPS limit −4.04 %. `vfregress` warns that 2 launches is too few to estimate the noise.
 
-| Condición | FPS medio | Cambio FPS | Cambio 1 % Low | Veredicto |
+| Condition | Average FPS | FPS change | 1 % Low change | Verdict |
 |---|---|---|---|---|
-| `fullres85` (85 % TAAU) | 46,22 | +7,85 % | +7,60 % | PASS |
-| `fullres75` (75 % TAAU) | 52,50 | +22,49 % | +21,35 % | PASS |
-| `fullres85fxaa` (85 % FXAA) | 53,07 | +23,82 % | +21,46 % | PASS |
+| `fullres85` (85 % TAAU) | 46.22 | +7.85 % | +7.60 % | PASS |
+| `fullres75` (75 % TAAU) | 52.50 | +22.49 % | +21.35 % | PASS |
+| `fullres85fxaa` (85 % FXAA) | 53.07 | +23.82 % | +21.46 % | PASS |
 
-Las tres suben más que el límite (4,04 %), que es el umbral fijado en el plan para programar la opción. Contra la base M guardada (5 lanzamientos, límite −6,63 %) también pasan: +7,38 %, +21,96 % y +23,29 %; `full` de esta corrida da −0,31 %.
+All three rise more than the limit (4.04 %), which is the threshold set in the plan for adding the option. Against the saved M baseline (5 launches, limit −6.63 %) they also pass: +7.38 %, +21.96 % and +23.29 %; `full` from this run gives −0.31 %.
 
-Milisegundos por frame (mediana de las capturas de cada condición):
+Milliseconds per frame (median of the captures of each condition):
 
-| Condición | `MsBetweenPresents` | `MsGPUBusy` |
+| Condition | `MsBetweenPresents` | `MsGPUBusy` |
 |---|---|---|
-| `full` | 23,29 ms | 23,05 ms (99,0 %) |
-| `fullres85` | 21,55 ms | 21,32 ms |
-| `fullres75` | 19,02 ms | 18,71 ms |
-| `fullres85fxaa` | 18,82 ms | 18,52 ms (98,4 %) |
+| `full` | 23.29 ms | 23.05 ms (99.0 %) |
+| `fullres85` | 21.55 ms | 21.32 ms |
+| `fullres75` | 19.02 ms | 18.71 ms |
+| `fullres85fxaa` | 18.82 ms | 18.52 ms (98.4 %) |
 
-Las cuatro siguen limitadas por la GPU: al bajar los píxeles baja el tiempo de GPU por frame casi en la misma medida.
+All four are still GPU-bound: when the pixels go down, the GPU time per frame drops by almost the same amount.
 
-## Qué significa
+## What it means
 
-- Bajar la resolución interna sube los FPS en esta escena, como esperaba la base M (GPU ocupada el 99 % del frame).
-- **El escalado temporal (TAAU) cuesta.** Al 85 %, TAAU da +8 % y FXAA da +24 %: el paso de TAA y la reconstrucción se comen casi toda la ganancia. TAAU al 75 % rinde lo mismo que FXAA al 85 %.
-- **Nitidez** (vista en capturas del mismo sitio, recortadas al centro): al 85 % TAAU la imagen se ve más suave; al 75 % TAAU, más borrosa; al 85 % FXAA se ve nítida pero con bordes de píxel irregulares, que en un juego de estética pixel-art se notan. La elección entre las dos variantes rápidas es de gusto; las capturas no se suben al repositorio porque son imágenes del juego.
-- La primera captura tras cargar (c1) tiene el 0,1 % Low más bajo y algún tirón en todas las condiciones; la segunda no. Pasa igual en `full`, así que no lo causa la resolución.
+- Lowering the internal resolution raises FPS in this scene, as the M baseline predicted (GPU busy 99 % of the frame).
+- **Temporal upscaling (TAAU) costs.** At 85 %, TAAU gives +8 % and FXAA gives +24 %: the TAA pass and the reconstruction eat almost all the gain. TAAU at 75 % performs the same as FXAA at 85 %.
+- **Sharpness** (seen in captures from the same spot, cropped to the centre): at 85 % TAAU the image looks softer; at 75 % TAAU, blurrier; at 85 % FXAA it looks sharp but with uneven pixel edges, which show in a pixel-art style game. Choosing between the two fast variants is a matter of taste; the captures are not uploaded to the repository because they are images of the game.
+- The first capture after loading (c1) has the lowest 0.1 % Low and some hitches in every condition; the second does not. The same happens in `full`, so resolution does not cause it.
 
-## Límites
+## Limits
 
-- Un solo equipo (Ryzen 5 4600H + Vega 6), una sola escena, personaje quieto, 2 lanzamientos por condición.
-- No se midió la temperatura ni hay pausa de enfriamiento aparte (unos 6,5 min entre lanzamientos).
-- La cuenta `lineas_tras_arranque` del registro salió 0 en todos los lanzamientos por un fallo del propio `octo.ps1` (la variable que guarda las líneas escritas se pisaba con su número); se arregló después de esta corrida. No dice si el juego conservó las líneas, pero los FPS de cada condición cambian claramente, así que se aplicaron. En la base M, con el mismo preset, el juego conservó las 29.
-- La nitidez se juzgó a ojo con capturas fijas; el movimiento (donde TAA y FXAA se diferencian más) no se evaluó.
+- One machine (Ryzen 5 4600H + Vega 6), one scene, character standing still, 2 launches per condition.
+- Temperature was not measured and there is no separate cool-down pause (about 6.5 min between launches).
+- The `lineas_tras_arranque` count in the log came out 0 in all launches because of a bug in `octo.ps1` itself (the variable that stored the lines written was overwritten by its own number); it was fixed after this run. It does not say whether the game kept the lines, but the FPS of each condition changes clearly, so the results were kept. In the M baseline, with the same preset, the game kept all 29.
+- Sharpness was judged by eye with fixed captures; motion (where TAA and FXAA differ most) was not evaluated.
 
-## La opción del daemon (`i1d`, misma noche)
+## The daemon option (`i1d`, same night)
 
-Después de esta medición manual, la variante `fullres85fxaa` se programó como opción del daemon (`unreal_internal_resolution` a 85 dentro del preset automático de Unreal). Esta segunda corrida comprueba que el daemon da la misma ganancia que el `Engine.ini` escrito a mano.
+After this manual measurement, the `fullres85fxaa` variant was added as a daemon option (`unreal_internal_resolution` set to 85 inside the automatic Unreal preset). This second run checks that the daemon gives the same gain as the hand-written `Engine.ini`.
 
-![Barras de FPS medio y 1 % Low con el daemon: preset full 42,84 FPS; con la opción al 85 % FXAA 53,30 FPS (media de las capturas)](img/i1d-daemon.png)
+![Bars of average FPS and 1 % Low with the daemon: full preset 42.84 FPS; with the 85 % FXAA option 53.30 FPS (average of the captures)](img/i1d-daemon.png)
 
-- Condiciones: `daemon0` (daemon con el preset automático y sin resolución interna) y `daemon85fxaa` (el mismo daemon con la opción al 85 %). En las dos, el daemon escribe el bloque en `Engine.ini` y el juego se mide con el daemon encendido.
-- Orden: un lanzamiento de calentamiento (`daemon0`, no cuenta), luego `daemon0`, `daemon85fxaa`, `daemon85fxaa`, `daemon0`, `daemon0` y `daemon85fxaa`. 2 capturas de 120 s por lanzamiento. Modo `Hardware: Legacy Flip` en las 12.
-- El registro de `octo.ps1` contó las líneas en el bloque de cada lanzamiento (30 en `daemon0`, 31 en `daemon85fxaa`) y tras arrancar el juego encontró el doble (60 y 62): Unreal reescribe el archivo con los mismos valores en su propia sección `[SystemSettings]` y el daemon vuelve a añadir su bloque (ver «Vigilancia del bloque» abajo). Al terminar, `config.json` y `Engine.ini` volvieron con su SHA-256 original.
-- Trabajo `j20261205T034758-fdea89`, salida 0.
+- Conditions: `daemon0` (daemon with the automatic preset and no internal resolution) and `daemon85fxaa` (the same daemon with the option at 85 %). In both, the daemon writes the block into `Engine.ini` and the game is measured with the daemon on.
+- Order: one warm-up launch (`daemon0`, not counted), then `daemon0`, `daemon85fxaa`, `daemon85fxaa`, `daemon0`, `daemon0` and `daemon85fxaa`. 2 captures of 120 s per launch. `Hardware: Legacy Flip` mode in all 12.
+- The `octo.ps1` log counted the lines in each launch's block (30 in `daemon0`, 31 in `daemon85fxaa`) and, after the game started, found double (60 and 62): Unreal rewrites the file with the same values in its own `[SystemSettings]` section and the daemon adds its block again (see "Block watch" below). At the end, `config.json` and `Engine.ini` came back with their original SHA-256.
+- Job `j20261205T034758-fdea89`, exit 0.
 
-| Captura | FPS medio | 1 % Low | 0,1 % Low | Desv. frametime (ms) | Tirones |
+| Capture | Average FPS | 1 % Low | 0.1 % Low | Frametime std. dev. (ms) | Hitches |
 |---|---|---|---|---|---|
-| daemon0 b02c1 | 42,85 | 35,53 | 28,70 | 0,885 | 0 |
-| daemon0 b02c2 | 42,94 | 38,95 | 35,78 | 0,692 | 0 |
-| daemon0 b05c1 | 42,88 | 36,89 | 26,99 | 0,860 | 0 |
-| daemon0 b05c2 | 43,02 | 38,95 | 34,99 | 0,703 | 0 |
-| daemon0 b06c1 | 42,69 | 37,44 | 29,60 | 0,811 | 0 |
-| daemon0 b06c2 | 42,67 | 37,12 | 33,87 | 0,857 | 0 |
-| daemon85fxaa b03c1 | 53,35 | 44,99 | 31,52 | 0,811 | 1 |
-| daemon85fxaa b03c2 | 53,56 | 47,98 | 42,51 | 0,665 | 0 |
-| daemon85fxaa b04c1 | 53,41 | 45,85 | 38,65 | 0,732 | 0 |
-| daemon85fxaa b04c2 | 53,26 | 44,76 | 39,18 | 0,798 | 0 |
-| daemon85fxaa b07c1 | 53,01 | 45,09 | 31,88 | 0,816 | 2 |
-| daemon85fxaa b07c2 | 53,24 | 47,78 | 42,48 | 0,668 | 0 |
+| daemon0 b02c1 | 42.85 | 35.53 | 28.70 | 0.885 | 0 |
+| daemon0 b02c2 | 42.94 | 38.95 | 35.78 | 0.692 | 0 |
+| daemon0 b05c1 | 42.88 | 36.89 | 26.99 | 0.860 | 0 |
+| daemon0 b05c2 | 43.02 | 38.95 | 34.99 | 0.703 | 0 |
+| daemon0 b06c1 | 42.69 | 37.44 | 29.60 | 0.811 | 0 |
+| daemon0 b06c2 | 42.67 | 37.12 | 33.87 | 0.857 | 0 |
+| daemon85fxaa b03c1 | 53.35 | 44.99 | 31.52 | 0.811 | 1 |
+| daemon85fxaa b03c2 | 53.56 | 47.98 | 42.51 | 0.665 | 0 |
+| daemon85fxaa b04c1 | 53.41 | 45.85 | 38.65 | 0.732 | 0 |
+| daemon85fxaa b04c2 | 53.26 | 44.76 | 39.18 | 0.798 | 0 |
+| daemon85fxaa b07c1 | 53.01 | 45.09 | 31.88 | 0.816 | 2 |
+| daemon85fxaa b07c2 | 53.24 | 47.78 | 42.48 | 0.668 | 0 |
 
-`vfregress.py`, con la base hecha por `--make` sobre las 6 capturas `daemon0` (3 lanzamientos): 42,90 FPS, ruido 0,64 % (FPS) y 2,07 % (1 % Low). Avisa de que 3 lanzamientos es poco y de que el ruido del 1 % Low es alto.
+`vfregress.py`, with the baseline made by `--make` from the 6 `daemon0` captures (3 launches): 42.90 FPS, noise 0.64 % (FPS) and 2.07 % (1 % Low). It warns that 3 launches is few and that the 1 % Low noise is high.
 
-| Condición | FPS medio | Cambio FPS | Cambio 1 % Low | Veredicto |
+| Condition | Average FPS | FPS change | 1 % Low change | Verdict |
 |---|---|---|---|---|
-| `daemon85fxaa` | 53,31 | +24,27 % (límite −2,56 %) | +23,36 % (límite −8,29 %) | PASS |
+| `daemon85fxaa` | 53.31 | +24.27 % (limit −2.56 %) | +23.36 % (limit −8.29 %) | PASS |
 
-Mediana de `MsGPUBusy`: 22,99 ms en `daemon0` y 18,38 ms en `daemon85fxaa` (para comparar: 1000 / FPS medio da 23,31 y 18,76 ms; es una cuenta, no una medición).
+Median of `MsGPUBusy`: 22.99 ms in `daemon0` and 18.38 ms in `daemon85fxaa` (for comparison: 1000 / average FPS gives 23.31 and 18.76 ms; that is arithmetic, not a measurement).
 
-**Qué significa:** la opción del daemon da lo mismo que la edición manual (+24,27 % contra +23,82 %). La diferencia queda dentro del ruido.
+**What it means:** the daemon option gives the same result as the manual edit (+24.27 % against +23.82 %). The difference is within the noise.
 
-**Vigilancia del bloque (`i1w`):** Unreal reescribe `Engine.ini` al arrancar. Para comprobarlo se lanzó el juego dos veces con el daemon encendido, mirando el archivo cada segundo durante 75 s:
+**Block watch (`i1w`):** Unreal rewrites `Engine.ini` on startup. To check this, the game was launched twice with the daemon on, watching the file every second for 75 s:
 
-- En el primer arranque, el juego tocó el archivo en el segundo 2 y el daemon escribió el bloque en el segundo 3.
-- En el segundo arranque, el juego reescribió el archivo en el segundo 3 y el bloque siguió dentro hasta el final.
+- On the first start, the game touched the file at second 2 and the daemon wrote the block at second 3.
+- On the second start, the game rewrote the file at second 3 and the block stayed in until the end.
 
-El daemon ahora también revisa el bloque cada 3 ciclos durante 40 ciclos, y lo repone como máximo 2 veces si desaparece.
+The daemon now also checks the block every 3 cycles for 40 cycles, and restores it at most 2 times if it disappears.
 
-**Reposición en vivo (`i1x` e `i1x2`, `daemon85fxaa`):** en `i1x` (trabajo `j20261205T043909-218cc3`), en el segundo arranque el juego reescribió el archivo en el segundo 2 sin el bloque (sin marca, 0 líneas, 2362 bytes) y el daemon lo volvió a escribir 0,45 s después (marca presente, 31 líneas, 3257 bytes), y así siguió hasta el segundo 61. Antes del arreglo, según el código viejo, el daemon veía la copia `.vegaflow.bak` y daba el bloque por puesto (no se corrió el binario viejo en este caso). `i1x2` (trabajo `j20261205T044258-1b0045`) guardó el archivo final: la reescritura de Unreal conserva los 30 valores sin los comentarios del bloque, y el daemon añade el suyo debajo. Quedan dos secciones `[SystemSettings]` con valores idénticos (comprobado con `diff`), por eso la cuenta sale doble. La reposición no pisa la copia `.vegaflow.bak` (`EnsureBackupBeforeModify` la deja si ya existe): al final de `i1x2` su SHA-256 seguía siendo el del original, y el daemon restaura copiándola entera (`RestoreFromBackupVerified`). No se midió qué hace un tercer arranque con dos secciones `[SystemSettings]` (si Unreal las une o el archivo crece). El registro no dice qué camino del daemon repuso el bloque (sesión nueva o revisión periódica).
+**Live restore (`i1x` and `i1x2`, `daemon85fxaa`):** in `i1x` (job `j20261205T043909-218cc3`), on the second start the game rewrote the file at second 2 without the block (no marker, 0 lines, 2362 bytes) and the daemon wrote it again 0.45 s later (marker present, 31 lines, 3257 bytes), and so on until second 61. Before the fix, according to the old code, the daemon saw the `.vegaflow.bak` copy and considered the block in place (the old binary was not run in this case). `i1x2` (job `j20261205T044258-1b0045`) saved the final file: Unreal's rewrite keeps the 30 values without the block's comments, and the daemon adds its own below. There are now two `[SystemSettings]` sections with identical values (checked with `diff`), which is why the count is doubled. The restore does not overwrite the `.vegaflow.bak` copy (`EnsureBackupBeforeModify` leaves it if it already exists): at the end of `i1x2` its SHA-256 was still that of the original, and the daemon restores by copying it whole (`RestoreFromBackupVerified`). It was not measured what a third start does with two `[SystemSettings]` sections (whether Unreal merges them or the file grows). The log does not say which daemon path restored the block (new session or periodic check).
 
-**Límites de esta corrida:** los mismos de arriba. Además, son 3 lanzamientos por condición y no se juzgó la imagen de nuevo: es la misma variante FXAA al 85 %.
+**Limits of this run:** the same as above. In addition, there are 3 launches per condition and the image was not judged again: it is the same FXAA variant at 85 %.

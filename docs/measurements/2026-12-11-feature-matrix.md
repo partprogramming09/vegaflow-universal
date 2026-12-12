@@ -1,124 +1,124 @@
-# Qué hace cada función de VegaFlow a los FPS (2026-12-11)
+# What each VegaFlow function does to FPS (2026-12-11)
 
-> **Note:** this dated report is kept in Spanish, as it was recorded. Use your browser's translator to read it in another language; the living summary in English is [Verification status](./verification-status.md).
+> **Note:** this dated report records the measurement as it was taken; the living summary is [Verification status](./verification-status.md).
 
-**Lector:** quien quiera saber, función por función, cuáles mejoran los FPS en el laptop de pruebas (Ryzen 5 4600H + Vega 6), cuáles los empeoran, cuáles dan igual y cuáles no se han medido nunca.
+**Reader:** anyone who wants to know, function by function, which ones improve FPS on the test laptop (Ryzen 5 4600H + Vega 6), which ones worsen them, which make no difference and which have never been measured.
 
-**En una línea:** con carga de fondo, lo que sube los FPS es aislar los procesos de fondo: medido solo, sin el resto del daemon, sube un 80 % el 1 % Low de Octopath con Chrome (F1c); con el daemon entero, +60 % en Endfield. Sin carga, el daemon no cambia nada que se pueda medir. En Octopath suben los recortes visuales de Unreal y la resolución interna al 85 %. Confinar el juego a menos hilos y DXVK los bajan. La purga de memoria y el flip model, medidos solos, dan igual; la prioridad, el plan APU y el guardián UMA salieron no concluyentes y se repiten con capturas más largas.
+**In one line:** with background load, what raises FPS is isolating the background processes: measured alone, without the rest of the daemon, it raises Octopath's 1 % Low with Chrome by 80 % (F1c); with the whole daemon, +60 % in Endfield. Without load, the daemon changes nothing measurable. In Octopath, Unreal's visual cuts and the internal resolution at 85 % raise FPS. Confining the game to fewer threads and DXVK lower it. The memory purge and the flip model, measured alone, make no difference; priority, the APU plan and the UMA guard came out inconclusive and are being repeated with longer captures.
 
-![Efecto de cada función medida: el aislamiento con carga (+30 %, +80 % solo y +114 %), los recortes de Unreal (+38 %), la resolución al 85 % (+24 %) y el daemon con Chrome en Endfield (+60 %) suben; CPMINCORES (−21 %), confinar el juego (−19 %) y DXVK (−19 %) bajan; el resto da igual o no es concluyente](img/matriz-funciones.png)
-> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de [`assets/2026-12-11-matriz-funciones/matriz.csv`](./assets/2026-12-11-matriz-funciones/matriz.csv).
+![Effect of each measured function: isolation under load (+30 %, +80 % alone and +114 %), Unreal cuts (+38 %), resolution at 85 % (+24 %) and the daemon with Chrome in Endfield (+60 %) raise FPS; CPMINCORES (−21 %), confining the game (−19 %) and DXVK (−19 %) lower it; the rest makes no difference or is inconclusive](img/matriz-funciones.png)
+> Chart generated with `python3 scripts/charts/measurement_charts.py` from [`assets/2026-12-11-matriz-funciones/matriz.csv`](./assets/2026-12-11-matriz-funciones/matriz.csv).
 
-## Qué es este informe
+## What this report is
 
-- **Reúne lo ya medido y añade una medición nueva.** Casi todas las filas copian cifras de los informes fechados de esta carpeta, y cada una cita el suyo. Las filas marcadas «F1c» salen de la medición por función de este informe (sección [Medición F1c](#medicion-f1c-cada-funcion-sola-en-octopath-con-chrome)).
-- **Las cifras no se comparan entre filas.** Cada medición usó su escena, su métrica (FPS medio o 1 % Low) y su carga. drawstress es un programa sintético; Octopath Traveler II (Unreal, DX11) y Arknights: Endfield (Unity, DX11, anti-cheat ACE) son juegos reales.
-- **Regla del veredicto:**
-  - **mejora** o **empeora**: un efecto de más de ±3 %, con el intervalo de confianza del 95 % (IC95) entero de un lado del cero si el informe lo trae;
-  - **igual**: dentro de ±3 %;
-  - **no concluyente**: el IC95 cruza el 3 %, o el efecto es pequeño pero con cuadros sueltos muy lentos;
-  - **no medido**: nunca se midió por separado.
-- **De fábrica:**
-  - **sí**: el daemon la aplica sin tocar nada;
-  - **no**: hay que activarla con su clave del archivo de configuración;
-  - **manual**: es un ajuste de Windows o del juego que VegaFlow no aplica;
-  - **retirado**: se quitó del código tras medirlo.
+- **It gathers what is already measured and adds a new measurement.** Almost all rows copy figures from the dated reports in this folder, and each one cites its own. The rows marked "F1c" come from the per-function measurement in this report (section [F1c measurement](#medicion-f1c-cada-funcion-sola-en-octopath-con-chrome)).
+- **The figures are not compared across rows.** Each measurement used its own scene, its own metric (average FPS or 1 % Low) and its own load. drawstress is a synthetic program; Octopath Traveler II (Unreal, DX11) and Arknights: Endfield (Unity, DX11, anti-cheat ACE) are real games.
+- **Verdict rule:**
+  - **improves** or **worsens**: an effect of more than ±3 %, with the 95 % confidence interval (CI95) entirely on one side of zero when the report gives it;
+  - **no effect**: within ±3 %;
+  - **inconclusive**: the CI95 crosses 3 %, or the effect is small but with isolated very slow frames;
+  - **not measured**: never measured on its own.
+- **Factory default:**
+  - **yes**: the daemon applies it without touching anything;
+  - **no**: it has to be enabled with its key in the configuration file;
+  - **manual**: it is a Windows or game setting that VegaFlow does not apply;
+  - **removed**: it was taken out of the code after being measured.
 
-## La matriz
+## The matrix
 
-| Función | De fábrica (clave) | Octopath | Endfield | Veredicto | Fuente |
+| Function | Factory default (key) | Octopath | Endfield | Verdict | Source |
 |---|---|---|---|---|---|
-| Aislamiento de procesos de fondo | sí (`background_isolation`¹) | F1c, sola: 1 % Low **+79,9 %** con Chrome (IC 72,8..86,2); 1 % Low **+30 %** con 4 workers de Chrome; +1,8 % sin carga (IC −0,1..3,5) | daemon entero: 1 % Low **+60,3 %** con Chrome (IC 58,2..62,4); sin carga, FPS +0,2 % y 1 % Low +2,2 % (IC 0,2..4,4) | **mejora con carga**, igual sin ella | [diagnóstico](./2026-11-09-diagnostico-laptop.md), [f2-4](./2026-11-22-octopath-f2-4.md), [Endfield](./2026-12-11-endfield.md) |
-| Ídem en drawstress (sintético) | sí | FPS **+114 %** con 6 workers | — | mejora | [ab-daemon](./2026-11-ab-daemon.md) |
-| E/S muy baja al fondo | sí (`background_isolation`¹) | 0 % con un lector de disco de fondo | — | igual | [i2-disco](./2026-12-05-i2-disco-fondo.md) |
-| Prioridad alta del juego | sí (`game_priority_boost`¹) | 0 % sin carga; F1c, con Chrome: FPS +0,1 %, 1 % Low −5,8 % (IC −11,2..0,3) | incluida en el daemon entero, sin medir aparte | igual sin carga; no concluyente con carga | [diagnóstico](./2026-11-09-diagnostico-laptop.md) |
-| Purga de standby y recorte | sí (`memory_purge`¹) | F1c: 1 % Low +0,1 % (IC −1,7..2,0); antes −0,16 %, con 2 cuadros de 62 ms | — | igual | [purga](./2026-12-06-purga-standby.md), F1c |
-| Flip model (SwapEffectUpgrade) | sí (`flip_model_upgrade`¹) | F1c: 1 % Low −0,2 % (IC −2,1..1,6) | — | igual | F1c |
-| Guardián de memoria UMA | según dispositivo (`uma_memory_guard`¹) | F1c: FPS +0,0 %, 1 % Low −3,9 % (IC −11,8..1,5); un cuadro de 185 ms con el guardián encendido | — | no concluyente (candidato a inestable) | F1c |
-| Win32PrioritySeparation | no (`auto_priority_separation`) | drawstress: +1 % | — | igual | [ab-daemon](./2026-11-ab-daemon.md) |
-| Plan de energía APU | no (`auto_power_profile`) | drawstress: +1 %; F1c en Octopath: FPS +0,1 %, 1 % Low +5,6 % (IC −1,3..16,3) | — | igual en drawstress; no concluyente en Octopath | [ab-daemon](./2026-11-ab-daemon.md), F1c |
-| `CPMINCORES=100` | retirado | drawstress: **−21 %** | — | empeora | [ab-daemon](./2026-11-ab-daemon.md) |
-| Confinar el juego a 8 de 12 hilos | no (`restrict_game_cpu_sets`) | drawstress: **−18,9 %** | — | empeora | [ab-daemon](./2026-11-ab-daemon.md) |
-| GameDVR apagado | no (`auto_game_dvr_off`) | +0,2 % | — | igual | [juegos reales](./2026-11-juegos-reales.md) |
-| MPO apagado | manual | 1 % Low +0,98 % (IC −1,2..3,9) | — | no concluyente | [reinicio](./2026-12-06-reinicio.md) |
-| FSE (pantalla completa) | manual | 0 % | — | igual | [fse](./2026-11-20-fse-octopath.md) |
-| Preset Unreal: recortes visuales | no (`auto_engine_presets`) | 1 % Low **+38,4 %** (IC 33,0..43,5) | no aplica (Unity) | mejora | [recortes](./2026-12-05-recortes-niveles.md) |
-| Preset Unreal: streaming y AsyncCompute | no (`auto_engine_presets`) | −0,26 % | no aplica | igual | [f2-4](./2026-11-22-octopath-f2-4.md) |
-| Resolución interna al 85 % (FXAA) | no (`unreal_internal_resolution`) | FPS **+24 %** | no aplica | mejora | [resolución](./2026-12-04-i1-resolucion.md) |
-| DXVK (Vulkan sobre DX11) | manual (instalación retirada) | 1 % Low **−19 %** (IC −20..−18) | no aplica (ACE) | empeora | [dxvk](./2026-12-06-dxvk.md) |
+| Background process isolation | yes (`background_isolation`¹) | F1c, alone: 1 % Low **+79.9 %** with Chrome (CI 72.8..86.2); 1 % Low **+30 %** with 4 Chrome workers; +1.8 % without load (CI −0.1..3.5) | whole daemon: 1 % Low **+60.3 %** with Chrome (CI 58.2..62.4); without load, FPS +0.2 % and 1 % Low +2.2 % (CI 0.2..4.4) | **improves under load**, no effect without it | [diagnosis](./2026-11-09-laptop-diagnosis.md), [f2-4](./2026-11-22-octopath-f2-4.md), [Endfield](./2026-12-11-endfield.md) |
+| Same in drawstress (synthetic) | yes | FPS **+114 %** with 6 workers | — | improves | [ab-daemon](./2026-11-ab-daemon.md) |
+| Very low I/O for the background | yes (`background_isolation`¹) | 0 % with a background disk reader | — | no effect | [i2-disk](./2026-12-05-i2-background-disk.md) |
+| Game high priority | yes (`game_priority_boost`¹) | 0 % without load; F1c, with Chrome: FPS +0.1 %, 1 % Low −5.8 % (CI −11.2..0.3) | included in the whole daemon, not measured separately | no effect without load; inconclusive with load | [diagnosis](./2026-11-09-laptop-diagnosis.md) |
+| Standby purge and trim | yes (`memory_purge`¹) | F1c: 1 % Low +0.1 % (CI −1.7..2.0); before, −0.16 %, with 2 frames of 62 ms | — | no effect | [purge](./2026-12-06-standby-purge.md), F1c |
+| Flip model (SwapEffectUpgrade) | yes (`flip_model_upgrade`¹) | F1c: 1 % Low −0.2 % (CI −2.1..1.6) | — | no effect | F1c |
+| UMA memory guard | depends on device (`uma_memory_guard`¹) | F1c: FPS +0.0 %, 1 % Low −3.9 % (CI −11.8..1.5); one frame of 185 ms with the guard on | — | inconclusive (unstable candidate) | F1c |
+| Win32PrioritySeparation | no (`auto_priority_separation`) | drawstress: +1 % | — | no effect | [ab-daemon](./2026-11-ab-daemon.md) |
+| APU power plan | no (`auto_power_profile`) | drawstress: +1 %; F1c on Octopath: FPS +0.1 %, 1 % Low +5.6 % (CI −1.3..16.3) | — | no effect on drawstress; inconclusive on Octopath | [ab-daemon](./2026-11-ab-daemon.md), F1c |
+| `CPMINCORES=100` | removed | drawstress: **−21 %** | — | worsens | [ab-daemon](./2026-11-ab-daemon.md) |
+| Confining the game to 8 of 12 threads | no (`restrict_game_cpu_sets`) | drawstress: **−18.9 %** | — | worsens | [ab-daemon](./2026-11-ab-daemon.md) |
+| GameDVR off | no (`auto_game_dvr_off`) | +0.2 % | — | no effect | [real games](./2026-11-real-games.md) |
+| MPO off | manual | 1 % Low +0.98 % (CI −1.2..3.9) | — | inconclusive | [restart](./2026-12-06-reboot.md) |
+| FSE (full-screen) | manual | 0 % | — | no effect | [fse](./2026-11-20-octopath-fse.md) |
+| Unreal preset: visual cuts | no (`auto_engine_presets`) | 1 % Low **+38.4 %** (CI 33.0..43.5) | not applicable (Unity) | improves | [cuts](./2026-12-05-cut-levels.md) |
+| Unreal preset: streaming and AsyncCompute | no (`auto_engine_presets`) | −0.26 % | not applicable | no effect | [f2-4](./2026-11-22-octopath-f2-4.md) |
+| Internal resolution at 85 % (FXAA) | no (`unreal_internal_resolution`) | FPS **+24 %** | not applicable | improves | [resolution](./2026-12-04-i1-resolution.md) |
+| DXVK (Vulkan over DX11) | manual (installer removed) | 1 % Low **−19 %** (CI −20..−18) | not applicable (ACE) | worsens | [dxvk](./2026-12-06-dxvk.md) |
 
-¹ Clave añadida en la fase F1b (PR #62): apaga cada función por separado para medirla sin tocar el resto del daemon.
+¹ Key added in phase F1b (PR #62): it turns each function off separately so it can be measured without touching the rest of the daemon.
 
-**Nunca medidas por separado:** compresión de memoria y `DisablePagingExecutive` (cambiaron dentro de [reinicio](./2026-12-06-reinicio.md), junto con otros ajustes), `ApuPowerMode` (`apu_gpu_priority_at_start`), el informe de VRAM (`auto_vram_reporting`), MMCSS, la caché de shaders AMD, UMA boost y el tope de teselación.
+**Never measured separately:** memory compression and `DisablePagingExecutive` (they changed within [restart](./2026-12-06-reboot.md), together with other settings), `ApuPowerMode` (`apu_gpu_priority_at_start`), the VRAM report (`auto_vram_reporting`), MMCSS, the AMD shader cache, UMA boost and the tessellation cap.
 
-## Qué coincide entre Octopath y Endfield
+## What Octopath and Endfield agree on
 
-- **Coincide: el aislamiento solo se nota con carga de fondo.** Con Chrome trabajando de fondo, el 1 % Low sube un 30 % en Octopath y un 60 % en Endfield; medido solo (F1c), el aislamiento sube un 80 % el 1 % Low de Octopath, así que es la función con mayor efecto medido sola (las cargas difieren, así que el +80 % no se compara con el +30 %). Sin carga, el FPS medio de los dos queda dentro de ±3 %; el 1 % Low sube un 1,8 % en Octopath y un 2,2 % en Endfield, con intervalos que tocan el 3 %, así que no es concluyente. El efecto viene de quitarle CPU al fondo, no de acelerar el juego.
-- **Coincide: la prioridad alta no aporta nada por sí sola.** En Octopath da 0 % sin carga, y con Chrome (F1c) no mueve el FPS medio (+0,1 %); su 1 % Low (−5,8 %) no es concluyente. En Endfield el daemon también la sube, a HIGH por ser DX11, pero sin carga no cambia nada.
-- **No se puede comparar:**
-  - Endfield solo se midió con el daemon entero. Las claves de F1b ya permiten apagar cada función, pero medirlo exige abrir el juego con el usuario delante (anti-cheat ACE).
-  - El preset de Unreal, la resolución interna y DXVK no se aplican a Endfield: es Unity, y DXVK está prohibido con anti-cheat.
-- **Empeoran en todos los casos medidos:** confinar el juego a menos hilos, `CPMINCORES` y DXVK. Ninguna está activa de fábrica; `CPMINCORES` ya se retiró y la instalación de DXVK también.
+- **Agreement: isolation only shows up under background load.** With Chrome working in the background, 1 % Low rises 30 % in Octopath and 60 % in Endfield; measured alone (F1c), isolation raises Octopath's 1 % Low by 80 %, so it is the function with the largest effect measured alone (the loads differ, so the +80 % is not compared with the +30 %). Without load, the average FPS of the two stays within ±3 %; 1 % Low rises 1.8 % in Octopath and 2.2 % in Endfield, with intervals that touch 3 %, so it is inconclusive. The effect comes from taking CPU away from the background, not from speeding up the game.
+- **Agreement: high priority adds nothing on its own.** In Octopath it gives 0 % without load, and with Chrome (F1c) it does not move the average FPS (+0.1 %); its 1 % Low (−5.8 %) is inconclusive. In Endfield the daemon also raises it, to HIGH because it is DX11, but without load it changes nothing.
+- **Cannot be compared:**
+  - Endfield was only measured with the whole daemon. The F1b keys already allow turning off each function, but measuring it requires opening the game with the user present (anti-cheat ACE).
+  - The Unreal preset, internal resolution and DXVK do not apply to Endfield: it is Unity, and DXVK is prohibited with anti-cheat.
+- **They worsen in every measured case:** confining the game to fewer threads, `CPMINCORES` and DXVK. None is on by default; `CPMINCORES` has already been removed and the DXVK installation too.
 
-## Medición F1c: cada función sola en Octopath con Chrome
+## F1c measurement: each function alone in Octopath with Chrome
 
-**Qué trata de comprobar:** cuánto aporta cada función de fábrica por sí sola, apagándola con su clave de F1b y dejando todo lo demás igual.
+**What it tries to check:** how much each factory function contributes on its own, turning it off with its F1b key and leaving everything else the same.
 
-**Método (2026-12-11, 19:39–21:37):**
-1. Octopath Traveler II abierto en el escritorio (sesión 1), la misma escena, con Chrome cargando el fondo.
-2. Para cada función, dos configuraciones del daemon: **A**, la de fábrica, y **B**, la misma con esa función cambiada. En el aislamiento, A y B llevan también la purga y el guardián UMA apagados, para que no se mezclen; el plan APU está apagado de fábrica, así que en su caso el lado encendido es B.
-3. A/B intercalado ABBA con `scripts/ab_loop_task.ps1` (modo ConfigA/ConfigB, PR #63): 6 capturas de 60 s por lado, PresentMon, sin los 5 primeros segundos de cada una.
-4. Efecto = función encendida frente a apagada, en el 1 % Low agrupado, con IC95 por bootstrap de bloques de 1 s (`scripts/remote/vfframes.py`).
+**Method (2026-12-11, 19:39–21:37):**
+1. Octopath Traveler II open on the desktop (session 1), the same scene, with Chrome loading the background.
+2. For each function, two daemon configurations: **A**, the factory one, and **B**, the same with that function changed. In the isolation case, A and B also have the purge and the UMA guard off, so they do not mix; the APU plan is off by default, so in its case the on side is B.
+3. Interleaved ABBA A/B with `scripts/ab_loop_task.ps1` (ConfigA/ConfigB mode, PR #63): 6 captures of 60 s per side, PresentMon, without the first 5 seconds of each.
+4. Effect = function on versus off, on the grouped 1 % Low, with CI95 by a 1 s block bootstrap (`scripts/remote/vfframes.py`).
 
-| Función | FPS medio | 1 % Low (apagada → encendida) | IC95 del 1 % Low | Veredicto | Cuadro más lento, apagada / encendida |
+| Function | Average FPS | 1 % Low (off → on) | CI95 of 1 % Low | Verdict | Slowest frame, off / on |
 |---|---|---|---|---|---|
-| Aislamiento (`background_isolation`) | 14,1 → 26,1 (**+85,2 %**) | 11,55 → 20,78 (**+79,9 %**) | +72,8..+86,2 | **mejora** | 94 / 61 ms |
-| Prioridad (`game_priority_boost`) | +0,1 % | 22,03 → 20,75 (−5,8 %) | −11,2..+0,3 | no concluyente | 54 / 63 ms |
-| Plan APU (`auto_power_profile`) | +0,1 % | 20,76 → 21,92 (+5,6 %) | −1,3..+16,3 | no concluyente | 151 / 54 ms |
-| Purga (`memory_purge`) | −0,4 % | +0,1 % | −1,7..+2,0 | **igual** | 53 / 57 ms |
-| Guardián UMA (`uma_memory_guard`) | +0,0 % | 21,90 → 21,04 (−3,9 %) | −11,8..+1,5 | no concluyente (candidato a inestable) | 54 / 185 ms |
-| Flip model (`flip_model_upgrade`) | +0,5 % | −0,2 % | −2,1..+1,6 | **igual** | 52 / 57 ms |
+| Isolation (`background_isolation`) | 14.1 → 26.1 (**+85.2 %**) | 11.55 → 20.78 (**+79.9 %**) | +72.8..+86.2 | **improves** | 94 / 61 ms |
+| Priority (`game_priority_boost`) | +0.1 % | 22.03 → 20.75 (−5.8 %) | −11.2..+0.3 | inconclusive | 54 / 63 ms |
+| APU plan (`auto_power_profile`) | +0.1 % | 20.76 → 21.92 (+5.6 %) | −1.3..+16.3 | inconclusive | 151 / 54 ms |
+| Purge (`memory_purge`) | −0.4 % | +0.1 % | −1.7..+2.0 | **no effect** | 53 / 57 ms |
+| UMA guard (`uma_memory_guard`) | +0.0 % | 21.90 → 21.04 (−3.9 %) | −11.8..+1.5 | inconclusive (unstable candidate) | 54 / 185 ms |
+| Flip model (`flip_model_upgrade`) | +0.5 % | −0.2 % | −2.1..+1.6 | **no effect** | 52 / 57 ms |
 
-Datos por captura: [`assets/2026-12-11-matriz-funciones/f1c-octopath.csv`](./assets/2026-12-11-matriz-funciones/f1c-octopath.csv).
+Per-capture data: [`assets/2026-12-11-matriz-funciones/f1c-octopath.csv`](./assets/2026-12-11-matriz-funciones/f1c-octopath.csv).
 
-**Cómo leerlo:**
-- El aislamiento es la única función que mueve los FPS con carga: casi duplica el FPS medio y sube un 80 % el 1 % Low.
-- Prioridad, plan APU y guardián UMA no cambian el FPS medio (±0,1 %), y su 1 % Low tiene intervalos que cruzan el cero y el ±3 %.
-- Las seis comparaciones usan capturas de 60 s (55 s sin el calentamiento), por debajo de los 120 s que `vfframes.py` pide para dar el 1 % Low por firme. El +80 % del aislamiento no depende de ello. Los tres no concluyentes se repitieron con capturas de 120 s (sección siguiente); purga y flip no, porque su intervalo ya cabía dentro de ±3 %.
-- **Cuadros de más de 100 ms:** hubo dos, los dos con la configuración de fábrica.
-  - 151 ms en la comparación del plan APU, con el plan **apagado**: no se le puede atribuir al plan.
-  - 185 ms en la comparación del guardián UMA, con el guardián **encendido** (de fábrica). Por la regla del punto 5 de «Qué falta», el guardián UMA es **candidato a inestable**. Es un solo cuadro en 6 capturas, así que no basta para marcarlo: se confirma o se descarta en la repetición de 120 s.
+**How to read it:**
+- Isolation is the only function that moves FPS under load: it almost doubles the average FPS and raises 1 % Low by 80 %.
+- Priority, APU plan and UMA guard do not change the average FPS (±0.1 %), and their 1 % Low has intervals that cross zero and ±3 %.
+- The six comparisons use 60 s captures (55 s without the warm-up), below the 120 s that `vfframes.py` asks for to give the 1 % Low reliably. The +80 % of isolation does not depend on this. The three inconclusive ones were repeated with 120 s captures (next section); purge and flip were not, because their interval already fit within ±3 %.
+- **Frames over 100 ms:** there were two, both with the factory configuration.
+  - 151 ms in the APU plan comparison, with the plan **off**: it cannot be attributed to the plan.
+  - 185 ms in the UMA guard comparison, with the guard **on** (factory). By rule point 5 of "What is missing", the UMA guard is an **unstable candidate**. It is a single frame in 6 captures, so it is not enough to flag it: it is confirmed or ruled out in the 120 s repetition.
 
-## Medición F1c a 120 s: prioridad, plan APU y guardián UMA
+## F1c measurement at 120 s: priority, APU plan and UMA guard
 
-**Qué trata de comprobar:** si las tres funciones no concluyentes a 60 s cambian el 1 % Low cuando las capturas duran el doble, y si vuelve el cuadro de 185 ms del guardián UMA.
+**What it tries to check:** whether the three functions that were inconclusive at 60 s change the 1 % Low when the captures last twice as long, and whether the 185 ms frame of the UMA guard comes back.
 
-**Método (2026-12-12, 12:42–13:50):** el mismo de F1c, con estos cambios:
-1. 4 capturas de 120 s por lado (115 s sin los 5 primeros) y una de calentamiento descartada.
-2. Purga y flip no se repitieron: a 60 s su intervalo ya cabía entero dentro de ±3 %.
-3. Antes de empezar se paró el VegaFlow instalado, para que solo actuara el daemon de prueba.
-4. El `ab_profile.ps1` del laptop todavía devolvía el plan de energía «equilibrado» al parar el daemon tras cada captura (se quitó después, en `bde0d64`). Las dos ramas parten así del mismo plan; en el plan APU, la rama encendida mide su perfil frente a «equilibrado», no frente al plan que fija G-Helper.
+**Method (2026-12-12, 12:42–13:50):** the same as F1c, with these changes:
+1. 4 captures of 120 s per side (115 s without the first 5) and one discarded warm-up.
+2. Purge and flip were not repeated: at 60 s their interval already fit entirely within ±3 %.
+3. Before starting, the installed VegaFlow was stopped, so that only the test daemon acted.
+4. The laptop's `ab_profile.ps1` still returned the "balanced" power plan when the daemon stopped after each capture (it was removed later, in `bde0d64`). The two arms therefore start from the same plan; in the APU plan, the on arm measures its profile against "balanced", not against the plan that G-Helper sets.
 
-| Función | FPS medio | 1 % Low (apagada → encendida) | IC95 del 1 % Low | Veredicto | Cuadro más lento, apagada / encendida |
+| Function | Average FPS | 1 % Low (off → on) | CI95 of 1 % Low | Verdict | Slowest frame, off / on |
 |---|---|---|---|---|---|
-| Prioridad (`game_priority_boost`) | +0,6 % | 22,33 → 22,53 (+0,9 %) | −0,8..+2,6 | **igual** | 53 / 51 ms |
-| Plan APU (`auto_power_profile`) | −0,3 % | 21,68 → 21,99 (+1,4 %) | −2,1..+4,8 | no concluyente | 58 / 64 ms |
-| Guardián UMA (`uma_memory_guard`) | −0,4 % | 21,92 → 21,54 (−1,7 %) | −3,6..+0,3 | no concluyente (rozando «igual») | 55 / 59 ms |
+| Priority (`game_priority_boost`) | +0.6 % | 22.33 → 22.53 (+0.9 %) | −0.8..+2.6 | **no effect** | 53 / 51 ms |
+| APU plan (`auto_power_profile`) | −0.3 % | 21.68 → 21.99 (+1.4 %) | −2.1..+4.8 | inconclusive | 58 / 64 ms |
+| UMA guard (`uma_memory_guard`) | −0.4 % | 21.92 → 21.54 (−1.7 %) | −3.6..+0.3 | inconclusive (grazing "no effect") | 55 / 59 ms |
 
-Datos por captura: [`assets/2026-12-11-matriz-funciones/f1c120-octopath.csv`](./assets/2026-12-11-matriz-funciones/f1c120-octopath.csv).
+Per-capture data: [`assets/2026-12-11-matriz-funciones/f1c120-octopath.csv`](./assets/2026-12-11-matriz-funciones/f1c120-octopath.csv).
 
-**Cómo leerlo:**
-- Con capturas largas el ruido baja a menos de la mitad: los intervalos pasan de unos 12–18 puntos de ancho a 3–7.
-- **Prioridad:** el −5,8 % de 60 s era ruido; a 120 s es «igual».
-- **Plan APU:** el efecto se encoge de +5,6 % a +1,4 % y el intervalo todavía toca +4,8 %; si ayuda, es poco.
-- **Guardián UMA:** el efecto se encoge de −3,9 % a −1,7 % y el intervalo solo se sale de ±3 % por 0,6 puntos; si perjudica, es poco.
-- **Inestable:** ningún cuadro pasó de 100 ms (el más lento, 64 ms), y el registro de Windows de esas 4 horas no tiene cierres de aplicaciones, reinicios del driver de GPU ni fallos del sistema (trabajo `events`, 0 eventos). El guardián UMA **deja de ser candidato a inestable**: el cuadro de 185 ms no volvió.
-- `vfframes.py` marca «no cuenta» en las tres porque pide 120 s después de quitar el calentamiento y estas tienen 115 s; el veredicto de la tabla aplica la regla de esta matriz (IC95 frente a ±3 %).
+**How to read it:**
+- With longer captures the noise drops to less than half: the intervals go from about 12–18 points wide to 3–7.
+- **Priority:** the −5.8 % of 60 s was noise; at 120 s it is "no effect".
+- **APU plan:** the effect shrinks from +5.6 % to +1.4 % and the interval still touches +4.8 %; if it helps, it is only a little.
+- **UMA guard:** the effect shrinks from −3.9 % to −1.7 % and the interval only goes beyond ±3 % by 0.6 points; if it hurts, it is only a little.
+- **Unstable:** no frame went over 100 ms (the slowest, 64 ms), and the Windows log of those 4 hours has no application crashes, GPU driver resets or system failures (job `events`, 0 events). The UMA guard **stops being an unstable candidate**: the 185 ms frame did not come back.
+- `vfframes.py` marks "does not count" in all three because it asks for 120 s after removing the warm-up and these have 115 s; the verdict in the table applies this matrix's rule (CI95 against ±3 %).
 
-## Qué falta
+## What is missing
 
-1. ~~Repetir prioridad, plan APU y guardián UMA con capturas de 120 s~~ (hecho 2026-12-12: prioridad «igual»; plan APU y guardián UMA, efecto de menos de ±5 %). Para cerrar esos dos haría falta una tanda más larga (6+6 × 180 s); no vale la pena salvo que se vaya a cambiar su valor de fábrica.
-2. Medir juntas las funciones que mejoran, frente a la configuración de fábrica.
-3. Hacer lo mismo en Endfield, con el usuario delante: el anti-cheat impide abrirlo a distancia.
-4. Medir las funciones que necesitan reinicio (MPO, `DisablePagingExecutive`, `auto_priority_separation`, la caché de shaders) y las nunca medidas.
-5. Marcar como **inestable** cualquier función que en una pasada deje un cuadro de más de 100 ms o un cierre del juego.
+1. ~~Repeat priority, APU plan and UMA guard with 120 s captures~~ (done 2026-12-12: priority "no effect"; APU plan and UMA guard, effect of less than ±5 %). To close those two, a longer batch (6+6 × 180 s) would be needed; not worth it unless their factory value is going to change.
+2. Measure together the functions that improve, against the factory configuration.
+3. Do the same on Endfield, with the user present: the anti-cheat prevents opening it remotely.
+4. Measure the functions that need a restart (MPO, `DisablePagingExecutive`, `auto_priority_separation`, the shader cache) and the never-measured ones.
+5. Mark as **unstable** any function that in one pass leaves a frame over 100 ms or a game crash.

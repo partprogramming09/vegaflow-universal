@@ -1,36 +1,36 @@
-# FSE en Octopath Traveler II (2026-11-20)
+# FSE in Octopath Traveler II (2026-11-20)
 
-**Lector:** quien decida qué hace la opción `fse_compat` de Ajustes. Etiqueta de todo lo de abajo: **medido**, salvo donde se dice.
+**Reader:** whoever decides what the `fse_compat` option in Settings does. Label for everything below: **measured**, except where it says otherwise.
 
-![Barras de FPS medio y 1 % Low con valores FSE 2,1,1,0 frente a borrados: 30.20 contra 30.25 FPS, sin diferencia significativa](img/fse-octopath.png)
-> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe; las tablas de abajo no cambian.
+![Average FPS and 1 % Low bars with FSE values 2,1,1,0 against deleted: 30.20 against 30.25 FPS, no significant difference](img/fse-octopath.png)
+> Chart generated with `python3 scripts/charts/measurement_charts.py` from the figures in this report; the tables below do not change.
 
-## Pregunta
-¿Cambian el modo de presentación y los FPS si los cuatro valores FSE de `HKCU\System\GameConfigStore` se borran (Windows decide) en vez de dejarlos en `2,1,1,0` («pantalla completa clásica», lo que escribe `fse_compat`)?
+## Question
+Do the presentation mode and the FPS change if the four FSE values of `HKCU\System\GameConfigStore` are deleted (Windows decides) instead of leaving them at `2,1,1,0` ("classic full screen", which is what `fse_compat` writes)?
 
-## Cómo
-- Laptop de pruebas (Ryzen 5 4600H + Vega 6, Windows 11 build 26300), sesión 1 en el escritorio, demonio apagado.
-- Octopath en pantalla completa exclusiva (`FullscreenMode=0`, 1920×1080, límite 60), autoguardado de noche («Pueblo fantasma»), personaje quieto. `Engine.ini` **sin** el preset UMA (así estaba desde el 2026-11-18), igual en las dos condiciones: por eso ~30 FPS y no los ~42 de la línea base.
-- ABBA: A1, B1, B2, A2; el juego se cierra y se abre en cada bloque, porque FSE se aplica al arrancar. Cada bloque: `vfdev run pack … Captures=2 Seconds=125` (calentamiento + 2 capturas de 120 s).
-- A = `GameDVR_FSEBehaviorMode=2`, `HonorUserFSEBehaviorMode=1`, `DXGIHonorFSEWindowsCompatible=1`, `EFSEFeatureFlags=0` (lo que el laptop ya tenía, sin copia en `RegBackup`). B = los cuatro valores borrados.
-- Al terminar: valores de A puestos otra vez (los originales del laptop), `Engine.ini` devuelto desde la copia (SHA-256 `3EC1CB3B…`, igual que la copia).
+## How
+- Test laptop (Ryzen 5 4600H + Vega 6, Windows 11 build 26300), session 1 on the desktop, daemon off.
+- Octopath in exclusive full screen (`FullscreenMode=0`, 1920×1080, limit 60), night autosave ("Pueblo fantasma"), character standing still. `Engine.ini` **without** the UMA preset (it had been like that since 2026-11-18), the same in both conditions: that is why ~30 FPS and not the ~42 of the baseline.
+- ABBA: A1, B1, B2, A2; the game is closed and reopened in each block, because FSE is applied at start-up. Each block: `vfdev run pack … Captures=2 Seconds=125` (warm-up + 2 captures of 120 s).
+- A = `GameDVR_FSEBehaviorMode=2`, `HonorUserFSEBehaviorMode=1`, `DXGIHonorFSEWindowsCompatible=1`, `EFSEFeatureFlags=0` (what the laptop already had, no copy in `RegBackup`). B = the four values deleted.
+- At the end: the values of A put back (the laptop's originals), `Engine.ini` restored from the copy (SHA-256 `3EC1CB3B…`, the same as the copy).
 
-## Resultado
+## Result
 
-| Condición | Capturas | Modo de presentación (PresentMon) | FPS medio | 1% Low agrupado (`vfdev frames`) |
+| Condition | Captures | Presentation mode (PresentMon) | Average FPS | Grouped 1% Low (`vfdev frames`) |
 |---|---|---|---|---|
-| A: 2,1,1,0 | 4 | Hardware: Legacy Flip en el 100 % de los cuadros | 30,20 [29,83–30,31] | 25,34 |
-| B: borrados | 4 | Hardware: Independent Flip en el 100 % de los cuadros | 30,25 [30,23–30,33] | 26,46 |
+| A: 2,1,1,0 | 4 | Hardware: Legacy Flip in 100 % of the frames | 30.20 [29.83–30.31] | 25.34 |
+| B: deleted | 4 | Hardware: Independent Flip in 100 % of the frames | 30.25 [30.23–30.33] | 26.46 |
 
-![FPS medio y 1% Low por captura, A contra B](assets/2026-11-20-fse/fse-octopath.svg)
+![Average FPS and 1% Low per capture, A against B](assets/2026-11-20-fse/fse-octopath.svg)
 
-Datos por captura: `assets/2026-11-20-fse/summary.csv`; gráfica: `assets/2026-11-20-fse/make_chart.py` (lee las capturas o el resumen).
+Per-capture data: `assets/2026-11-20-fse/summary.csv`; chart: `assets/2026-11-20-fse/make_chart.py` (reads the captures or the summary).
 
-Veredicto de `vfdev frames`:
-- FPS medio +0,17 %: **no cuenta** (necesita 1 %, rangos sin solape y 5 capturas por condición).
-- 1% Low +4,4 %, IC95 [−2,3 %, +10,5 %]: **no cuenta** (el intervalo incluye 0).
+Verdict of `vfdev frames`:
+- Average FPS +0.17 %: **does not count** (it needs 1 %, non-overlapping ranges and 5 captures per condition).
+- 1% Low +4.4 %, IC95 [−2.3 %, +10.5 %]: **does not count** (the interval includes 0).
 
-## Qué significa
-- Lo único firme: los valores `2,1,1,0` fuerzan la pantalla completa clásica (Legacy Flip); sin ellos, Windows usa Independent Flip. Es decir, `fse_compat` sí cambia el camino de presentación.
-- En FPS no se vio diferencia en esta escena y a ~30 FPS limitados por la GPU. Una ventaja de latencia o de 1% Low no queda demostrada con 4 capturas por condición.
-- No medido: latencia de entrada, Alt+Tab, superposiciones, y la escena con el preset UMA (~42 FPS).
+## What it means
+- The only firm finding: the values `2,1,1,0` force classic full screen (Legacy Flip); without them, Windows uses Independent Flip. That is, `fse_compat` does change the presentation path.
+- No difference in FPS was seen in this scene, which is limited by the GPU at ~30 FPS. A latency or 1% Low advantage is not shown with 4 captures per condition.
+- Not measured: input latency, Alt+Tab, overlays, and the scene with the UMA preset (~42 FPS).

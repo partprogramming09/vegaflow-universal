@@ -21,7 +21,7 @@ For example, with six Chrome processes running in the background, the `drawstres
 The figures below are the project's stated limits. Each one carries its source.
 
 * **Private working set** (the RAM that belongs only to the process): about 2 MB in steady state, well under the `15.00 MB` design budget. Measured: 1.8 MB at rest with real games (2026-11-05) and `1.99–2.07 MB` in the A/B run (2026-11-07), so it can go slightly over 2.00 MB; see [verification status](../measurements/verification-status.md).
-* **Zero-overhead idle** (almost no CPU use while no game runs): `0.00%` sustained is **not measured**; the measurement notes say "almost 0%" ([2026-11-juegos-reales](../measurements/2026-11-juegos-reales.md)). The daemon sleeps while it waits on Windows event handles (`WaitForMultipleObjects`, `src/app/daemon_loop.cpp`), not with a high-precision NT timer, which was removed in phase 8.
+* **Zero-overhead idle** (almost no CPU use while no game runs): `0.00%` sustained is **not measured**; the measurement notes say "almost 0%" ([2026-11-real-games](../measurements/2026-11-real-games.md)). The daemon sleeps while it waits on Windows event handles (`WaitForMultipleObjects`, `src/app/daemon_loop.cpp`), not with a high-precision NT timer, which was removed in phase 8.
 * **Test suite:** 359 Rust tests on a Mac (`vegaflow-core`, 2026-12-05) and the C++20 suite with `TEST RESULTS: 642 PASSED, 0 FAILED` on the test laptop (2026-12-05). See [Build and test](./build-and-test.md).
 * **Reversibility (`RestoreAll`):** each change to affinity (which cores a process may use), priority class, `EcoQoS` state (Windows' efficiency mode for a process) or registry keys (`HKCU\Software\VegaFlow\RegBackup`) is restored to its factory state when the daemon closes or the game session ends.
 * **Anti-cheat security (*Zero-Tamper Boundary*):** deterministic detection of anti-cheat driver signatures (*HoYoKProtect*, *EasyAntiCheat*, *BattlEye*, *Vanguard*). The path is checked as UTF-16 (the text encoding Windows uses for paths) and kept on the stack (`stack-only`, in the function's local memory). Any injection or modification of protected executables is blocked.
@@ -129,7 +129,7 @@ Implemented in [`src/detect/hardware_profiler.cpp`](https://github.com/partprogr
 
 - **Real-time monitoring (`EvaluateUmaPressureGuard`):** at 85% of the video-memory budget, or under 1536 MB of free RAM, it trims background working sets early. Details: [APU tiers and guards](./hardware-and-tiers/tiers-and-guards.md).
 - **Zero-Trust Lockdown (`SandboxGuard`):** canonical paths, a strict allowlist and a total block against kernel anti-cheat signatures. Details: [Security](./security.md).
-- **Test coverage:** **57 of 57 C++20 unit and integration tests and 252 Rust tests (`cargo test`) passing green** (`TEST RESULTS: 57 PASSED, 0 FAILED`, 2026-11-14; source: [2026-11-14-paquete-0.1.0](../measurements/2026-11-14-paquete-0.1.0.md)).
+- **Test coverage:** **57 of 57 C++20 unit and integration tests and 252 Rust tests (`cargo test`) passing green** (`TEST RESULTS: 57 PASSED, 0 FAILED`, 2026-11-14; source: [2026-11-14-package-0.1.0](../measurements/2026-11-14-package-0.1.0.md)).
 
 #### 1.5. Rust FFI core (`vegaflow-core`)
 

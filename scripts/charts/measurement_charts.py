@@ -106,7 +106,7 @@ def chart_regresion():
     ax.axvline(42.81, color=INK, ls="--", lw=1.2, zorder=1)
     ax.text(42.81, -0.6, "línea base 42.81", fontsize=9, color=INK, ha="center", va="bottom")
     finish(fig, "regresion-octopath.png",
-           "2026-11-15 · Octopath Traveler II, D3D11, daemon apagado · fuente: 2026-11-15-regresion-octopath.md "
+           "2026-11-15 · Octopath Traveler II, D3D11, daemon apagado · fuente: 2026-11-15-octopath-regression.md "
            "(tabla de tandas); límite de la puerta −1 %.")
 
 
@@ -127,7 +127,7 @@ def chart_fse():
           "1 % Low agrupado")
     hide_ylabels(a2)
     finish(fig, "fse-octopath.png",
-           "2026-11-20 · Octopath Traveler II sin preset UMA, ABBA · fuente: 2026-11-20-fse-octopath.md y "
+           "2026-11-20 · Octopath Traveler II sin preset UMA, ABBA · fuente: 2026-11-20-octopath-fse.md y "
            "assets/2026-11-20-fse/summary.csv (vfdev frames: «no cuenta»; IC95 del 1 % Low −2.3…+10.5 %).")
 
 
@@ -183,7 +183,7 @@ def chart_f5():
     hide_ylabels(a2)
     finish(fig, "f5-reales.png",
            "2026-11-29 · Octopath Traveler II + Chrome (6 workers), ABBA, 3 capturas de 120 s · fuente: §1.2 de "
-           "2026-11-29-f5-reales.md (vfdev frames: «no cuenta»; IC95 del 1 % Low −6.2…+5.5 %).")
+           "2026-11-29-f5-real-games.md (vfdev frames: «no cuenta»; IC95 del 1 % Low −6.2…+5.5 %).")
 
 
 # --- resumen para verification-status.md (inglés) ------------------------------
@@ -208,7 +208,7 @@ def chart_summary():
 
 # --- 2026-12-04: base M -------------------------------------------------------
 def chart_base_m():
-    # (FPS medio c1, c2), (1 % Low c1, c2) por lanzamiento; copiado de 2026-12-04-base-m.md
+    # (FPS medio c1, c2), (1 % Low c1, c2) por lanzamiento; copiado de 2026-12-04-baseline-m.md
     caps = [((42.42, 42.39), (38.18, 38.46)), ((43.01, 43.03), (38.92, 39.51)), ((43.11, 43.08), (39.34, 39.88)),
             ((43.05, 43.04), (39.35, 39.75)), ((43.11, 43.12), (38.81, 39.66))]
 
@@ -225,13 +225,13 @@ def chart_base_m():
     panel(a2, rows(1), "1 % Low")
     hide_ylabels(a2)
     finish(fig, "base-m.png",
-           "2026-12-04 · Octopath Traveler II, preset full, D3D11, daemon apagado · fuente: 2026-12-04-base-m.md; "
+           "2026-12-04 · Octopath Traveler II, preset full, D3D11, daemon apagado · fuente: 2026-12-04-baseline-m.md; "
            "vfregress --make: ruido FPS 1.66 % con los 5 lanzamientos, 0.21 % sin el primero.")
 
 
 # --- 2026-12-04: I1 resolución interna ----------------------------------------
 def chart_i1():
-    # (FPS medio, 1 % Low) de las 4 capturas por condición; copiado de 2026-12-04-i1-resolucion.md
+    # (FPS medio, 1 % Low) de las 4 capturas por condición; copiado de 2026-12-04-i1-resolution.md
     caps = [("100 % (preset full)", GRAY, [(43.05, 36.61), (43.10, 39.13), (42.50, 36.20), (42.78, 39.06)]),
             ("85 % + TAAU", BLUE, [(46.24, 39.41), (46.49, 42.03), (46.20, 39.32), (46.18, 41.89)]),
             ("75 % + TAAU", BLUE, [(52.60, 44.53), (52.76, 47.30), (52.18, 44.37), (52.39, 47.12)]),
@@ -247,11 +247,11 @@ def chart_i1():
     hide_ylabels(a2)
     finish(fig, "i1-resolucion.png",
            "2026-12-04 · Octopath Traveler II, preset full, D3D11, daemon apagado, ABCDDCBA con un lanzamiento de "
-           "calentamiento que no cuenta · fuente: 2026-12-04-i1-resolucion.md. Menos resolución = imagen menos nítida.")
+           "calentamiento que no cuenta · fuente: 2026-12-04-i1-resolution.md. Menos resolución = imagen menos nítida.")
 
 
 def chart_i1d():
-    # (FPS medio, 1 % Low) de las 6 capturas por condición; copiado de 2026-12-04-i1-resolucion.md (i1d)
+    # (FPS medio, 1 % Low) de las 6 capturas por condición; copiado de 2026-12-04-i1-resolution.md (i1d)
     caps = [("Daemon, preset full", GRAY, [(42.85, 35.53), (42.94, 38.95), (42.88, 36.89), (43.02, 38.95),
                                           (42.69, 37.44), (42.67, 37.12)]),
             ("Daemon + opción 85 % FXAA", BLUE, [(53.35, 44.99), (53.56, 47.98), (53.41, 45.85), (53.26, 44.76),
@@ -267,12 +267,12 @@ def chart_i1d():
     hide_ylabels(a2)
     finish(fig, "i1d-daemon.png",
            "2026-12-04 · Octopath Traveler II, D3D11, daemon encendido, 3 lanzamientos por condición intercalados "
-           "tras uno de calentamiento · fuente: 2026-12-04-i1-resolucion.md (i1d). vfregress: PASS.")
+           "tras uno de calentamiento · fuente: 2026-12-04-i1-resolution.md (i1d). vfregress: PASS.")
 
 
 # --- 2026-12-04: A3a prototipo WebView2 frente a la ventana Win32 -------------
 def chart_webview2():
-    # MB copiados de 2026-12-04-webview2-prototipo.md (trabajo gui-mem y webproto, laptop, ventana abierta).
+    # MB copiados de 2026-12-04-webview2-prototype.md (trabajo gui-mem y webproto, laptop, ventana abierta).
     win32_ws, win32_pv = 26.39, 6.54
     web_ws, web_pv = 309.38, 67.78
     fig, ((a1, a2),) = make_fig("La ventana WebView2 ocupa unas 12 veces la memoria de la ventana Win32 actual "
@@ -286,11 +286,11 @@ def chart_webview2():
     hide_ylabels(a2)
     finish(fig, "webview2-prototipo.png",
            "2026-12-04 · laptop de pruebas, WebView2 Runtime 158.0.4370.61, daemon de prueba con --observe · "
-           "fuente: 2026-12-04-webview2-prototipo.md. Una lectura por ventana tras asentarse; escalas distintas por panel.")
+           "fuente: 2026-12-04-webview2-prototype.md. Una lectura por ventana tras asentarse; escalas distintas por panel.")
 
 # --- 2026-12-05: I2 lector de disco de fondo, sin y con prioridad de E/S muy baja --
 def chart_i2_disco():
-    # (FPS medio, 1 % Low) de las 3 capturas por condición; copiado de 2026-12-05-i2-disco-fondo.md
+    # (FPS medio, 1 % Low) de las 3 capturas por condición; copiado de 2026-12-05-i2-background-disk.md
     caps = [("Sin lector de fondo", GRAY, [(29.85, 27.35), (29.76, 25.90), (29.80, 27.29)]),
             ("Lector, E/S normal", BLUE, [(28.87, 26.35), (28.85, 26.24), (28.89, 26.21)]),
             ("Lector, E/S muy baja", BLUE, [(28.86, 26.03), (28.86, 26.27), (28.88, 26.36)])]
@@ -305,11 +305,11 @@ def chart_i2_disco():
     hide_ylabels(a2)
     finish(fig, "i2-disco-fondo.png",
            "2026-12-05 · Octopath Traveler II, D3D11, Engine.ini de fábrica (escena cerca de 30 FPS), daemon apagado, "
-           "lector de 1,4 GB/s sin caché, condiciones rotadas · fuente: 2026-12-05-i2-disco-fondo.md.")
+           "lector de 1,4 GB/s sin caché, condiciones rotadas · fuente: 2026-12-05-i2-background-disk.md.")
 
 
 def chart_recortes_niveles():
-    # (FPS medio, 1 % Low) de las 4 capturas por condición; copiado de 2026-12-05-recortes-niveles.md
+    # (FPS medio, 1 % Low) de las 4 capturas por condición; copiado de 2026-12-05-cut-levels.md
     caps = [("Fábrica", GRAY, [(29.81, 26.33), (29.87, 27.07), (29.95, 25.76), (30.12, 27.39)]),
             ("Solo sombras (6)", BLUE, [(30.90, 25.82), (31.05, 27.80), (30.70, 26.52), (30.86, 27.82)]),
             ("Solo luz (5)", BLUE, [(34.92, 29.65), (34.97, 31.17), (35.25, 31.80), (35.28, 31.89)]),
@@ -325,11 +325,11 @@ def chart_recortes_niveles():
     hide_ylabels(a2)
     finish(fig, "recortes-niveles.png",
            "2026-12-05 · Octopath Traveler II, D3D11, cada grupo de recortes solo sobre el Engine.ini de fábrica, "
-           "daemon apagado, ABBA de 2 lanzamientos por condición · fuente: 2026-12-05-recortes-niveles.md.")
+           "daemon apagado, ABBA de 2 lanzamientos por condición · fuente: 2026-12-05-cut-levels.md.")
 
 
 def chart_tope_fps():
-    # (FPS medio, 1 % Low) de las 6 capturas por condición; copiado de 2026-12-05-tope-fps.md
+    # (FPS medio, 1 % Low) de las 6 capturas por condición; copiado de 2026-12-05-fps-cap.md
     caps = [("Preset completo", GRAY, [(42.18, 34.12), (42.26, 36.59), (42.02, 35.31), (42.14, 37.38),
                                        (42.16, 36.98), (42.19, 36.69)]),
             ("Con t.MaxFPS=39", BLUE, [(42.00, 36.81), (42.01, 37.23), (42.24, 35.43), (42.53, 37.85),
@@ -344,7 +344,7 @@ def chart_tope_fps():
     hide_ylabels(a2)
     finish(fig, "tope-fps.png",
            "2026-12-05 · Octopath Traveler II, D3D11, preset completo con y sin t.MaxFPS=39, daemon apagado, "
-           "ABBA de 3 lanzamientos por condición · fuente: 2026-12-05-tope-fps.md.")
+           "ABBA de 3 lanzamientos por condición · fuente: 2026-12-05-fps-cap.md.")
 
 
 def chart_calor():

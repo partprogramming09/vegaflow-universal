@@ -1,103 +1,103 @@
-# Diagnóstico del laptop de pruebas (2026-11-09)
+# Test laptop diagnosis (2026-11-09)
 
-> **Note:** this dated report is kept in Spanish, as it was recorded. Use your browser's translator to read it in another language; the living summary in English is [Verification status](./verification-status.md).
+> **Note:** this dated report records the measurement as it was taken; the living summary is [Verification status](./verification-status.md).
 
-**Lector:** personas y agentes. Lecturas hechas por SSH y con los trabajos `doctor` y `state` de WinBridge, sin cambiar nada salvo lo indicado en "Cambios hechos".
+**Reader:** people and agents. Readings taken over SSH and with the `doctor` and `state` jobs of WinBridge, without changing anything except what is listed under "Changes made".
 
-Equipo: Ryzen 5 4600H con Radeon Vega 6, Windows 11 26H2 (compilación 26300.9818), 16 GB.
+Machine: Ryzen 5 4600H with Radeon Vega 6, Windows 11 26H2 (build 26300.9818), 16 GB.
 
-## Fase 0: línea base
+## Phase 0: baseline
 
-Clon limpio de `61eed56` en el laptop (carpeta nueva; la copia vieja no se tocó), compilado con `scripts/build.ps1 -RunTests`:
+Clean clone of `61eed56` on the laptop (new folder; the old copy was not touched), built with `scripts/build.ps1 -RunTests`:
 
-- **C++: 31 de 31 pruebas en verde** (202 s, compilación incluida).
-- **Rust (`cargo test --target x86_64-pc-windows-gnu`): 25 de 25 en verde.**
-- El clon nuevo está en `C:\dev\vegaflow-universal`; `scripts/remote/.env` apunta ahí (`VFJOB_REPO`), y `scripts/remote/vfdev build-test` lo confirmó: 31 de 31. La copia vieja sigue en el laptop, sin uso, con el historial antiguo: no hacer `push` desde ella.
+- **C++: 31 of 31 tests green** (202 s, build included).
+- **Rust (`cargo test --target x86_64-pc-windows-gnu`): 25 of 25 green.**
+- The new clone is at `C:\dev\vegaflow-universal`; `scripts/remote/.env` points there (`VFJOB_REPO`), and `scripts/remote/vfdev build-test` confirmed it: 31 of 31. The old copy is still on the laptop, unused, with the old history: do not `push` from it.
 
-## Lo que la investigación decía y lo que el laptop muestra
+## What the research said and what the laptop shows
 
-| Afirmación (documento) | Resultado en el laptop | Veredicto |
+| Claim (document) | Result on the laptop | Verdict |
 |---|---|---|
-| El canal de la memoria se puede deducir de `Win32_PhysicalMemory` (investigación interna `recursos-de-windows.md`) | `BankLabel` dice "P0 CHANNEL A" y "P0 CHANNEL B": dos módulos de 8 GB (Micron y ADATA), DDR4-3200, configurados a 3200 | **Confirmado en este equipo.** Doble canal y a velocidad nominal. Falta ver otros fabricantes |
-| `ConfiguredClockSpeed` y `Speed` existen y se pueden comparar (investigación interna `fps-y-estabilidad.md`) | Los dos dan 3200 | **Confirmado** |
-| HVCI y la plataforma de máquina virtual pueden costar rendimiento | VBS apagado (`VirtualizationBasedSecurityStatus=0`), sin hipervisor, `VirtualMachinePlatform` desactivada | En este equipo **no aplica** |
-| `PERFEPP` solo tiene efecto con CPPC en modo autónomo | `PERFAUTONOMOUS=1` (activado); EPP en 50 | En este equipo `PERFEPP` **sí tiene efecto** |
-| Un overlay carga `vulkan-1.dll` en un juego DX11 (investigación interna `apis-graficas-dx-y-vulkan.md`) | Octopath Traveler II con el overlay de Steam cargado (`gameoverlayrenderer64.dll`): **sin** `vulkan-1.dll` | **Desmentido** para el overlay de Steam en este juego |
-| "Si `d3d11.dll` está en la carpeta del juego, es DXVK" (propuesta de la misma página) | En la carpeta de Octopath hay un `d3d11.dll` que **no es DXVK**: es SCSKiller (ver abajo) | **Desmentido:** esa regla clasificaría mal |
-| Capas Vulkan implícitas huérfanas | Seis capas (overlay de Epic, overlay de Steam y fossilize de Steam, en 64 y 32 bits); todas apuntan a archivos que existen. Cada JSON trae su variable para desactivarla (`disable_environment`, p. ej. `DISABLE_VK_LAYER_VALVE_steam_overlay_1`) | Ninguna huérfana. **Confirmado** el nombre de la clave JSON |
-| ICD de Vulkan huérfanos | `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` no existe; el driver de AMD registra su Vulkan en la clave de la clase de pantalla (`VulkanDriverName`) | No hay restos. La ruta a revisar es la clase del adaptador, no `Khronos\Vulkan\Drivers` |
-| Vega en mantenimiento | Driver 31.0.21925.1001, fecha 2026-05-19, fecha compatible con la rama "Adrenalin 26.5.2 para Polaris y Vega" que cita la prensa | Coherente, sin confirmación de AMD |
-| Precompilación de sombreadores de Steam | La capa `VkLayer_steam_fossilize` está registrada y `config.vdf` tiene `ShaderCacheSize` | Probablemente activa; no se localizó el interruptor |
-| Caché de sombreadores y Sensor de almacenamiento | D3DSCache 3 MB, AMD DxCache 143 MB, DxcCache 6 MB, VkCache 1 MB; Sensor de almacenamiento **activado** | Sigue sin saberse si el Sensor la borra |
-| Modo de energía efectivo | Plan "Equilibrado" con el **overlay "Mejor rendimiento" en corriente y también en batería** | Quién lo puso no consta (ni VegaFlow ni el usuario lo dicen) |
-| Modo Juego, GameDVR | Modo Juego activado; captura de la Game Bar apagada | Sin problema |
-| HAGS | `HwSchMode` no existe (valor por defecto del driver) | No configurada |
-| Pantalla | 1920×1080 a 60 Hz; el driver dice que 60 Hz es el máximo | Sin problema |
+| The memory channel can be deduced from `Win32_PhysicalMemory` (internal research `recursos-de-windows.md`) | `BankLabel` reads "P0 CHANNEL A" and "P0 CHANNEL B": two 8 GB modules (Micron and ADATA), DDR4-3200, configured at 3200 | **Confirmed on this machine.** Dual channel and at nominal speed. Other manufacturers still to be checked |
+| `ConfiguredClockSpeed` and `Speed` exist and can be compared (internal research `fps-y-estabilidad.md`) | Both give 3200 | **Confirmed** |
+| HVCI and the virtual machine platform can cost performance | VBS off (`VirtualizationBasedSecurityStatus=0`), no hypervisor, `VirtualMachinePlatform` disabled | On this machine **does not apply** |
+| `PERFEPP` only has an effect with CPPC in autonomous mode | `PERFAUTONOMOUS=1` (enabled); EPP at 50 | On this machine `PERFEPP` **does have** an effect |
+| An overlay loads `vulkan-1.dll` in a DX11 game (internal research `apis-graficas-dx-y-vulkan.md`) | Octopath Traveler II with the Steam overlay loaded (`gameoverlayrenderer64.dll`): **no** `vulkan-1.dll` | **Disproved** for the Steam overlay in this game |
+| "If `d3d11.dll` is in the game folder, it is DXVK" (proposal on the same page) | In the Octopath folder there is a `d3d11.dll` that is **not DXVK**: it is SCSKiller (see below) | **Disproved:** that rule would misclassify |
+| Orphaned implicit Vulkan layers | Six layers (Epic overlay, Steam overlay and Steam fossilize, in 64 and 32 bit); all point to files that exist. Each JSON carries its variable to disable it (`disable_environment`, e.g. `DISABLE_VK_LAYER_VALVE_steam_overlay_1`) | None orphaned. **Confirmed** the JSON key name |
+| Orphaned Vulkan ICDs | `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` does not exist; the AMD driver registers its Vulkan under the display class key (`VulkanDriverName`) | No leftovers. The path to review is the adapter class, not `Khronos\Vulkan\Drivers` |
+| Vega in maintenance | Driver 31.0.21925.1001, date 2026-05-19, a date consistent with the "Adrenalin 26.5.2 for Polaris and Vega" branch cited by the press | Consistent, no confirmation from AMD |
+| Steam shader precompilation | The `VkLayer_steam_fossilize` layer is registered and `config.vdf` has `ShaderCacheSize` | Probably active; the switch was not located |
+| Shader cache and Storage Sense | D3DSCache 3 MB, AMD DxCache 143 MB, DxcCache 6 MB, VkCache 1 MB; Storage Sense **enabled** | Still unknown whether Storage Sense deletes it |
+| Effective power mode | "Balanced" plan with the **"Best performance" overlay on AC power and also on battery** | Who set it is not recorded (neither VegaFlow nor the user says so) |
+| Game Mode, GameDVR | Game Mode enabled; Game Bar capture off | No problem |
+| HAGS | `HwSchMode` does not exist (driver default) | Not configured |
+| Display | 1920×1080 at 60 Hz; the driver says 60 Hz is the maximum | No problem |
 
-## Problemas encontrados
+## Problems found
 
-1. **SCSKiller dentro de Octopath Traveler II.** El `d3d11.dll` de la carpeta del juego es "SCSKiller D3D12 proxy" 1.4.6.0, sin firmar. SCSKiller es una herramienta contra los tirones por compilación de sombreadores, instalada desde Descargas (instaladores del 2026-10-13 y del 2026-10-25), que arranca con Windows y guarda sesiones de Octopath (Steam 1971650) y de un juego de EA. El archivo es del 2026-11-07, así que **cualquier medición de Octopath desde entonces lleva SCSKiller dentro**. La línea base [`baselines/octopath_world.json`](https://github.com/partprogramming09/vegaflow-universal/blob/main/scripts/remote/baselines/octopath_world.json) entró en git el 2026-11-05, antes de ese archivo, pero SCSKiller está instalado desde el 2026-10-13 y una versión anterior del DLL pudo estar ya en la carpeta: no se sabe con certeza si la línea base lleva SCSKiller. No se cambió nada: es software del usuario.
-2. **VegaFlow escribió preferencias de GPU para programas que no son juegos:** `mmc.exe`, `LockApp.exe`, `ShellHost.exe`, Radeon Software, los launchers de EA y Epic, SCSKiller y **el propio `vegaflow_daemon.exe`**. Son falsos positivos del detector de juegos, y además `GpuPreference=2` no hace nada en un equipo con una sola gráfica. Se quedaron en el registro sin copia en `RegBackup`.
-3. **Ajustes de energía fuera de fábrica con el daemon parado:** `PERFBOOSTMODE=3` y `ASPM=0` según `doctor` y `state`. VegaFlow solo escribe 4 o 2 en `PERFBOOSTMODE` (`src/optimize/graphics/power_mode.cpp:69-89`), así que el 3 lo puso otro programa o una versión vieja. Después de correr la suite valían 2 y 1. El guardián de la suite debería devolver los valores previos (3 y 0), y leyendo `power_mode.cpp` y `tests/test_main.cpp:74-81` no se encontró qué camino escribió los de fábrica: queda abierto. Si la suite pisa los valores que había, la frase "devuelve el plan a su estado previo" de `verification-status.md` no es exacta. Es el defecto conocido de cambios que sobreviven al daemon (fase 2b).
-4. **Valores del driver de AMD escritos en el registro:** `ShaderCache=0x32` (forzada), `EnableUlps=0`, `FlipQueueSize=1`, `TurboSync=0`, `Tessellation=64`. `state` los marca "solo informe" porque no se conoce el valor de fábrica; no se tocaron.
-5. **Programas de fondo pesados:** la app de EA (`EACefSubProcess`) lleva unos 18 000 s de CPU y 1 GB de memoria; el launcher de Epic y su overlay, unos 4 600 s cada uno, en dos días encendido. Es justo la carga que el confinamiento del fondo corrige, y la que la fase 5 debería clasificar como "launcher".
+1. **SCSKiller inside Octopath Traveler II.** The `d3d11.dll` in the game folder is "SCSKiller D3D12 proxy" 1.4.6.0, unsigned. SCSKiller is a tool against shader-compilation stutter, installed from Downloads (installers dated 2026-10-13 and 2026-10-25), which starts with Windows and saves sessions of Octopath (Steam 1971650) and of an EA game. The file is dated 2026-11-07, so **any Octopath measurement since then includes SCSKiller**. The baseline [`baselines/octopath_world.json`](https://github.com/partprogramming09/vegaflow-universal/blob/main/scripts/remote/baselines/octopath_world.json) entered git on 2026-11-05, before that file, but SCSKiller has been installed since 2026-10-13 and an earlier version of the DLL may already have been in the folder: it is not known for certain whether the baseline includes SCSKiller. Nothing was changed: it is the user's software.
+2. **VegaFlow wrote GPU preferences for programs that are not games:** `mmc.exe`, `LockApp.exe`, `ShellHost.exe`, Radeon Software, the EA and Epic launchers, SCSKiller and **the `vegaflow_daemon.exe` itself**. They are false positives of the game detector, and in addition `GpuPreference=2` does nothing on a machine with a single GPU. They stayed in the registry with no copy in `RegBackup`.
+3. **Power settings off factory defaults with the daemon stopped:** `PERFBOOSTMODE=3` and `ASPM=0` according to `doctor` and `state`. VegaFlow only writes 4 or 2 to `PERFBOOSTMODE` (`src/optimize/graphics/power_mode.cpp:69-89`), so the 3 was set by another program or by an old version. After running the suite they were 2 and 1. The suite's guard should restore the previous values (3 and 0), and reading `power_mode.cpp` and `tests/test_main.cpp:74-81` did not reveal which path wrote the factory values: it remains open. If the suite overwrites the values that were there, the sentence "returns the plan to its previous state" in `verification-status.md` is not exact. This is the known defect of changes that survive the daemon (phase 2b).
+4. **AMD driver values written to the registry:** `ShaderCache=0x32` (forced), `EnableUlps=0`, `FlipQueueSize=1`, `TurboSync=0`, `Tessellation=64`. `state` marks them "report only" because the factory value is not known; they were not touched.
+5. **Heavy background programs:** the EA app (`EACefSubProcess`) has about 18 000 s of CPU and 1 GB of memory; the Epic launcher and its overlay, about 4 600 s each, over two days running. It is exactly the load that background confinement corrects, and that phase 5 should classify as "launcher".
 
-6. **RyzenAdj del usuario en marcha durante todo:** `C:\RyzenAdj\Auto_Gaming_Watcher.ps1` lanza `ryzenadj.exe` cada 20 s con el cargador (STAPM 30 W, rápido 35 W, 85 °C) y cada 30 s con batería (15 W). `ryzenadj.exe` falla: 300 errores 1000 en el registro de aplicaciones en 3 días (el máximo leído). La carpeta incluye `WinRing0x64.sys`, un driver con fama de vulnerable (sin comprobar en la lista de bloqueo de Microsoft). Cambia los límites de potencia por debajo de cualquier medición; no se tocó.
+6. **The user's RyzenAdj running throughout:** `C:\RyzenAdj\Auto_Gaming_Watcher.ps1` launches `ryzenadj.exe` every 20 s on AC power (STAPM 30 W, fast 35 W, 85 °C) and every 30 s on battery (15 W). `ryzenadj.exe` fails: 300 error 1000 entries in the application log in 3 days (the maximum read). The folder includes `WinRing0x64.sys`, a driver with a reputation for being vulnerable (not checked against Microsoft's blocklist). It changes the power limits below any measurement; it was not touched.
 
-## Cambios hechos en el laptop
+## Changes made on the laptop
 
-| Qué | Estado final | Copia o vuelta atrás |
+| What | Final state | Copy or rollback |
 |---|---|---|
-| Clon nuevo en `C:\dev\vegaflow-universal` | Se queda | La copia vieja sigue intacta |
-| `vegaflow_daemon.exe` de `C:\ProgramData\VegaFlow` cambiado por el del clon (`61eed56`) | Se queda | El anterior en `vegaflow_daemon.2026-11-08.exe` |
-| Tareas `VegaFlow-Start`, `-Stop`, `-State` y `-Restore` con `-WindowStyle Hidden` | Se queda (arreglo) | Igual que `scripts/setup_tasks.ps1` del repo |
-| 8 preferencias de GPU de programas que no son juegos | Quitadas | `respaldo-2026-11-09\UserGpuPreferences.reg` |
-| `PERFBOOSTMODE` y `ASPM` | En 2 y 1 (fábrica); ya estaban así al restaurar | `respaldo-2026-11-09\*.txt` |
-| `config\config.json` (temporizador a 15,6 ms para una prueba) | Devuelto a 0,5 ms | `config.json.2026-11-09.bak` |
-| `ab_profile.ps1` (modo `--dry-run` para una prueba) | Devuelto | — |
-| `d3d11.dll` de SCSKiller en la carpeta de Octopath | Renombrado durante las pruebas y **restaurado** | — |
-| Programa SCSKiller | Cerrado durante las pruebas; **no se volvió a abrir** (arranca solo al iniciar sesión) | — |
-| Octopath Traveler II | Abierto y cerrado varias veces | — |
-| EcoQoS aplicado a mano a procesos de fondo | Quitado al terminar cada prueba | — |
-| Guiones temporales `vfx_*.ps1` y capturas `oct1/oct2.png` | Borrados | — |
+| New clone at `C:\dev\vegaflow-universal` | Kept | The old copy is still intact |
+| `vegaflow_daemon.exe` in `C:\ProgramData\VegaFlow` replaced with the one from the clone (`61eed56`) | Kept | The previous one at `vegaflow_daemon.2026-11-08.exe` |
+| Tasks `VegaFlow-Start`, `-Stop`, `-State` and `-Restore` with `-WindowStyle Hidden` | Kept (fix) | Same as `scripts/setup_tasks.ps1` in the repo |
+| 8 GPU preferences for programs that are not games | Removed | `respaldo-2026-11-09\UserGpuPreferences.reg` |
+| `PERFBOOSTMODE` and `ASPM` | Back to 2 and 1 (factory); they were already like that when restored | `respaldo-2026-11-09\*.txt` |
+| `config\config.json` (timer at 15.6 ms for a test) | Restored to 0.5 ms | `config.json.2026-11-09.bak` |
+| `ab_profile.ps1` (`--dry-run` mode for a test) | Restored | — |
+| SCSKiller's `d3d11.dll` in the Octopath folder | Renamed during the tests and **restored** | — |
+| SCSKiller program | Closed during the tests; **not reopened** (it starts by itself at sign-in) | — |
+| Octopath Traveler II | Opened and closed several times | — |
+| EcoQoS applied by hand to background processes | Removed at the end of each test | — |
+| Temporary scripts `vfx_*.ps1` and screenshots `oct1/oct2.png` | Deleted | — |
 
-En el Mac, `scripts/remote/.env` (no versionado) apunta ahora al clon nuevo. Los procesos `chrome` que aparecen en las pruebas son del Chrome del usuario en segundo plano (`--no-startup-window`), no restos de la carga de prueba. Los resúmenes JSON de los A/B con la herramienta corregida están en [`assets/2026-11-09/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/docs/measurements/assets/2026-11-09); los CSV de cuadros (16 MB) quedan en el laptop (`vfdev fetch n09fix`).
+On the Mac, `scripts/remote/.env` (not versioned) now points to the new clone. The `chrome` processes that appear in the tests belong to the user's Chrome running in the background (`--no-startup-window`), not to leftovers of the test load. The JSON summaries of the A/B runs with the corrected tool are in [`assets/2026-11-09/`](https://github.com/partprogramming09/vegaflow-universal/tree/main/docs/measurements/assets/2026-11-09); the frame CSVs (16 MB) stay on the laptop (`vfdev fetch n09fix`).
 
-## Mediciones en Octopath Traveler II sin SCSKiller (2026-11-09)
+## Measurements in Octopath Traveler II without SCSKiller (2026-11-09)
 
-Condición: `d3d11.dll` de SCSKiller renombrado a `d3d11.dll.scskiller-off` y SCSKiller cerrado (a petición del usuario, para medir solo VegaFlow); daemon compilado de `61eed56` desplegado (el anterior quedó como `vegaflow_daemon.2026-11-08.exe`); escena del autoguardado; PresentMon con `scripts/bench.ps1`. El `RyzenAdj` del usuario siguió activo en todas las condiciones (ver problemas).
+Condition: SCSKiller's `d3d11.dll` renamed to `d3d11.dll.scskiller-off` and SCSKiller closed (at the user's request, to measure only VegaFlow); daemon built from `61eed56` deployed (the previous one kept as `vegaflow_daemon.2026-11-08.exe`); autosave scene; PresentMon with `scripts/bench.ps1`. The user's `RyzenAdj` stayed active in all conditions (see problems).
 
-**Defecto de la herramienta de pruebas, corregido.** La tarea `VegaFlow-Start` lanzaba PowerShell sin `-WindowStyle Hidden` y dejaba una consola "Administrador: powershell.exe" encima del juego. Se corrigió en las tareas del laptop y en `scripts/setup_tasks.ps1`. No era la causa de la regresión de abajo (la regresión sigue sin la consola), pero sesgaba cualquier medición "con daemon" anterior.
+**Test-tool defect, fixed.** The `VegaFlow-Start` task launched PowerShell without `-WindowStyle Hidden` and left an "Administrator: powershell.exe" console on top of the game. It was fixed in the laptop tasks and in `scripts/setup_tasks.ps1`. It was not the cause of the regression below (the regression remains without the console), but it biased any earlier "with daemon" measurement.
 
-| Prueba (A/B intercalado) | Apagado | Encendido | Lectura |
+| Test (interleaved A/B) | Off | On | Reading |
 |---|---|---|---|
-| Daemon, sin carga, 3×120 s (con la consola visible) | 42,77 · 42,91 · 42,84 FPS; 1 % Low 33,2 · 34,6 · 34,6 | 42,80 · 42,61 · 42,74; 1 % Low 32,8 · 30,9 · 32,4 | Media igual; 1 % Low ≈ −6 % |
-| Daemon, sin carga, 3×120 s (consola corregida) | 42,81 · 42,81 · 42,76; 1 % Low 34,1 · 34,6 · 34,4 | 42,70 · 42,67 · 42,73; 1 % Low 32,2 · 32,1 · 32,6 | **Regresión real: 1 % Low ≈ −6 %**; el juego pasa de Legacy Flip a Independent Flip |
-| Daemon, 4 workers de Chrome, 3×120 s | 26,78 · 25,70 · 25,66; 1 % Low 18,6 · 18,7 · 17,9 | 35,68 · 34,88 · 35,69; 1 % Low 23,1 · 23,4 · 25,2 | **+36 % de media, +30 % de 1 % Low** |
-| Daemon sin el temporizador de 0,5 ms, sin carga | 42,83 · 42,83 · 42,85; 1 % Low 34,2 · 34,6 · 35,8 | 42,83 · 42,79 · 42,74; 1 % Low 32,0 · 34,3 · 32,6 | El temporizador no es la causa |
+| Daemon, no load, 3×120 s (with the console visible) | 42.77 · 42.91 · 42.84 FPS; 1 % Low 33.2 · 34.6 · 34.6 | 42.80 · 42.61 · 42.74; 1 % Low 32.8 · 30.9 · 32.4 | Average equal; 1 % Low ≈ −6 % |
+| Daemon, no load, 3×120 s (console fixed) | 42.81 · 42.81 · 42.76; 1 % Low 34.1 · 34.6 · 34.4 | 42.70 · 42.67 · 42.73; 1 % Low 32.2 · 32.1 · 32.6 | **Real regression: 1 % Low ≈ −6 %**; the game moves from Legacy Flip to Independent Flip |
+| Daemon, 4 Chrome workers, 3×120 s | 26.78 · 25.70 · 25.66; 1 % Low 18.6 · 18.7 · 17.9 | 35.68 · 34.88 · 35.69; 1 % Low 23.1 · 23.4 · 25.2 | **+36 % average, +30 % of 1 % Low** |
+| Daemon without the 0.5 ms timer, no load | 42.83 · 42.83 · 42.85; 1 % Low 34.2 · 34.6 · 35.8 | 42.83 · 42.79 · 42.74; 1 % Low 32.0 · 34.3 · 32.6 | The timer is not the cause |
 
-Aislamiento con el daemon apagado (3×60 s intercalado cada uno, sin carga):
+Isolation with the daemon off (3×60 s interleaved each, no load):
 
-| Componente aplicado a mano | Resultado |
+| Component applied by hand | Result |
 |---|---|
-| Prioridad del juego Normal / AboveNormal / High | Todas 42,8 de media y ≈34 de 1 % Low: **HIGH no aporta nada sin carga de fondo**; con carga está sin aislar |
-| Perfil de energía APU (`--apu-gpu-priority`: boost 4, EPP 25, ASPM 0) | Sin cambio (42,4–42,9; 1 % Low 34–35) |
-| `Win32PrioritySeparation=0x28` | Sin cambio |
-| Valores FSE de `GameConfigStore` | Ya estaban iguales con el daemon apagado: no pueden ser la causa |
-| EcoQoS solo al overlay de Epic (`EOSOverlayRenderer`) | Sin cambio (1 % Low 34,0 frente a 34,0) |
-| Daemon en `--dry-run` (calcula sin aplicar) | Se queda en Legacy Flip: **la regresión viene de algo que aplica** |
-| EcoQoS a todo el fondo de la sesión (33 procesos) | Sin cambio (1 % Low 33,8 · 34,1 · 33,4 frente a 33,9 · 34,0 · 33,6) |
-| Reescribir con el mismo valor `GameConfigStore` y `UserGpuPreferences` del juego | Sin cambio; se queda en Legacy Flip |
-| Purga de la lista en espera y vaciado del fondo (`--purge-now`, dos veces por medición de 90 s) | Dentro del ruido (1 % Low medio 33,8 con purga, 34,2 sin ella). El guardián de memoria compartida (`EvaluateUmaPressureGuard`) solo hace este mismo vaciado del fondo (`memory_manager.cpp:408`), así que queda cubierto |
+| Game priority Normal / AboveNormal / High | All 42.8 average and ≈34 of 1 % Low: **HIGH adds nothing without background load**; with load it is not yet isolated |
+| APU power profile (`--apu-gpu-priority`: boost 4, EPP 25, ASPM 0) | No change (42.4–42.9; 1 % Low 34–35) |
+| `Win32PrioritySeparation=0x28` | No change |
+| FSE values in `GameConfigStore` | Already the same with the daemon off: they cannot be the cause |
+| EcoQoS only on Epic's overlay (`EOSOverlayRenderer`) | No change (1 % Low 34.0 vs 34.0) |
+| Daemon in `--dry-run` (computes without applying) | Stays on Legacy Flip: **the regression comes from something that applies** |
+| EcoQoS on the whole session background (33 processes) | No change (1 % Low 33.8 · 34.1 · 33.4 vs 33.9 · 34.0 · 33.6) |
+| Rewriting the game's `GameConfigStore` and `UserGpuPreferences` with the same value | No change; stays on Legacy Flip |
+| Standby list purge and background flush (`--purge-now`, twice per 90 s measurement) | Within noise (1 % Low average 33.8 with purge, 34.2 without). The shared-memory guard (`EvaluateUmaPressureGuard`) only does this same background flush (`memory_manager.cpp:408`), so it is covered |
 
-Los descartes son de 60 s (90 s la purga), con menos potencia que el A/B de 120 s: una diferencia pequeña podría no verse.
+The discards are 60 s long (90 s for the purge), with less power than the 120 s A/B: a small difference might not show.
 
-Qué aplica el daemon de verdad sin carga (leído en vivo): prioridad High y E/S 2 al juego; EcoQoS a **todo** el fondo de la sesión aunque no consuma CPU (Chrome, Steam, EA, Epic y su overlay, `msedgewebview2`, `AUEPMaster`), sin confinar a nadie con CPU Sets. El código pone la E/S a 2 con el comentario "High", pero en NT el 2 es Normal (`src/optimize/cpu_orchestrator.cpp:180`).
+What the daemon actually applies without load (read live): High priority and I/O 2 to the game; EcoQoS to **the whole** session background even if it uses no CPU (Chrome, Steam, EA, Epic and its overlay, `msedgewebview2`, `AUEPMaster`), without confining anyone with CPU Sets. The code sets I/O to 2 with the comment "High", but in NT 2 is Normal (`src/optimize/cpu_orchestrator.cpp:180`).
 
-**Causa de la regresión sin carga: sin aislar.** Ningún componente aplicado por separado desde fuera la reproduce, ni el cambio a Independent Flip. Quedan la prioridad de E/S y de memoria del juego, el hilo de la ventana y las combinaciones (por ejemplo, High más EcoQoS a la vez). El siguiente paso es una compilación de diagnóstico con un interruptor por componente (trabajo de código, con su test).
+**Cause of the no-load regression: not isolated.** No component applied separately from outside reproduces it, nor the switch to Independent Flip. Remaining suspects: the game's I/O and memory priority, the window's thread, and the combinations (for example, High plus EcoQoS at once). The next step is a diagnostic build with one switch per component (code work, with its test).
 
-## Pendiente
+## Pending
 
-- Aislar la regresión del 1 % Low sin carga con una compilación de diagnóstico.
-- SCSKiller: su `d3d11.dll` ya está restaurado; el programa se cerró durante las pruebas y vuelve a arrancar al iniciar sesión.
-- Pruebas de la investigación interna `fps-y-estabilidad.md` que necesitan reiniciar el juego: resolución interna y límite de FPS.
+- Isolate the no-load 1 % Low regression with a diagnostic build.
+- SCSKiller: its `d3d11.dll` is already restored; the program was closed during the tests and starts again at sign-in.
+- Tests from the internal research `fps-y-estabilidad.md` that need the game restarted: internal resolution and FPS cap.

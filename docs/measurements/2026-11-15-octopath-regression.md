@@ -1,32 +1,32 @@
-# Regresión de Octopath Traveler II con el preset UMA (2026-11-15)
+# Octopath Traveler II regression with the UMA preset (2026-11-15)
 
-> **Note:** this dated report is kept in Spanish, as it was recorded. Use your browser's translator to read it in another language; the living summary in English is [Verification status](./verification-status.md).
+> **Note:** this dated report records the measurement as it was taken; the living summary is [Verification status](./verification-status.md).
 
-**Lector:** quien interprete la puerta de regresión de Octopath (`scripts/remote/baselines/octopath_world.json`).
+**Reader:** whoever interprets the Octopath regression gate (`scripts/remote/baselines/octopath_world.json`).
 
-![Barras de FPS medio de Octopath: fábrica 30.51 (FAIL), preset UMA 42.71 y 43.17 (PASS), línea base 42.81](img/regresion-octopath.png)
-> Gráfico generado con `python3 scripts/charts/measurement_charts.py` a partir de las cifras de este informe; las tablas de abajo no cambian.
+![Octopath average FPS bars: factory 30.51 (FAIL), UMA preset 42.71 and 43.17 (PASS), baseline 42.81](img/regresion-octopath.png)
+> Chart generated with `python3 scripts/charts/measurement_charts.py` from the figures in this report; the tables below do not change.
 
-## Qué se midió
-La escena de la línea base (autoguardado, de noche, personaje quieto, D3D11), con `vfdev run ab` (3 repeticiones de 120 s, 1 de calentamiento, sin carga) y `vfdev regress` contra la línea base. Tres tandas, todas con el daemon apagado en las capturas «off»:
+## What was measured
+The baseline scene (autosave, night, character standing still, D3D11), with `vfdev run ab` (3 repetitions of 120 s, 1 warm-up, no load) and `vfdev regress` against the baseline. Three batches, all with the daemon off in the "off" captures:
 
-| Tanda | `Engine.ini` del juego | FPS medio (3 capturas «off») | Veredicto de `vfdev regress` |
+| Batch | Game's `Engine.ini` | Average FPS (3 "off" captures) | `vfdev regress` verdict |
 |---|---|---|---|
-| A | de fábrica (sin preset) | 30,49 · 30,53 · 30,51 | **FAIL**: 30,51 contra 42,81 (-28,74 %); 1 % Low 28,15 contra 34,40 (-18,15 %) |
-| B | preset UMA aplicado con el botón «Aplicar Preset APU» de la GUI | 42,49 · 42,73 · 42,71 | **PASS**: 42,71 contra 42,81 (-0,23 %, límite -1,00 %); 1 % Low 38,68 contra 34,40 (+12,45 %) |
-| C | preset UMA (copia del `Engine.ini` que dejó la GUI en la tanda B), **SCSKiller cerrado** y su `d3d11.dll` fuera de la carpeta | 43,17 · 43,22 · 43,16 | **PASS**: 43,17 contra 42,81 (+0,84 %, límite -1,00 %); 1 % Low agrupado 39,46 contra 34,40 (+14,70 %) |
+| A | factory (no preset) | 30.49 · 30.53 · 30.51 | **FAIL**: 30.51 against 42.81 (-28.74 %); 1 % Low 28.15 against 34.40 (-18.15 %) |
+| B | UMA preset applied with the "Aplicar Preset APU" button of the GUI | 42.49 · 42.73 · 42.71 | **PASS**: 42.71 against 42.81 (-0.23 %, limit -1.00 %); 1 % Low 38.68 against 34.40 (+12.45 %) |
+| C | UMA preset (copy of the `Engine.ini` the GUI left in batch B), **SCSKiller closed** and its `d3d11.dll` moved out of the folder | 43.17 · 43.22 · 43.16 | **PASS**: 43.17 against 42.81 (+0.84 %, limit -1.00 %); grouped 1 % Low 39.46 against 34.40 (+14.70 %) |
 
-En la tanda B las capturas con el daemon encendido dieron 43,13 · 43,07 · 43,05 FPS (`Hardware: Independent Flip`); las «off» salieron en `Hardware: Legacy Flip`, como la línea base. En la tanda C, 43,63 · 43,79 · 43,68 con el daemon encendido (Independent Flip) y las «off» otra vez en Legacy Flip.
+In batch B the captures with the daemon on gave 43.13 · 43.07 · 43.05 FPS (`Hardware: Independent Flip`); the "off" ones came out as `Hardware: Legacy Flip`, as in the baseline. In batch C, 43.63 · 43.79 · 43.68 with the daemon on (Independent Flip) and the "off" ones back on Legacy Flip.
 
-> **Nota (2026-11-15, fase G, versión 0.2.0):** el botón «Aplicar Preset APU» de esta medición ya no existe. En la pantalla Juegos de la GUI nueva los botones son «Aplicar perfil», «Volver al archivo original» y «Me fue mal en este juego». Las tandas de arriba se hicieron con la GUI anterior; en esta carpeta no hay una repetición con la nueva. El texto original no se cambia.
+> **Note (2026-11-15, phase G, version 0.2.0):** the "Aplicar Preset APU" button of this measurement no longer exists. On the new GUI's Games screen the buttons are "Aplicar perfil", "Volver al archivo original" and "Me fue mal en este juego". The batches above were made with the previous GUI; this folder has no repetition with the new one. The original text is not changed.
 
-## Qué significa
-- La línea base se tomó con el preset puesto. Sin él, la escena queda limitada por la GPU (el overlay del equipo marcaba GPU al 100 % y 30 FPS; `FrameRateLimit=60` en `GameUserSettings.ini`, así que no es un tope del juego).
-- Con el preset aplicado por la propia GUI, la escena vuelve a la línea base. Eso comprueba que «Aplicar Preset APU» sigue funcionando sobre un juego real.
+## What it means
+- The baseline was taken with the preset on. Without it, the scene is limited by the GPU (the machine's overlay showed GPU at 100 % and 30 FPS; `FrameRateLimit=60` in `GameUserSettings.ini`, so it is not a game cap).
+- With the preset applied by the GUI itself, the scene returns to the baseline. That checks that "Aplicar Preset APU" still works on a real game.
 
-## Límites
-- Cada tanda son 3 capturas de **un solo lanzamiento** del juego, no 3 lanzamientos.
-- **SCSKiller en las tandas A y B.** La línea base dice «sin SCSKiller»; en A y B su `d3d11.dll` volvió a la carpeta del juego a las 02:23:20 porque el programa seguía abierto. La tanda C se repitió con el programa cerrado, el archivo renombrado y comprobado 15 s después: el resultado es el mismo (PASS, +0,84 % en FPS medio), así que SCSKiller no explica la diferencia. El 1 % Low queda por encima de la línea base en B y en C (+12 % y +15 %); no se investigó por qué.
-- La tanda C aplicó el preset copiando el `Engine.ini` de la tanda B, no con el botón de la GUI.
-- Windows 10.0.26300; PresentMon 2.6 según `docs/measurements/2026-11-ab-daemon.md`.
-- No se probó nada sobre Zenless Zone Zero.
+## Limits
+- Each batch is 3 captures from **a single launch** of the game, not 3 launches.
+- **SCSKiller in batches A and B.** The baseline says "no SCSKiller"; in A and B its `d3d11.dll` came back into the game folder at 02:23:20 because the program was still open. Batch C was repeated with the program closed, the file renamed and checked 15 s later: the result is the same (PASS, +0.84 % in average FPS), so SCSKiller does not explain the difference. The 1 % Low stays above the baseline in B and in C (+12 % and +15 %); why was not investigated.
+- Batch C applied the preset by copying the `Engine.ini` from batch B, not with the GUI button.
+- Windows 10.0.26300; PresentMon 2.6 according to `docs/measurements/2026-11-ab-daemon.md`.
+- Nothing was tested on Zenless Zone Zero.

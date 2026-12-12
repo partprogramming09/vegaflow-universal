@@ -15,7 +15,7 @@ Start here. Each page answers one question: find yours.
 | What it is | A Windows daemon (C++20 with a Rust core) that isolates background processes and applies per-tier profiles on AMD APUs; it never touches games with anti-cheat | [Vision](./vision-and-principles.md), [Verification status](../measurements/verification-status.md) |
 | Measured | Octopath Traveler II with the UMA preset: 30.29 → 42.89 FPS (+41.6%, interleaved); the gain comes from the 18 visual cuts | [2026-11-22](../measurements/2026-11-22-octopath-f2-4.md), [Verification status](../measurements/verification-status.md) |
 | Measured | Background isolation under a heavy load: `drawstress` 51.0 → 109.3 FPS (D3D11) and 39.5 → 90.0 (D3D12) | [2026-11 A/B daemon](../measurements/2026-11-ab-daemon.md), [Verification status](../measurements/verification-status.md) |
-| Measured | Event loop: about 20× less CPU at rest (2.0% → 0.1% of one core) | [2026-11-21](../measurements/2026-11-21-bucle-eventos.md), [Verification status](../measurements/verification-status.md) |
+| Measured | Event loop: about 20× less CPU at rest (2.0% → 0.1% of one core) | [2026-11-21](../measurements/2026-11-21-event-loop.md), [Verification status](../measurements/verification-status.md) |
 | Measured | Daemon at rest: 2.0 MB private memory, 10.2 MB working set (limit 15 MB) | [Verification status](../measurements/verification-status.md) (2026-11-15 run) |
 | Measured, worse or no gain | DXVK-GPLAsync: −16% average FPS, −19% 1% Low (no longer installed); MPO off and the standby purge: no gain | [2026-12-06 DXVK](../measurements/2026-12-06-dxvk.md), [Verification status](../measurements/verification-status.md) |
 | Not measured | DirectFlip, FSR, the power figures, a real Epic/GOG game, the eGPU path (fakes only), F6 window latency | [Verification status](../measurements/verification-status.md) |
@@ -46,7 +46,7 @@ Each page says on its second line who it is for (`**Reader:**`).
 
 **`guides/`: how it works and how to do things.** Vision and principles, universal pattern, hardware and tiers, Rust and C++ core, security, modules, features, build and test, install and uninstall. Each diagram is an `.html` (the source you edit) with its exported `.png` next to it in `guides/img/`.
 
-**`measurements/`: what was measured.** Dated reports that are never rewritten (written in Spanish), plus `verification-status.md`, the living list of what is measured and what is not.
+**`measurements/`: what was measured.** Dated reports that are never rewritten, plus `verification-status.md`, the living list of what is measured and what is not.
 
 **`adr/`: decisions.** [ADR 0001](../adr/0001-nucleo-que-decide-y-puertos.md): Rust decides, C++ acts through ports (accepted 2026-11-14).
 
