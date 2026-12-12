@@ -4,7 +4,7 @@
 
 A Windows daemon written in C++20, with a hybrid Rust core, that optimizes games on AMD APUs (test bench: Ryzen 5 4600H with Radeon Vega 6). It isolates background processes, applies profiles according to the APU tier, and tunes the memory and graphics settings of each game. It never injects anything into games that use anti-cheat. Current version: **0.5.0** ([`CHANGELOG.md`](CHANGELOG.md)).
 
-![Language](https://img.shields.io/badge/C%2B%2B20%20%2B%20Rust-blue.svg) ![Platform](https://img.shields.io/badge/Windows%2010%20%7C%2011%20x64-0078D6.svg) ![Tests](https://img.shields.io/badge/tests-687%20C%2B%2B%20%7C%20369%20Rust-success.svg)
+[![CI](https://github.com/partprogramming09/vegaflow-universal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partprogramming09/vegaflow-universal/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/partprogramming09/vegaflow-universal)](https://github.com/partprogramming09/vegaflow-universal/releases/latest) [![License](https://img.shields.io/github/license/partprogramming09/vegaflow-universal)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D6)
 
 **In short:** on a laptop with an AMD APU, the processor and the graphics share the same memory and the same heat budget, so a browser or an updater running in the background steals time from the game. VegaFlow notices when a game is in front, moves the background programs out of its way, and puts everything back when you stop playing. For example, in Octopath Traveler II its memory preset gave +40% average FPS in the overworld (one capture, cause not isolated; see [Measured results](#measured-results)).
 
