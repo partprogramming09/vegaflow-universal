@@ -84,14 +84,39 @@ Datos por captura: [`assets/2026-12-11-matriz-funciones/f1c-octopath.csv`](./ass
 **Cómo leerlo:**
 - El aislamiento es la única función que mueve los FPS con carga: casi duplica el FPS medio y sube un 80 % el 1 % Low.
 - Prioridad, plan APU y guardián UMA no cambian el FPS medio (±0,1 %), y su 1 % Low tiene intervalos que cruzan el cero y el ±3 %.
-- Las seis comparaciones usan capturas de 60 s (55 s sin el calentamiento), por debajo de los 120 s que `vfframes.py` pide para dar el 1 % Low por firme. El +80 % del aislamiento no depende de ello, pero el «igual» de purga y flip sí: los tres no concluyentes se repiten con capturas de 120 s, y purga y flip se confirman en esa misma tanda.
+- Las seis comparaciones usan capturas de 60 s (55 s sin el calentamiento), por debajo de los 120 s que `vfframes.py` pide para dar el 1 % Low por firme. El +80 % del aislamiento no depende de ello. Los tres no concluyentes se repitieron con capturas de 120 s (sección siguiente); purga y flip no, porque su intervalo ya cabía dentro de ±3 %.
 - **Cuadros de más de 100 ms:** hubo dos, los dos con la configuración de fábrica.
   - 151 ms en la comparación del plan APU, con el plan **apagado**: no se le puede atribuir al plan.
   - 185 ms en la comparación del guardián UMA, con el guardián **encendido** (de fábrica). Por la regla del punto 5 de «Qué falta», el guardián UMA es **candidato a inestable**. Es un solo cuadro en 6 capturas, así que no basta para marcarlo: se confirma o se descarta en la repetición de 120 s.
 
+## Medición F1c a 120 s: prioridad, plan APU y guardián UMA
+
+**Qué trata de comprobar:** si las tres funciones no concluyentes a 60 s cambian el 1 % Low cuando las capturas duran el doble, y si vuelve el cuadro de 185 ms del guardián UMA.
+
+**Método (2026-12-12, 12:42–13:50):** el mismo de F1c, con estos cambios:
+1. 4 capturas de 120 s por lado (115 s sin los 5 primeros) y una de calentamiento descartada.
+2. Purga y flip no se repitieron: a 60 s su intervalo ya cabía entero dentro de ±3 %.
+3. Antes de empezar se paró el VegaFlow instalado, para que solo actuara el daemon de prueba.
+
+| Función | FPS medio | 1 % Low (apagada → encendida) | IC95 del 1 % Low | Veredicto | Cuadro más lento, apagada / encendida |
+|---|---|---|---|---|---|
+| Prioridad (`game_priority_boost`) | +0,6 % | 22,33 → 22,53 (+0,9 %) | −0,8..+2,6 | **igual** | 53 / 51 ms |
+| Plan APU (`auto_power_profile`) | −0,3 % | 21,68 → 21,99 (+1,4 %) | −2,1..+4,8 | no concluyente | 58 / 64 ms |
+| Guardián UMA (`uma_memory_guard`) | −0,4 % | 21,92 → 21,54 (−1,7 %) | −3,6..+0,3 | no concluyente (rozando «igual») | 55 / 59 ms |
+
+Datos por captura: [`assets/2026-12-11-matriz-funciones/f1c120-octopath.csv`](./assets/2026-12-11-matriz-funciones/f1c120-octopath.csv).
+
+**Cómo leerlo:**
+- Con capturas largas el ruido baja a menos de la mitad: los intervalos pasan de unos 12–18 puntos de ancho a 3–7.
+- **Prioridad:** el −5,8 % de 60 s era ruido; a 120 s es «igual».
+- **Plan APU:** el efecto se encoge de +5,6 % a +1,4 % y el intervalo todavía toca +4,8 %; si ayuda, es poco.
+- **Guardián UMA:** el efecto se encoge de −3,9 % a −1,7 % y el intervalo solo se sale de ±3 % por 0,6 puntos; si perjudica, es poco.
+- **Inestable:** ningún cuadro pasó de 100 ms (el más lento, 64 ms), y el registro de Windows de esas 4 horas no tiene cierres de aplicaciones, reinicios del driver de GPU ni fallos del sistema (trabajo `events`, 0 eventos). El guardián UMA **deja de ser candidato a inestable**: el cuadro de 185 ms no volvió.
+- `vfframes.py` marca «no cuenta» en las tres porque pide 120 s después de quitar el calentamiento y estas tienen 115 s; el veredicto de la tabla aplica la regla de esta matriz (IC95 frente a ±3 %).
+
 ## Qué falta
 
-1. Repetir prioridad, plan APU y guardián UMA con capturas de 120 s para cerrar su veredicto (y, en el guardián UMA, ver si vuelve el cuadro de más de 100 ms); confirmar purga y flip con la misma duración.
+1. ~~Repetir prioridad, plan APU y guardián UMA con capturas de 120 s~~ (hecho 2026-12-12: prioridad «igual»; plan APU y guardián UMA, efecto de menos de ±5 %). Para cerrar esos dos haría falta una tanda más larga (6+6 × 180 s); no vale la pena salvo que se vaya a cambiar su valor de fábrica.
 2. Medir juntas las funciones que mejoran, frente a la configuración de fábrica.
 3. Hacer lo mismo en Endfield, con el usuario delante: el anti-cheat impide abrirlo a distancia.
 4. Medir las funciones que necesitan reinicio (MPO, `DisablePagingExecutive`, `auto_priority_separation`, la caché de shaders) y las nunca medidas.
