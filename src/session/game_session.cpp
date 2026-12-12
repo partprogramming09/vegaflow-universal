@@ -346,11 +346,13 @@ void RunGameSessionCycle(
 
             if (anticheat_protected) {
                 if (audit_cb) {
-                    audit_cb("[SECURITY] Anti-Cheat detectado (firma o señal genérica). Perfil Pasivo Seguro activado: DXGI Flip Model + Aislamiento CPU (0 archivos modificados).");
+                    audit_cb(config.flip_model_upgrade
+                                 ? "[SECURITY] Anti-Cheat detectado (firma o señal genérica). Perfil Pasivo Seguro activado: DXGI Flip Model + Aislamiento CPU (0 archivos modificados)."
+                                 : "[SECURITY] Anti-Cheat detectado (firma o señal genérica). Perfil Pasivo Seguro activado: DXGI Flip Model omitido (flip_model_upgrade=false) + Aislamiento CPU (0 archivos modificados).");
                 }
-                env.ApplyDxgiFlipModelUpgrade(game.full_path);
+                if (config.flip_model_upgrade) env.ApplyDxgiFlipModelUpgrade(game.full_path);
             } else if (inspected.engine == GameEngineType::UnrealEngine4_5) {
-                env.ApplyDxgiFlipModelUpgrade(game.full_path);
+                if (config.flip_model_upgrade) env.ApplyDxgiFlipModelUpgrade(game.full_path);
                 const uint32_t pool_mb = static_policy.safe_vram_pool_mb;
                 const std::string async_comp_str = (!static_policy.disable_dx12_async_compute) ? "ON" : "OFF";
                 std::string preset_msg;
@@ -388,9 +390,11 @@ void RunGameSessionCycle(
                                  : "[ENGINE] Unreal Engine detectado. Preset de Engine.ini apagado (auto_engine_presets=false): no se tocó ningún archivo del juego.");
                 }
             } else {
-                env.ApplyDxgiFlipModelUpgrade(game.full_path);
+                if (config.flip_model_upgrade) env.ApplyDxgiFlipModelUpgrade(game.full_path);
                 if (audit_cb) {
-                    audit_cb("[OPTIMIZE] Juego nativo detectado. DXGI Flip Model y prioridad de renderizador aplicados.");
+                    audit_cb(config.flip_model_upgrade
+                                 ? "[OPTIMIZE] Juego nativo detectado. DXGI Flip Model y prioridad de renderizador aplicados."
+                                 : "[OPTIMIZE] Juego nativo detectado. DXGI Flip Model omitido (flip_model_upgrade=false); prioridad de renderizador aplicada.");
                 }
             }
 
@@ -406,6 +410,7 @@ void RunGameSessionCycle(
         }
         const bool is_dx12 = (game.api == RenderApi::DirectX12 || game.api == RenderApi::Vulkan);
         const std::vector<ULONG> no_sets;
+        const std::vector<BackgroundProcessTarget> no_bg_targets;
         uint32_t throttled = 0;
         env.ApplyCpuOptimizations(
             game.pid,
@@ -413,15 +418,20 @@ void RunGameSessionCycle(
             game.presenter_thread_id,
             is_dx12,
             config.restrict_game_cpu_sets ? hw.cpu_topology.game_optimal_cpu_set_ids : no_sets,
-            hw.cpu_topology.background_cpu_set_ids,
-            bg_targets,
+            config.background_isolation ? hw.cpu_topology.background_cpu_set_ids : no_sets,
+            config.background_isolation ? bg_targets : no_bg_targets,
+            config.game_priority_boost,
             throttled);
 
         if (is_new_game && audit_cb) {
-            audit_cb("[CPU] EcoQoS activado en procesos secundarios (" +
-                     std::to_string(throttled) + " procesos en modo eficiencia térmica para ahorro APU).");
-            audit_cb("[I/O NT] Jerarquía I/O activada: IoPriorityNormal en juego (PID " +
-                     std::to_string(game.pid) + ") y IoPriorityVeryLow en procesos frenados.");
+            if (config.background_isolation) {
+                audit_cb("[CPU] EcoQoS activado en procesos secundarios (" +
+                         std::to_string(throttled) + " procesos en modo eficiencia térmica para ahorro APU).");
+                audit_cb("[I/O NT] Jerarquía I/O activada: IoPriorityNormal en juego (PID " +
+                         std::to_string(game.pid) + ") y IoPriorityVeryLow en procesos frenados.");
+            } else {
+                audit_cb("[CPU] Aislamiento de fondo apagado (background_isolation=false): no se tocó ningún proceso de fondo.");
+            }
         }
 
         std::vector<uint32_t> throttle_pids;
@@ -431,10 +441,10 @@ void RunGameSessionCycle(
                 throttle_pids.push_back(t.pid);
             }
         }
-        if (static_policy.allow_ram_purge) {
+        if (config.memory_purge && static_policy.allow_ram_purge) {
             env.EvaluateMemory(game.pid, throttle_pids, true);
         }
-        if (live_policy.apply_uma_memory_guard) {
+        if (config.uma_memory_guard && live_policy.apply_uma_memory_guard) {
             env.EvaluateUmaGuard(live_policy, throttle_pids);
         }
     } else if (state.game_active) {

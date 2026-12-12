@@ -111,9 +111,10 @@ public:
         const std::vector<ULONG>& game_sets,
         const std::vector<ULONG>& bg_sets,
         const std::vector<vegaflow::BackgroundProcessTarget>& bg_targets,
+        bool boost_game_priority,
         uint32_t& out_throttled) override {
         auto cpu_res = cpu_.ApplyOptimizations(
-            game_pid, game_creation_time, presenter_thread_id, is_dx12, game_sets, bg_sets, bg_targets, false);
+            game_pid, game_creation_time, presenter_thread_id, is_dx12, game_sets, bg_sets, bg_targets, false, boost_game_priority);
         out_throttled = cpu_res.background_processes_throttled;
     }
 

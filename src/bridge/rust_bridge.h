@@ -218,6 +218,11 @@ uint32_t vf_rust_gog_install_dir(
 #define VF_CONFIG_KEY_UNREAL_RESOLUTION_UPSCALER (1u << 19)
 #define VF_CONFIG_KEY_UNREAL_INTERNAL_RESOLUTION_PER_GAME (1u << 20)
 #define VF_CONFIG_KEY_APU_GPU_PRIORITY_AT_START (1u << 21) /* F3 */
+#define VF_CONFIG_KEY_BACKGROUND_ISOLATION      (1u << 22)
+#define VF_CONFIG_KEY_GAME_PRIORITY_BOOST       (1u << 23)
+#define VF_CONFIG_KEY_FLIP_MODEL_UPGRADE        (1u << 24)
+#define VF_CONFIG_KEY_MEMORY_PURGE              (1u << 25)
+#define VF_CONFIG_KEY_UMA_MEMORY_GUARD          (1u << 26)
 /* Results of vf_rust_config_save. */
 #define VF_CONFIG_SAVE_OK       0u
 #define VF_CONFIG_SAVE_BLOCKED  1u /* the current file has a VF_CONFIG_BLOCKS_SAVE status */
@@ -310,6 +315,11 @@ typedef struct VfConfigSettings {
     bool apu_gpu_priority_at_start;  /* F3: the APU mode the daemon applies at start-up (true = GPU-PRIORITY) */
     uint32_t unreal_internal_resolution; /* 0 = off, else 50..100 (r.ScreenPercentage in the Unreal preset) */
     uint8_t unreal_resolution_upscaler;  /* 0 = fxaa, 1 = taau */
+    bool background_isolation;           /* default true: EcoQoS, very low I/O, and background CPU sets */
+    bool game_priority_boost;            /* default true: High/AboveNormal priority class for the game */
+    bool flip_model_upgrade;             /* default true: DXGI Flip Model registry upgrade */
+    bool memory_purge;                   /* default true: RAM standby purge evaluation */
+    bool uma_memory_guard;               /* default true: APU UMA memory pressure guard */
 } VfConfigSettings;
 
 typedef struct VfConfigLoad {

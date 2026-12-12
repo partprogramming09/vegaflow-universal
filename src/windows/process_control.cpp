@@ -143,7 +143,8 @@ bool WindowsProcessControl::BoostGameProcess(
     const std::vector<uint32_t>& game_cpu_sets,
     GameBoostOutcome& out,
     uint32_t& out_orig_priority_class,
-    bool dry_run) {
+    bool dry_run,
+    bool boost_priority) {
 
     out = GameBoostOutcome{};
     out_orig_priority_class = NORMAL_PRIORITY_CLASS;
@@ -174,8 +175,10 @@ bool WindowsProcessControl::BoostGameProcess(
             out.io_priority_elevated = true;
             out.cpu_sets_applied = !game_cpu_sets.empty();
         } else {
-            DWORD priorityClass = is_dx12_or_vulkan ? ABOVE_NORMAL_PRIORITY_CLASS : HIGH_PRIORITY_CLASS;
-            SetPriorityClass(hGame, priorityClass);
+            if (boost_priority) {
+                DWORD priorityClass = is_dx12_or_vulkan ? ABOVE_NORMAL_PRIORITY_CLASS : HIGH_PRIORITY_CLASS;
+                SetPriorityClass(hGame, priorityClass);
+            }
 
             PROCESS_POWER_THROTTLING_STATE powerThrottling{};
             powerThrottling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;

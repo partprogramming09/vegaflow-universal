@@ -47,7 +47,8 @@ public:
         const std::vector<uint32_t>& game_cpu_sets,
         GameBoostOutcome& out,
         uint32_t& out_orig_priority_class,
-        bool dry_run) = 0;
+        bool dry_run,
+        bool boost_priority) = 0;
 
     virtual bool BoostPresenterThread(uint32_t thread_id, bool dry_run) = 0;
 

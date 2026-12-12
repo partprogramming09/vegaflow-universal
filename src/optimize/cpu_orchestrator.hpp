@@ -59,7 +59,8 @@ public:
         const std::vector<ULONG>& game_cpu_sets,
         const std::vector<ULONG>& background_cpu_sets,
         const std::vector<BackgroundProcessTarget>& background_targets,
-        bool dry_run = false);
+        bool dry_run = false,
+        bool boost_game_priority = true);
 
     // Compatibility overload taking raw background PIDs (treated as ProcessAction::Throttle).
     CpuOptimizationResult ApplyOptimizations(

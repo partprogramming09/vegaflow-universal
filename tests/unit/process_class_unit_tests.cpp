@@ -131,7 +131,8 @@ public:
         const std::vector<uint32_t>& game_cpu_sets,
         vegaflow::GameBoostOutcome& out,
         uint32_t& out_orig_priority_class,
-        bool dry_run) override {
+        bool dry_run,
+        bool boost_priority) override {
 
         auto it = procs.find(pid);
         if (it == procs.end() || !it->second.alive) return false;
@@ -143,7 +144,9 @@ public:
         out_orig_priority_class = it->second.priority_class;
         if (!dry_run) {
             it->second.boost_calls++;
-            it->second.priority_class = is_dx12_or_vulkan ? ABOVE_NORMAL_PRIORITY_CLASS : HIGH_PRIORITY_CLASS;
+            if (boost_priority) {
+                it->second.priority_class = is_dx12_or_vulkan ? ABOVE_NORMAL_PRIORITY_CLASS : HIGH_PRIORITY_CLASS;
+            }
             it->second.cpu_sets = game_cpu_sets;
         }
         out.power_throttling_disabled = true;

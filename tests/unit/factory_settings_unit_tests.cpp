@@ -56,7 +56,7 @@ public:
         preset_policy = policy;
     }
     void ApplyCpuOptimizations(uint32_t, uint64_t, uint32_t, bool, const std::vector<ULONG>&, const std::vector<ULONG>&,
-                               const std::vector<vegaflow::BackgroundProcessTarget>&, uint32_t& out_throttled) override { out_throttled = 0; }
+                               const std::vector<vegaflow::BackgroundProcessTarget>&, bool, uint32_t& out_throttled) override { out_throttled = 0; }
     void RestoreCpuAll() override {}
     void EvaluateMemory(uint32_t, const std::vector<uint32_t>&, bool) override {}
     void EvaluateUmaGuard(const vegaflow::ApuOptimizationPolicy&, const std::vector<uint32_t>&) override {}

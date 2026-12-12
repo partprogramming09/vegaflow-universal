@@ -60,7 +60,8 @@ fn bridge_layout() -> Vec<usize> {
     layout!(v, VfConfigSettings, poll_interval_ms, cooldown_seconds,
         restrict_game_cpu_sets, min_free_ram_mb, min_standby_mb, max_game_disk_read_mb_s, auto_vram_reporting,
         auto_priority_separation, auto_game_dvr_off, auto_power_profile, auto_engine_presets,
-        apu_gpu_priority_at_start, unreal_internal_resolution, unreal_resolution_upscaler);
+        apu_gpu_priority_at_start, unreal_internal_resolution, unreal_resolution_upscaler,
+        background_isolation, game_priority_boost, flip_model_upgrade, memory_purge, uma_memory_guard);
     layout!(v, VfConfigLoad, settings, status, rejected_keys);
     layout!(v, VfAceEntry, mask, sid_kind, allows, inherit_only);
     layout!(v, VfIniKv, key, key_len, value, value_len);
