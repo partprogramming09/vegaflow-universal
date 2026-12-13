@@ -24,9 +24,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $dry = $DryRun -eq '1'
-$recipePath = Join-Path (Join-Path (Split-Path $PSScriptRoot) 'games') "$Game.json"
+# The runner may run a copy of the scripts folder: look next to it, then in the admin-owned VegaFlow root (deploy copies there too).
+$recipePath = @((Join-Path (Join-Path (Split-Path $PSScriptRoot) 'games') "$Game.json"), "C:\ProgramData\VegaFlow\games\$Game.json") |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 $backups = 'C:\ProgramData\VegaFlow\backups'
-$pending = Join-Path $backups "game-$Game-pending.reg"
+$pending = "$backups\game-$Game-pending.reg"
 $bench = Join-Path $PSScriptRoot 'bench.ps1'
 $results = Join-Path (Split-Path $PSScriptRoot) 'bench\results'
 $taskName = "VegaFlow-GameEnter-$Game"
@@ -45,7 +47,7 @@ Add-Type -Namespace VF -Name GameEnter -MemberDefinition @'
 [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
 '@
 # Without it GetClientRect/SetCursorPos work in virtualized coordinates on a scaled display and the clicks land elsewhere.
-[void][VF.GameEnter]::SetProcessDPIAware()
+try { [void][VF.GameEnter]::SetProcessDPIAware() } catch { }
 
 function Get-FgPid { $p = [uint32]0; [void][VF.GameEnter]::GetWindowThreadProcessId([VF.GameEnter]::GetForegroundWindow(), [ref]$p); [int]$p }
 function Test-Locked { [bool](Get-Process LogonUI -ErrorAction SilentlyContinue) }
@@ -108,28 +110,33 @@ function Restore-Orphan($dry_run) {
 
 function Get-HkcuConfig { @($script:recipe.config | Where-Object { $_.kind -eq 'hkcu' -and $_.values -and @($_.values.PSObject.Properties).Count }) }
 
-# Exports each key to the pending file (one export per key, appended) and writes the DWord values.
+# Exports every key to the pending file first, and only then writes the values: a failure never leaves a change without its copy.
 function Set-GameConfig($dry_run) {
-    $sid = $null
-    $i = 0
-    foreach ($c in Get-HkcuConfig) {
-        $path = "HKU\{0}\{1}" -f $(if ($dry_run) { '<SID>' } else { if (-not $sid) { $sid = Get-DesktopSid }; $sid }), $c.key
-        $part = Join-Path $backups "game-$Game-pending.$i.part"
-        $i++
-        if ($dry_run) { "dry: reg export $path -> $pending" }
-        else {
-            New-Item -ItemType Directory -Force -Path $backups | Out-Null
-            if ((Invoke-Reg @('export', $path, $part, '/y')) -ne 0) { throw "la clave $($c.key) no existe: abre el juego una vez antes" }
-        }
+    $cfgs = @(Get-HkcuConfig)
+    if (-not $cfgs.Count) { return }
+    $sid = if ($dry_run) { '<SID>' } else { Get-DesktopSid }
+    $parts = @()
+    foreach ($c in $cfgs) {
+        $path = "HKU\$sid\$($c.key)"
+        if ($dry_run) { "dry: reg export $path -> $pending"; continue }
+        New-Item -ItemType Directory -Force -Path $backups | Out-Null
+        $part = "$backups\game-$Game-pending.$($parts.Count).part"
+        if ((Invoke-Reg @('export', $path, $part, '/y')) -ne 0) { throw "la clave $($c.key) no existe: abre el juego una vez antes" }
+        $parts += $part
+    }
+    if (-not $dry_run) {
+        # Several exports share one file: keep the header once and drop each later header.
+        $lines = foreach ($n in 0..($parts.Count - 1)) { $t = @(Get-Content -LiteralPath $parts[$n]); if ($n) { $t | Select-Object -Skip 1 } else { $t } }
+        [IO.File]::WriteAllLines($pending, [string[]]@($lines), [Text.Encoding]::Unicode)
+        $parts | ForEach-Object { Remove-Item -LiteralPath $_ -Force }
+    }
+    foreach ($c in $cfgs) {
+        $path = "HKU\$sid\$($c.key)"
         foreach ($v in $c.values.PSObject.Properties) {
             if ($dry_run) { "dry: reg add $path /v $($v.Name) /t REG_DWORD /d $($v.Value)"; continue }
             if ((Invoke-Reg @('add', $path, '/v', $v.Name, '/t', 'REG_DWORD', '/d', "$([int]$v.Value)", '/f')) -ne 0) { throw "reg add fallo en $($v.Name)" }
         }
     }
-    if ($dry_run -or -not $i) { return }
-    # Several exports share one file: keep the header once and drop each later header.
-    $lines = foreach ($n in 0..($i - 1)) { $p = Join-Path $backups "game-$Game-pending.$n.part"; $t = @(Get-Content -LiteralPath $p); if ($n) { $t | Select-Object -Skip 1 } else { $t }; Remove-Item -LiteralPath $p -Force }
-    [IO.File]::WriteAllLines($pending, [string[]]@($lines), [Text.Encoding]::Unicode)
 }
 
 # Success or failure, the applied config stays: the pending copy becomes the dated one that close restores.
@@ -165,7 +172,8 @@ function Start-GameProcess($dry_run) {
     $user = Get-DesktopUser
     $act = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path $exe)
     $pr = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
-    Register-ScheduledTask -TaskName $taskName -Action $act -Principal $pr -Force | Out-Null
+    $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName $taskName -Action $act -Principal $pr -Settings $set -Force | Out-Null
     Start-ScheduledTask -TaskName $taskName
 }
 
@@ -258,13 +266,13 @@ try {
     foreach ($c in $script:recipe.config) {
         if ($c.kind -ne 'hkcu') { throw "receta: config kind '$($c.kind)' no soportado" }
         if ($c.key -notmatch '^[A-Za-z0-9_ \\.-]{1,200}$') { throw 'receta: clave hkcu invalida' }
-        foreach ($v in $c.values.PSObject.Properties) { if ($v.Name -notmatch '^[A-Za-z0-9_.-]{1,80}$' -or $v.Value -isnot [int]) { throw "receta: valor invalido $($v.Name)" } }
+        foreach ($v in $c.values.PSObject.Properties) { if ($v.Name -notmatch '^[A-Za-z0-9_.-]{1,80}$' -or ($v.Value -isnot [int] -and $v.Value -isnot [long])) { throw "receta: valor invalido $($v.Name)" } }
     }
     $kind = $script:recipe.launch.kind
     if ($kind -eq 'steam') { if ($script:recipe.launch.id -notmatch '^[0-9]{1,10}$') { throw 'receta: id de Steam invalido' } }
     elseif ($kind -eq 'exe') { if ($script:recipe.launch.exe_glob -match '\.\.' -or $script:recipe.launch.exe_glob -match '^[A-Za-z]:|^\\') { throw 'receta: exe_glob invalido' } }
     else { throw "receta: launch kind '$kind' no soportado" }
-    if (-not $dry -and (Test-Locked)) { throw 'pantalla bloqueada (LogonUI): inicia sesion en el laptop' }
+    if ($Action -eq 'enter' -and -not $dry -and (Test-Locked)) { throw 'pantalla bloqueada (LogonUI): inicia sesion en el laptop' }
     "inicio juego=$Game accion=$Action dry=$dry"
 
     Restore-Orphan $dry
@@ -277,6 +285,9 @@ try {
         $entered = $true
         Set-GameConfig $dry
         Start-GameProcess $dry
+        # Steam may run an install script first (octo.ps1 waited up to 300 s): the steps count from the window, not from the launch.
+        # An exe launcher is different: its steps count from the launch (Endfield's 110 s include the launcher).
+        if ($script:recipe.launch.kind -eq 'steam') { if ($dry) { 'dry: esperaria la ventana del juego (hasta 300 s) antes de los pasos' } else { $null = Wait-GameWindow 300 } }
         Invoke-Steps $dry
         Wait-Ready $dry
         $ok = $true
@@ -290,6 +301,6 @@ try {
     if ($entered) { try { Save-Pending $dry } catch { "aviso: no pude renombrar el .reg pending: $($_.Exception.Message)" } }
     if (-not $dry -and $script:recipe -and $script:recipe.launch.kind -eq 'exe') { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue }
 }
-if ($ok) { "GAME_ENTER $Game lista$(if ($dry) { ' (dry-run)' })"; exit 0 }
+if ($ok) { if ($dry) { 'dry-run: no se ejecuto nada' }; "GAME_ENTER $Game lista"; exit 0 }
 "GAME_ENTER $Game fallo $reason"
 exit 1

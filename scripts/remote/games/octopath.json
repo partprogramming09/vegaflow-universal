@@ -4,5 +4,5 @@
   "launch": {"kind": "steam", "id": "1971650"},
   "config": [],
   "steps": [{"wait_s": 45}, {"key": 13}, {"wait_s": 4}, {"key": 13}, {"wait_s": 4}, {"key": 13}, {"wait_s": 4}, {"key": 13}, {"wait_s": 50}],
-  "ready": {"timeout_s": 120, "fps_band": [15, 59.5]}
+  "ready": {"timeout_s": 120, "fps_band": [15, 55]}
 }

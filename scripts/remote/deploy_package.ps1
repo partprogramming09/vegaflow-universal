@@ -40,6 +40,8 @@ Copy-Item (Join-Path $Staging 'scripts\*.ps1') (Join-Path $pkg 'scripts') -Force
 # game_enter.ps1 reads ..\games\<Game>.json relative to its scripts folder.
 New-Item -ItemType Directory -Force -Path (Join-Path $pkg 'games') | Out-Null
 Copy-Item (Join-Path $Staging 'games\*.json') (Join-Path $pkg 'games') -Force
+New-Item -ItemType Directory -Force -Path (Join-Path $Root 'games') | Out-Null
+Copy-Item (Join-Path $Staging 'games\*.json') (Join-Path $Root 'games') -Force
 
 foreach ($f in 'tweaks_state.ps1', 'ab_profile.ps1') { Copy-Item (Join-Path $Staging $f) (Join-Path $Root $f) -Force }
 Copy-Item (Join-Path $Staging 'busy.html') (Join-Path $Root 'tools\busy.html') -Force

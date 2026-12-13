@@ -447,7 +447,7 @@ stats)
     exec python3 -I "$HERE/vfstats.py" "$@"
     ;;
 fetch)
-    [ -n "${2:-}" ] || { sed -n '2,26p' "$0"; exit 1; }
+    [ -n "${2:-}" ] || { sed -n '2,27p' "$0"; exit 1; }
     mkdir -p "${3:-.}"
     exec scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/WinBridgeJobs/bench/results/${2}*" "${3:-.}/"
     ;;
