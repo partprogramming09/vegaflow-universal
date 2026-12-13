@@ -142,7 +142,7 @@ function Set-GameConfig($dry_run) {
 # Success or failure, the applied config stays: the pending copy becomes the dated one that close restores.
 function Save-Pending($dry_run) {
     if ($dry_run) { if (@(Get-HkcuConfig).Count) { "dry: renombraria $pending a game-$Game-<fecha>.reg" }; return }
-    if (Test-Path -LiteralPath $pending) { Rename-Item -LiteralPath $pending -NewName ("game-$Game-{0:yyyyMMdd-HHmmss}.reg" -f (Get-Date)) }
+    if (Test-Path -LiteralPath $pending) { Rename-Item -LiteralPath $pending -NewName ("game-$Game-{0:yyyyMMdd-HHmmss-fff}.reg" -f (Get-Date)) }
 }
 
 function Restore-Saved($dry_run) {
@@ -259,13 +259,13 @@ $ok = $false
 $reason = ''
 $entered = $false
 try {
-    if (-not (Test-Path -LiteralPath $recipePath)) { throw "no hay receta $recipePath" }
+    if (-not $recipePath) { throw "no hay receta games\$Game.json" }
     $script:recipe = Get-Content -LiteralPath $recipePath -Raw | ConvertFrom-Json
     if ($script:recipe.process -notmatch '^[A-Za-z0-9_.-]{1,60}$') { throw 'receta: process invalido' }
     if ($script:recipe.anticheat -and @($script:recipe.config | Where-Object { $_.kind -ne 'hkcu' }).Count) { throw 'receta: un juego con anticheat solo admite config hkcu (nunca archivos del juego)' }
     foreach ($c in $script:recipe.config) {
         if ($c.kind -ne 'hkcu') { throw "receta: config kind '$($c.kind)' no soportado" }
-        if ($c.key -notmatch '^[A-Za-z0-9_ \\.-]{1,200}$') { throw 'receta: clave hkcu invalida' }
+        if ($c.key -notmatch '^[A-Za-z0-9_ \\.-]{1,200}$' -or $c.key -match '^\\|\.\.') { throw 'receta: clave hkcu invalida' }
         foreach ($v in $c.values.PSObject.Properties) { if ($v.Name -notmatch '^[A-Za-z0-9_.-]{1,80}$' -or ($v.Value -isnot [int] -and $v.Value -isnot [long])) { throw "receta: valor invalido $($v.Name)" } }
     }
     $kind = $script:recipe.launch.kind
