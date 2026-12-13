@@ -3,6 +3,6 @@
   "anticheat": true,
   "launch": {"kind": "exe", "exe_glob": "Epic Games\\ArknightsEndfield*\\Launcher.exe"},
   "config": [{"kind": "hkcu", "key": "Software\\Gryphline\\Endfield", "values": {}}],
-  "steps": [{"wait_s": 110}, {"click": [0.5, 0.74]}, {"wait_s": 1}, {"click": [0.5, 0.74]}, {"wait_s": 90}],
+  "steps": [{"wait_s": 20}, {"click": [0.835, 0.867], "window": "Games"}, {"wait_s": 100}, {"click": [0.5, 0.74]}, {"wait_s": 1}, {"click": [0.5, 0.74]}, {"wait_s": 90}],
   "ready": {"timeout_s": 240, "fps_band": [10, 200]}
 }

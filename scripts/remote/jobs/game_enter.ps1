@@ -185,16 +185,21 @@ function Get-ClientBox($proc) {
     [pscustomobject]@{ x = $p.X; y = $p.Y; w = $r.Right - $r.Left; h = $r.Bottom - $r.Top }
 }
 
-function Wait-GameWindow($secs) {
+# $proc defaults to the game; a click step may name another window, such as a launcher whose Play button starts the game.
+function Wait-GameWindow($secs, $proc = $script:recipe.process) {
     $deadline = (Get-Date).AddSeconds($secs)
-    do { $g = Get-GameProcess; if ($g) { return $g }; Start-Sleep -Seconds 2 } while ((Get-Date) -lt $deadline)
-    throw "el juego no abrio su ventana en $secs s"
+    do {
+        $g = Get-Process $proc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+        if ($g) { return $g }; Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $deadline)
+    throw "$proc no abrio su ventana en $secs s"
 }
 
-function Send-Click($nx, $ny) {
+function Send-Click($nx, $ny, $proc = $script:recipe.process) {
     if (Test-Locked) { throw 'pantalla bloqueada (LogonUI)' }
-    $g = Wait-GameWindow 60
+    $g = Wait-GameWindow 60 $proc
     $b = Get-ClientBox $g
+    "  ventana $proc caja=$($b.x),$($b.y),$($b.w)x$($b.h)"
     [void][VF.GameEnter]::SetCursorPos([int]($b.x + $nx * $b.w), [int]($b.y + $ny * $b.h))
     Start-Sleep -Milliseconds 100
     [VF.GameEnter]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
@@ -223,7 +228,10 @@ function Invoke-Steps($dry_run) {
         $n++
         $names = @($s.PSObject.Properties.Name)
         if ($names -contains 'wait_s') { if ($dry_run) { "dry: paso $n espera $($s.wait_s) s" } else { "paso $n espera $($s.wait_s) s"; Start-Sleep -Seconds ([int]$s.wait_s) } }
-        elseif ($names -contains 'click') { if ($dry_run) { "dry: paso $n clic en $($s.click -join ',')" } else { "paso $n clic en $($s.click -join ',')"; Send-Click ([double]$s.click[0]) ([double]$s.click[1]) } }
+        elseif ($names -contains 'click') {
+            $w = if ($names -contains 'window') { [string]$s.window } else { $script:recipe.process }
+            if ($dry_run) { "dry: paso $n clic en $($s.click -join ',') de $w" } else { "paso $n clic en $($s.click -join ',') de $w"; Send-Click ([double]$s.click[0]) ([double]$s.click[1]) $w }
+        }
         elseif ($names -contains 'key') { if ($dry_run) { "dry: paso $n tecla vk=$($s.key)" } else { "paso $n tecla vk=$($s.key)"; Send-Key ([int]$s.key) } }
         else { throw "paso $n desconocido: $($s | ConvertTo-Json -Compress)" }
     }
@@ -268,6 +276,7 @@ try {
         if ($c.key -notmatch '^[A-Za-z0-9_ \\.-]{1,200}$' -or $c.key -match '^\\|\.\.') { throw 'receta: clave hkcu invalida' }
         foreach ($v in $c.values.PSObject.Properties) { if ($v.Name -notmatch '^[A-Za-z0-9_.-]{1,80}$' -or ($v.Value -isnot [int] -and $v.Value -isnot [long])) { throw "receta: valor invalido $($v.Name)" } }
     }
+    foreach ($s in $script:recipe.steps) { if ($s.PSObject.Properties.Name -contains 'window' -and "$($s.window)" -notmatch '^[A-Za-z0-9_.-]{1,60}$') { throw 'receta: window invalido' } }
     $kind = $script:recipe.launch.kind
     if ($kind -eq 'steam') { if ($script:recipe.launch.id -notmatch '^[0-9]{1,10}$') { throw 'receta: id de Steam invalido' } }
     elseif ($kind -eq 'exe') { if ($script:recipe.launch.exe_glob -match '\.\.' -or $script:recipe.launch.exe_glob -match '^[A-Za-z]:|^\\') { throw 'receta: exe_glob invalido' } }
