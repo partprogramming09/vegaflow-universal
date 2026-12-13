@@ -31,12 +31,26 @@ def lows(frametimes, fraction):
     return 1000.0 / mean if mean > 0 else 0.0
 
 
+def open_presentmon(f, path):
+    """Returns a DictReader over f, or exits saying the file is not a PresentMon CSV (checked on the header, so a file with no rows is caught too)."""
+    reader = csv.DictReader(f)
+    cols = reader.fieldnames or []
+    if "MsBetweenPresents" not in cols or not ({"TimeInMs", "TimeInSeconds"} & set(cols)):
+        sys.exit(f"{path}: no es un CSV de PresentMon (faltan las columnas TimeInMs/TimeInSeconds y MsBetweenPresents)")
+    return reader
+
+
+def frame_time_s(row):
+    """Returns the frame's start time in seconds."""
+    return float(row["TimeInMs"]) / 1000.0 if row.get("TimeInMs") else float(row["TimeInSeconds"])
+
+
 def read_capture(path, warmup):
     """Returns {second: [frametime ms]} for the frames of one CSV after the warmup."""
     blocks = {}
     with open(path, newline="", encoding="utf-8-sig") as f:
-        for r in csv.DictReader(f):
-            t = float(r["TimeInMs"]) / 1000.0 if r.get("TimeInMs") else float(r["TimeInSeconds"])
+        for r in open_presentmon(f, path):
+            t = frame_time_s(r)
             ms = r.get("MsBetweenPresents", "NA")
             if t < warmup or ms in ("NA", ""):
                 continue
@@ -54,8 +68,8 @@ def busy_medians(path, warmup):
     """
     cols = ([], [])
     with open(path, newline="", encoding="utf-8-sig") as f:
-        for r in csv.DictReader(f):
-            t = float(r["TimeInMs"]) / 1000.0 if r.get("TimeInMs") else float(r["TimeInSeconds"])
+        for r in open_presentmon(f, path):
+            t = frame_time_s(r)
             if t < warmup:
                 continue
             for acc, name in zip(cols, ("MsGPUBusy", "MsCPUBusy")):

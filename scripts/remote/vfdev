@@ -14,6 +14,7 @@
 #   vfdev first-start [EXE]           first unattended start with no journal (MODE=hidden|task = the installer's autostart task|wt = Windows Terminal, ARG=none|once|dry-run, STDIN=console|file|pipe, JOURNAL=none|unclean|corrupt, ANSWER=n types "n"+Enter in the task's visible console): must reach Global\VegaFlowStop (or exit by itself for --once/--dry-run) in bounded time
 #   vfdev octo Conditions=full,... Prefix=x [Captures=1 Seconds=120 Warmup=1 Leave=0 WarmLaunch=0]   opens Octopath through Steam, loads the autosave, checks it and measures one block per launch; fetches the screenshots to build/octo
 #   vfdev game NAME enter|close [--dry-run]   opens game NAME from closed with its recipe (scripts/remote/games/NAME.json), applies its config with a copy, enters and waits for "ready"; close shuts it and restores the config. Last line: GAME_ENTER NAME lista|fallo MOTIVO
+#   vfdev scout NAME [--reps N] [--seconds S] [--dry-run]   unattended: enter the game, 120 s diagnosis, suggested A/B tests by class (scripts/remote/scout_ab.json), draft report in build/scout/DATE-NAME/report.md, close. Last line: SCOUT NAME clase=C ab=N informe=RUTA
 #   vfdev stats FILE|- [PREFIX]      groups result rows by condition: n, mean, median and range
 #   vfdev screen NAME [DEST]          brings the PNG saved by `vfdev run screenshot Name=NAME` (read it with the Read tool)
 #   vfdev fetch PREFIX [DEST]         fetches from the laptop the JSON and frame CSVs of captures whose label starts with PREFIX
@@ -593,6 +594,96 @@ game)
     "$WB" jobs run -timeout 900 game_enter "Game=$game_name" "Action=$game_action" "DryRun=$game_dry"
     exit $?
     ;;
+scout)
+    # Chains enter -> diagnosis -> A/B tests -> draft report -> close. The game is always closed on exit (trap).
+    [ -n "${2:-}" ] || { echo "uso: vfdev scout NAME [--reps N] [--seconds S] [--dry-run]"; exit 1; }
+    scout_name="$2"; shift 2
+    scout_reps=3; scout_secs=60; scout_dry=0
+    case "$scout_name" in *[!a-z0-9-]*) echo "NAME: solo minusculas, digitos y guion"; exit 1 ;; esac
+    [ "${#scout_name}" -le 30 ] || { echo "NAME: maximo 30 caracteres"; exit 1; }
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+        --dry-run) scout_dry=1; shift ;;
+        --reps | --seconds)
+            [ "$#" -ge 2 ] || { echo "$1 necesita un numero"; exit 1; }
+            case "$2" in "" | *[!0-9]*) echo "$1: solo digitos"; exit 1 ;; esac
+            if [ "$1" = "--reps" ]; then
+                [ "$2" -ge 1 ] && [ "$2" -le 20 ] || { echo "--reps: de 1 a 20"; exit 1; }
+                scout_reps="$2"
+            else
+                [ "$2" -ge 30 ] && [ "$2" -le 300 ] || { echo "--seconds: de 30 a 300"; exit 1; }
+                scout_secs="$2"
+            fi
+            shift 2
+            ;;
+        *) echo "opcion desconocida: $1 (--reps N, --seconds S, --dry-run)"; exit 1 ;;
+        esac
+    done
+    [ -f "$HERE/games/$scout_name.json" ] || { echo "no hay receta scripts/remote/games/$scout_name.json"; exit 1; }
+    scout_proc="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["process"])' "$HERE/games/$scout_name.json")" || { echo "receta sin campo process"; exit 1; }
+    case "$scout_proc" in "" | *[!A-Za-z0-9_.-]*) echo "process de la receta no valido"; exit 1 ;; esac
+    # The manifest wants the .exe in Process; recipes carry the bare name.
+    case "$scout_proc" in *.exe) ;; *) scout_proc="$scout_proc.exe" ;; esac
+    scout_date="$(date +%F)"
+    scout_dir="$REPO/build/scout/$scout_date-$scout_name"
+    scout_csv="$scout_dir/csv"
+    # LabelPrefix allows 30 characters at most.
+    scout_pfx() { local p="scout-$scout_name-$1"; printf '%s' "${p:0:30}"; }
+    if [ "$scout_dry" -eq 1 ]; then
+        python3 -I "$HERE/vfscout.py" abs - > /dev/null || exit 1
+        echo "scout $scout_name (dry-run, nada se envia): reps=$scout_reps seconds=$scout_secs"
+        echo "1. enter: vfdev game $scout_name enter (si no termina en 'GAME_ENTER $scout_name lista': rc 2, sin A/B)"
+        echo "2. diag: bench Process=$scout_proc Seconds=120 WarmupSeconds=5 Label=$(scout_pfx diag) -> fetch -> vfdiag --json -> clase"
+        scout_n=2
+        while IFS="$(printf '\t')" read -r ab ca cb; do
+            scout_n=$((scout_n + 1))
+            echo "$scout_n. ab $ab: ab Api=d3d11 Process=$scout_proc ConfigA=$ca ConfigB=$cb Reps=$scout_reps Seconds=$scout_secs Warmup=1 KeepAlive=1 LabelPrefix=$(scout_pfx "$ab") -> fetch -> vfverdict --json"
+        done <<EOF
+$(python3 -I "$HERE/vfscout.py" abs -)
+EOF
+        echo "   (tras el diagnostico se suman los A/B de su clase en scout_ab.json)"
+        echo "$((scout_n + 1)). informe: $scout_dir/report.md (fuera de git)"
+        echo "$((scout_n + 2)). close: vfdev game $scout_name close (siempre, aunque algo falle)"
+        exit 0
+    fi
+    require_idle
+    mkdir -p "$scout_csv"
+    scout_cls="sin datos"; scout_nab=0; scout_report="-"; scout_rc=0
+    scout_finish() {
+        trap - EXIT
+        "$0" game "$scout_name" close || echo "AVISO: close fallo; revisa con vfdev run state"
+        echo "SCOUT $scout_name clase=$scout_cls ab=$scout_nab informe=$scout_report"
+        exit "$scout_rc_final"
+    }
+    scout_rc_final=0
+    trap 'scout_rc_final=130; exit 130' INT TERM
+    trap 'scout_rc_final=${scout_rc_final:-0}; scout_finish' EXIT
+    echo '{}' > "$scout_dir/diag.json"; : > "$scout_dir/ab.tsv"
+    scout_out="$("$0" game "$scout_name" enter 2>&1)"; printf '%s\n' "$scout_out"
+    if [ "$(printf '%s\n' "$scout_out" | tail -n1)" = "GAME_ENTER $scout_name lista" ]; then
+        scout_diag="$(scout_pfx diag)"
+        "$0" run bench "Process=$scout_proc" "Label=$scout_diag" Seconds=120 WarmupSeconds=5 --fetch "$scout_csv" </dev/null
+        python3 -I "$HERE/vfdiag.py" --json "$scout_csv/$scout_diag-*.csv" > "$scout_dir/diag.json" || echo '{}' > "$scout_dir/diag.json"
+        scout_cls="$(python3 -I "$HERE/vfscout.py" class "$scout_dir/diag.json")"
+        echo "clase: $scout_cls"
+        python3 -I "$HERE/vfscout.py" abs "$scout_cls" > "$scout_dir/ab.tsv" || { echo "scout_ab.json no valido"; : > "$scout_dir/ab.tsv"; }
+        while IFS="$(printf '\t')" read -r ab ca cb <&3; do
+            scout_nab=$((scout_nab + 1))
+            scout_pf="$(scout_pfx "$ab")"
+            echo "A/B $ab: $ca contra $cb"
+            if "$0" run ab Api=d3d11 "Process=$scout_proc" "ConfigA=$ca" "ConfigB=$cb" "Reps=$scout_reps" "Seconds=$scout_secs" Warmup=1 KeepAlive=1 "LabelPrefix=$scout_pf" --fetch "$scout_csv" </dev/null; then
+                python3 -I "$HERE/vfverdict.py" "$scout_csv/$scout_pf-cfga-d3d11-*.csv" "$scout_csv/$scout_pf-cfgb-d3d11-*.csv" --json > "$scout_dir/$ab.json" || rm -f "$scout_dir/$ab.json"
+            else
+                echo "A/B $ab: el trabajo fallo"
+            fi
+        done 3< "$scout_dir/ab.tsv"
+    else
+        echo "enter no dejo el juego listo: no corro A/B"
+        scout_rc_final=2
+    fi
+    scout_report="$(python3 -I "$HERE/vfscout.py" report "$scout_dir" "$scout_name" "$scout_date")" || scout_report="-"
+    exit "$scout_rc_final"
+    ;;
 ps)
     [ -n "${2:-}" ] || { echo "uso: vfdev ps 'POWERSHELL'"; exit 1; }
     remote_ps "$2"
@@ -611,7 +702,7 @@ gui-verify)
     gui_verify "${2:-$REPO/build/gui-verify}"
     ;;
 *)
-    sed -n "2,26p" "$0"
+    sed -n "2,27p" "$0"
     exit 1
     ;;
 esac

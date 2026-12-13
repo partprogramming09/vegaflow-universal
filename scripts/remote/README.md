@@ -79,6 +79,12 @@ Each condition is 1 launch (~7 min with `Warmup=1 Captures=1`): it closes the ga
 - **If `octo` is cancelled or goes past its limit**, the runner kills its process tree and the `finally` does not run: `Engine.ini` stays with the last variant, the copy remains in `C:\ProgramData\VegaFlow\octo`, and the game (a child of Steam, not of the job) stays open. Fix it with `vfdev run octo-close`.
 - SCSKiller: the start line says whether it is running and whether its `d3d11.dll` is in the game folder; closing it is manual (authorized procedure in the project memory).
 
+## Scouting a game without supervision (`scout`)
+
+`vfdev scout NAME [--reps N] [--seconds S] [--dry-run]` chains `game NAME enter`, a 120 s diagnosis (`bench` → `fetch` → `vfdiag --json`), the A/B tests that `scout_ab.json` lists for the diagnosed class (the `always` list first: CPU Sets against CCX), a draft report and `game NAME close` (always, even if a step fails). It needs the recipe `games/NAME.json`; defaults are 3 reps of 60 s (`--reps` 1..20, `--seconds` 30..300). If `enter` does not end in `lista`, no A/B runs and the exit code is 2. A failed A/B shows as `fallo` in its row and the next one runs. The last line is `SCOUT NAME clase=<c> ab=<n> informe=<ruta>`.
+
+The draft is `build/scout/DATE-NAME/report.md` (not versioned); move it to `docs/measurements/` by hand once reviewed. `--dry-run` prints the jobs without calling the laptop. `scout_ab.json` only takes boolean keys that exist in `rust/vegaflow-core/src/policy/config_file.rs`; `tests/test_vfscout.py` checks it.
+
 ## Verifying the GUI (`gui-verify`)
 
 ```sh
