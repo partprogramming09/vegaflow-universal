@@ -364,11 +364,11 @@ run_and_fetch() {
     done
 
     if [ "$has_fetch" -eq 0 ]; then
-        exec "$WB" jobs run "${args[@]}"
+        exec "$WB" jobs run ${args[@]+"${args[@]}"}
     fi
 
     local prefix="" label_val="" arg
-    for arg in "${args[@]}"; do
+    for arg in ${args[@]+"${args[@]}"}; do
         case "$arg" in
         LabelPrefix=*) prefix="${arg#LabelPrefix=}" ;;
         Label=*) label_val="${arg#Label=}" ;;
@@ -378,7 +378,7 @@ run_and_fetch() {
     [ -n "$prefix" ] || { echo "--fetch necesita LabelPrefix= o Label="; exit 1; }
     case "$prefix" in *[!A-Za-z0-9_.-]*) echo "LabelPrefix/Label: solo letras, digitos, punto, guion y guion bajo"; exit 1 ;; esac
 
-    "$WB" jobs run "${args[@]}"
+    "$WB" jobs run ${args[@]+"${args[@]}"}
     local job_rc=$?
 
     mkdir -p "$fetch_dest"
