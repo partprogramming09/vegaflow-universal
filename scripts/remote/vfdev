@@ -13,6 +13,7 @@
 #   vfdev package-test [ZIP]          stages the zip (built with scripts/build/package.sh if none is given) and this branch's tests/package/package_tests.ps1 on the laptop, runs them there and fetches the dated output
 #   vfdev first-start [EXE]           first unattended start with no journal (MODE=hidden|task = the installer's autostart task|wt = Windows Terminal, ARG=none|once|dry-run, STDIN=console|file|pipe, JOURNAL=none|unclean|corrupt, ANSWER=n types "n"+Enter in the task's visible console): must reach Global\VegaFlowStop (or exit by itself for --once/--dry-run) in bounded time
 #   vfdev octo Conditions=full,... Prefix=x [Captures=1 Seconds=120 Warmup=1 Leave=0 WarmLaunch=0]   opens Octopath through Steam, loads the autosave, checks it and measures one block per launch; fetches the screenshots to build/octo
+#   vfdev game NAME enter|close [--dry-run]   opens game NAME from closed with its recipe (scripts/remote/games/NAME.json), applies its config with a copy, enters and waits for "ready"; close shuts it and restores the config. Last line: GAME_ENTER NAME lista|fallo MOTIVO
 #   vfdev stats FILE|- [PREFIX]      groups result rows by condition: n, mean, median and range
 #   vfdev screen NAME [DEST]          brings the PNG saved by `vfdev run screenshot Name=NAME` (read it with the Read tool)
 #   vfdev fetch PREFIX [DEST]         fetches from the laptop the JSON and frame CSVs of captures whose label starts with PREFIX
@@ -475,9 +476,11 @@ regress)
     ;;
 deploy)
     remote 'if not exist C:\dev\vf-pkg\scripts mkdir C:\dev\vf-pkg\scripts' || exit 1
+    remote 'if not exist C:\dev\vf-pkg\games mkdir C:\dev\vf-pkg\games' || exit 1
     copy_to "$HERE/winbridge-package/manifest.json" "$HERE/busy.html" "$REPO/scripts/tweaks_state.ps1" "$REPO/scripts/ab_profile.ps1" \
         "$HERE/deploy_package.ps1" "$HOST:C:/dev/vf-pkg/" || exit 1
     copy_to "$HERE"/jobs/*.ps1 "$REPO/scripts/bench.ps1" "$REPO/scripts/bench_pack.ps1" "$REPO/scripts/ab_loop_task.ps1" "$HOST:C:/dev/vf-pkg/scripts/" || exit 1
+    copy_to "$HERE"/games/*.json "$HOST:C:/dev/vf-pkg/games/" || exit 1
     # Take the pin from the runner's SOURCE repo when VFJOB_WINBRIDGE_SRC points at it (never from the laptop: that would compare a file with itself).
     if [ -z "${VFJOB_RUNNER_SHA256:-}" ] && [ -n "${VFJOB_WINBRIDGE_SRC:-}" ]; then
         [ -f "$VFJOB_WINBRIDGE_SRC/bootstrap/jobs/runner.ps1" ] || { echo "VFJOB_WINBRIDGE_SRC no tiene bootstrap/jobs/runner.ps1"; exit 1; }
@@ -575,6 +578,20 @@ octo)
         scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/VegaFlow/screens/${prefix}-b*.png" "$dest/" && echo "capturas en $dest"
     fi
     exit $rc
+    ;;
+game)
+    # Validates before touching the laptop: NAME becomes a file name and a job parameter.
+    [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "uso: vfdev game NAME enter|close [--dry-run]"; exit 1; }
+    game_name="$2"; game_action="$3"; game_dry=0
+    case "$game_name" in *[!a-z0-9-]*) echo "NAME: solo minusculas, digitos y guion"; exit 1 ;; esac
+    [ "${#game_name}" -le 30 ] || { echo "NAME: maximo 30 caracteres"; exit 1; }
+    case "$game_action" in enter|close) ;; *) echo "accion: enter o close"; exit 1 ;; esac
+    case "${4:-}" in "") ;; --dry-run) game_dry=1 ;; *) echo "opcion desconocida: $4 (solo --dry-run)"; exit 1 ;; esac
+    [ -f "$HERE/games/$game_name.json" ] || { echo "no hay receta scripts/remote/games/$game_name.json"; exit 1; }
+    require_idle
+    # enter waits ~4 min for the title plus the recipe's steps: 900 s is the job's own timeout.
+    "$WB" jobs run -timeout 900 game_enter "Game=$game_name" "Action=$game_action" "DryRun=$game_dry"
+    exit $?
     ;;
 ps)
     [ -n "${2:-}" ] || { echo "uso: vfdev ps 'POWERSHELL'"; exit 1; }
