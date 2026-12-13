@@ -38,6 +38,14 @@ class TestVfDiag(unittest.TestCase):
             self.assertIn("composed", res["flags"])
             self.assertNotIn("tirones", res["flags"])
 
+    def test_rejects_non_presentmon_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "x.csv"), "w", encoding="utf-8") as f:
+                f.write("a,b\n1,2\n")
+            with self.assertRaises(SystemExit) as cm:
+                vfdiag.analyze(os.path.join(tmp, "*.csv"))
+            self.assertIn("no es un CSV de PresentMon", str(cm.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

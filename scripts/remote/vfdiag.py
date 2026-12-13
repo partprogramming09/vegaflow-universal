@@ -71,8 +71,8 @@ def analyze(pattern, warmup=5.0):
     modes = Counter()
     for path in paths:
         with open(path, newline="", encoding="utf-8-sig") as f:
-            for r in csv.DictReader(f):
-                t = float(r["TimeInMs"]) / 1000.0 if r.get("TimeInMs") else float(r["TimeInSeconds"])
+            for r in vfframes.open_presentmon(f, path):
+                t = vfframes.frame_time_s(r)
                 if t < warmup:
                     continue
                 ms = _opt_float(r, "MsBetweenPresents")
