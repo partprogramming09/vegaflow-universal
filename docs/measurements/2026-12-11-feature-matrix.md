@@ -4,7 +4,7 @@
 
 **Reader:** anyone who wants to know, function by function, which ones improve FPS on the test laptop (Ryzen 5 4600H + Vega 6), which ones worsen them, which make no difference and which have never been measured.
 
-**In one line:** with background load, what raises FPS is isolating the background processes: measured alone, without the rest of the daemon, it raises Octopath's 1 % Low with Chrome by 80 % (F1c); with the whole daemon, +60 % in Endfield. Without load, the daemon changes nothing measurable. In Octopath, Unreal's visual cuts and the internal resolution at 85 % raise FPS. Confining the game to fewer threads and DXVK lower it. The memory purge and the flip model, measured alone, make no difference; priority, the APU plan and the UMA guard came out inconclusive and are being repeated with longer captures.
+**In one line:** with background load, what raises FPS is isolating the background processes: measured alone, without the rest of the daemon, it raises Octopath's 1 % Low with Chrome by 80 % (F1c); with the whole daemon, +60 % in Endfield. Without load, the daemon changes nothing measurable. In Octopath, Unreal's visual cuts and the internal resolution at 85 % raise FPS. Confining the game to fewer threads and DXVK lower it. The memory purge, the flip model and the game's priority, measured alone, make no difference; the APU plan and the UMA guard move the 1 % Low by less than ±5 %. Among the restart settings, priority separation raises the 1 % Low with Chrome by 5 %, and MPO off and `DisablePagingExecutive` give no improvement.
 
 ![Effect of each measured function: isolation under load (+30 %, +80 % alone and +114 %), Unreal cuts (+38 %), resolution at 85 % (+24 %) and the daemon with Chrome in Endfield (+60 %) raise FPS; CPMINCORES (−21 %), confining the game (−19 %) and DXVK (−19 %) lower it; the rest makes no difference or is inconclusive](img/matriz-funciones.png)
 > Chart generated with `python3 scripts/charts/measurement_charts.py` from [`assets/2026-12-11-matriz-funciones/matriz.csv`](./assets/2026-12-11-matriz-funciones/matriz.csv).
@@ -35,12 +35,13 @@
 | Standby purge and trim | yes (`memory_purge`¹) | F1c: 1 % Low +0.1 % (CI −1.7..2.0); before, −0.16 %, with 2 frames of 62 ms | — | no effect | [purge](./2026-12-06-standby-purge.md), F1c |
 | Flip model (SwapEffectUpgrade) | yes (`flip_model_upgrade`¹) | F1c: 1 % Low −0.2 % (CI −2.1..1.6) | — | no effect | F1c |
 | UMA memory guard | depends on device (`uma_memory_guard`¹) | F1c: FPS +0.0 %, 1 % Low −3.9 % (CI −11.8..1.5); one frame of 185 ms with the guard on | — | inconclusive (unstable candidate) | F1c |
-| Win32PrioritySeparation | no (`auto_priority_separation`) | drawstress: +1 % | — | no effect | [ab-daemon](./2026-11-ab-daemon.md) |
+| Win32PrioritySeparation | no (`auto_priority_separation`) | drawstress: +1 %; with Chrome at 120 s: 1 % Low **+5.0 %** (CI 1.9..8.0) | — | no effect on drawstress; improves on Octopath | [ab-daemon](./2026-11-ab-daemon.md), [restart batch](#restart-batch-priority-separation-mpo-and-disablepagingexecutive-2026-12-12) |
 | APU power plan | no (`auto_power_profile`) | drawstress: +1 %; F1c on Octopath: FPS +0.1 %, 1 % Low +5.6 % (CI −1.3..16.3) | — | no effect on drawstress; inconclusive on Octopath | [ab-daemon](./2026-11-ab-daemon.md), F1c |
 | `CPMINCORES=100` | removed | drawstress: **−21 %** | — | worsens | [ab-daemon](./2026-11-ab-daemon.md) |
 | Confining the game to 8 of 12 threads | no (`restrict_game_cpu_sets`) | drawstress: **−18.9 %** | — | worsens | [ab-daemon](./2026-11-ab-daemon.md) |
 | GameDVR off | no (`auto_game_dvr_off`) | +0.2 % | — | no effect | [real games](./2026-11-real-games.md) |
-| MPO off | manual | 1 % Low +0.98 % (CI −1.2..3.9) | — | inconclusive | [restart](./2026-12-06-reboot.md) |
+| MPO off | manual (`mpo_disabled`) | 1 % Low +0.98 % (CI −1.2..3.9); 3 restarts, daemon on (Independent Flip): 24.0 against 24.4 and 24.9 stock | — | no improvement | [restart](./2026-12-06-reboot.md), [restart batch](#restart-batch-priority-separation-mpo-and-disablepagingexecutive-2026-12-12) |
+| `DisablePagingExecutive` | manual (`paging_shield`) | 2 restarts against 2 stock, daemon off: 1 % Low 27.9 against 27.7 (+0.8 %) | — | no improvement | [restart batch](#restart-batch-priority-separation-mpo-and-disablepagingexecutive-2026-12-12) |
 | FSE (full-screen) | manual | 0 % | — | no effect | [fse](./2026-11-20-octopath-fse.md) |
 | Unreal preset: visual cuts | no (`auto_engine_presets`) | 1 % Low **+38.4 %** (CI 33.0..43.5) | not applicable (Unity) | improves | [cuts](./2026-12-05-cut-levels.md) |
 | Unreal preset: streaming and AsyncCompute | no (`auto_engine_presets`) | −0.26 % | not applicable | no effect | [f2-4](./2026-11-22-octopath-f2-4.md) |
@@ -50,7 +51,7 @@
 
 ¹ Key added in phase F1b (PR #62): it turns each function off separately so it can be measured without touching the rest of the daemon.
 
-**Never measured separately:** memory compression and `DisablePagingExecutive` (they changed within [restart](./2026-12-06-reboot.md), together with other settings), `ApuPowerMode` (`apu_gpu_priority_at_start`), the VRAM report (`auto_vram_reporting`), MMCSS, UMA boost and the tessellation cap.
+**Never measured separately:** memory compression (it changed within [restart](./2026-12-06-reboot.md), together with other settings), `ApuPowerMode` (`apu_gpu_priority_at_start`), the VRAM report (`auto_vram_reporting`), MMCSS, UMA boost and the tessellation cap.
 
 ## What Octopath and Endfield agree on
 
@@ -116,10 +117,33 @@ Per-capture data: [`assets/2026-12-11-matriz-funciones/f1c120-octopath.csv`](./a
 - **Unstable:** no frame went over 100 ms (the slowest, 64 ms), and the Windows log of those 4 hours has no application crashes, GPU driver resets or system failures (job `events`, 0 events). The UMA guard **stops being an unstable candidate**: the 185 ms frame did not come back.
 - `vfframes.py` marks "does not count" in all three because it asks for 120 s after removing the warm-up and these have 115 s; the verdict in the table applies this matrix's rule (CI95 against ±3 %).
 
+## Restart batch: priority separation, MPO and DisablePagingExecutive (2026-12-12)
+
+**What it tries to check:** whether the three settings that Windows reads only at start-up change the 1 % Low in Octopath.
+
+**Method:**
+1. **Priority separation** (`auto_priority_separation`): same as the 120 s batch above, Octopath with Chrome, 4 + 4 captures of 120 s ABBA, the key on against off.
+2. **MPO and `DisablePagingExecutive`:** one setting per restart, Octopath without load, then `ab` with the test daemon off and on, 2 captures of 120 s per side, after 2 extra minutes in the scene.
+3. Restarts: 1 stock, 2 MPO off (`OverlayTestMode=5`), 3 stock, 4 `DisablePagingExecutive=1`, 5 stock, 6 `DisablePagingExecutive=1`. Each setting was put back afterwards.
+4. With the daemon off the game presents in Legacy Flip, where Windows does not use MPO; with the daemon on, in Independent Flip, where it can.
+
+| Setting | 1 % Low, stock | 1 % Low, with the setting | Verdict |
+|---|---|---|---|
+| Priority separation (Chrome load) | 21.92 | 23.01 (**+5.0 %**, CI 1.9..8.0) | **improves** |
+| MPO off, daemon on (Independent Flip) | 24.4 (restart 1), 24.9 (restart 3) | 24.0 | no improvement |
+| `DisablePagingExecutive=1`, daemon off | 27.7 (restarts 3 and 5) | 27.9 (restarts 4 and 6) | no improvement |
+
+**How to read it:**
+- **Priority separation** also raises the average FPS by 3.9 % (CI 2.4..5.5) and lowers the frame-time deviation from 1.60 to 1.40 ms. It is the only setting of the three that improves. Measured on one game only; it stays off by default until a second game confirms it.
+- **MPO off** does not raise the 1 % Low where MPO can act. It stays an option for people who see flicker, not a performance setting.
+- **`DisablePagingExecutive`** gives the same figures as stock. Restart 4 looked better with the daemon on (27.8), but restart 6 with the same value did not repeat it, so it was chance.
+- **Suspicion, not reproduced:** in 5 of the 6 restarts, the first capture with the daemon on came out worse in the 1 % Low (21.8 to 23.5) than the second (24.5 to 27.3), by 1 FPS in restart 2 and 4 to 5 FPS in the rest; in the 4 captures checked, the dip falls at second 86–87. A longer wait after starting the daemon would not explain it, because the delay from the daemon start to the capture is the same for both passes. Until it is explained, compare the off arm or the second on pass.
+- No frame went over 100 ms.
+
 ## What is missing
 
 1. ~~Repeat priority, APU plan and UMA guard with 120 s captures~~ (done 2026-12-12: priority "no effect"; APU plan and UMA guard, effect of less than ±5 %). To close those two, a longer batch (6+6 × 180 s) would be needed; not worth it unless their factory value is going to change.
 2. Measure together the functions that improve, against the factory configuration.
 3. Do the same on Endfield, with the user present: the anti-cheat prevents opening it remotely.
-4. Measure the functions that need a restart (MPO, `DisablePagingExecutive`, `auto_priority_separation`; the shader cache was measured on 2026-12-13) and the never-measured ones.
+4. ~~Measure the functions that need a restart~~ (done 2026-12-12: priority separation improves, MPO and `DisablePagingExecutive` give no improvement; the shader cache was measured on 2026-12-13). The never-measured ones are still missing.
 5. Mark as **unstable** any function that in one pass leaves a frame over 100 ms or a game crash.
