@@ -1,0 +1,13 @@
+capture,run,launch,frames,over_50ms,over_100ms,max_ms
+scr1-keep-b01c1,r1,b01,3753,1,0,52.3
+scr1-keep-b01c2,r1,b01,3769,0,0,45.8
+scr1-keep-b02c1,r1,b02,3775,2,0,52.2
+scr1-keep-b02c2,r1,b02,3800,0,0,45.4
+scr2-keep-b01c1,r2,b01,3782,5,0,67.3
+scr2-keep-b01c2,r2,b01,3799,1,0,51.4
+scr2-keep-b02c1,r2,b02,3784,2,0,53.7
+scr2-keep-b02c2,r2,b02,3794,0,0,43.7
+scr3-keep-b01c1,r3,b01,3738,3,0,66.1
+scr3-keep-b01c2,r3,b01,3768,0,0,46.3
+scr3-keep-b02c1,r3,b02,3765,1,0,58.5
+scr3-keep-b02c2,r3,b02,3782,0,0,46.2

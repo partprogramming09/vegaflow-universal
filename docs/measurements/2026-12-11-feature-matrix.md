@@ -46,10 +46,11 @@
 | Unreal preset: streaming and AsyncCompute | no (`auto_engine_presets`) | −0.26 % | not applicable | no effect | [f2-4](./2026-11-22-octopath-f2-4.md) |
 | Internal resolution at 85 % (FXAA) | no (`unreal_internal_resolution`) | FPS **+24 %** | not applicable | improves | [resolution](./2026-12-04-i1-resolution.md) |
 | DXVK (Vulkan over DX11) | manual (installer removed) | 1 % Low **−19 %** (CI −20..−18) | not applicable (ACE) | worsens | [dxvk](./2026-12-06-dxvk.md) |
+| AMD shader cache forced (0x3200) | manual | 1 % Low +0.94 % (CI −3.0..4.7) | — | inconclusive | [shader cache](./2026-12-13-shader-cache.md) (2026-12-13) |
 
 ¹ Key added in phase F1b (PR #62): it turns each function off separately so it can be measured without touching the rest of the daemon.
 
-**Never measured separately:** memory compression and `DisablePagingExecutive` (they changed within [restart](./2026-12-06-reboot.md), together with other settings), `ApuPowerMode` (`apu_gpu_priority_at_start`), the VRAM report (`auto_vram_reporting`), MMCSS, the AMD shader cache, UMA boost and the tessellation cap.
+**Never measured separately:** memory compression and `DisablePagingExecutive` (they changed within [restart](./2026-12-06-reboot.md), together with other settings), `ApuPowerMode` (`apu_gpu_priority_at_start`), the VRAM report (`auto_vram_reporting`), MMCSS, UMA boost and the tessellation cap.
 
 ## What Octopath and Endfield agree on
 
@@ -120,5 +121,5 @@ Per-capture data: [`assets/2026-12-11-matriz-funciones/f1c120-octopath.csv`](./a
 1. ~~Repeat priority, APU plan and UMA guard with 120 s captures~~ (done 2026-12-12: priority "no effect"; APU plan and UMA guard, effect of less than ±5 %). To close those two, a longer batch (6+6 × 180 s) would be needed; not worth it unless their factory value is going to change.
 2. Measure together the functions that improve, against the factory configuration.
 3. Do the same on Endfield, with the user present: the anti-cheat prevents opening it remotely.
-4. Measure the functions that need a restart (MPO, `DisablePagingExecutive`, `auto_priority_separation`, the shader cache) and the never-measured ones.
+4. Measure the functions that need a restart (MPO, `DisablePagingExecutive`, `auto_priority_separation`; the shader cache was measured on 2026-12-13) and the never-measured ones.
 5. Mark as **unstable** any function that in one pass leaves a frame over 100 ms or a game crash.

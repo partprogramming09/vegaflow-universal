@@ -27,7 +27,7 @@ DXVK (Vulkan sobre DX11),manual,,Octopath,1% Low,-19,-20.0..-18.0,empeora,2026-1
 ApuPowerMode,no,apu_gpu_priority_at_start,,,,,no medido,
 Informe de VRAM,no,auto_vram_reporting,,,,,no medido,
 MMCSS,manual,,,,,,no medido,
-Cache de shaders AMD,manual,,,,,,no medido,
+Cache de shaders AMD,manual,,"Octopath, 0x3200 frente a 0x3100 (frío y caliente)",1% Low,0.94,-3.0..4.7,no concluyente,2026-12-13-shader-cache.md
 UMA boost,manual,,,,,,no medido,
 Tope de teselacion,manual,,,,,,no medido,
 Todas a la vez (daemon de fabrica),si,,Endfield con Chrome de fondo,1% Low,60.3,,mejora,2026-12-11-endfield.md
