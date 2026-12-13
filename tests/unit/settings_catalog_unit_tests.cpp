@@ -99,12 +99,15 @@ void Test61() {
                  "Test 61.5: only measured gain is Recommended and only measured loss is Not recommended; nothing is Recommended yet");
 
     // 6. Measurements recorded in docs/measurements/verification-status.md are carried: no effect for
-    //    Win32PrioritySeparation and GameDVR. The power profile bundles a frequency cap nobody measured, so it is not NoEffect.
-    const auto* prio = vegaflow::FindSetting("priority_separation");
-    const auto* dvr = vegaflow::FindSetting("game_dvr");
+    //    Win32PrioritySeparation, GameDVR, MPO and DisablePagingExecutive (2026-12-12, three reboots each). The power profile
+    //    bundles a frequency cap nobody measured, so it is not NoEffect.
+    bool measured_no_effect = true;
+    for (const char* key : {"priority_separation", "game_dvr", "mpo_disabled", "paging_shield"}) {
+        const auto* s = vegaflow::FindSetting(key);
+        measured_no_effect = measured_no_effect && s && s->evidence == vegaflow::Evidence::NoEffect;
+    }
     const auto* power = vegaflow::FindSetting("power_profile");
-    RecordResult(prio && dvr && power && prio->evidence == vegaflow::Evidence::NoEffect && dvr->evidence == vegaflow::Evidence::NoEffect &&
-                     power->evidence == vegaflow::Evidence::NotMeasured,
+    RecordResult(measured_no_effect && power && power->evidence == vegaflow::Evidence::NotMeasured,
                  "Test 61.6: measured no-effect settings are recorded as such; a bundle with an unmeasured write is not");
 
     // 7. The (i) text only claims undo where there is something to undo: the memory guard trims working sets and
