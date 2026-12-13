@@ -3,7 +3,8 @@
 # Jobs run in the WinBridge runner (vegaflow package); sync, build-test and deploy use SSH.
 #
 # Usage:
-#   vfdev run JOB [Key=value ...]   launches a job and waits for its result (winbridge jobs run)
+#   vfdev run JOB [Key=value ...] [--fetch DEST]   launches a job and waits for its result (winbridge jobs run); --fetch brings matching result files to DEST
+#   vfdev preflight                   checks doctor, empty job queue and unlocked desktop session before measuring
 #   vfdev submit|wait|status|cancel|busy|list ...   passed as-is to `winbridge jobs`
 #   vfdev deploy                      installs the vegaflow package, the tasks and the compiled daemon (administrator over SSH, no UAC)
 #   vfdev sync                        brings the current branch's commits to the repository on the laptop (bundle + fast-forward)
@@ -343,9 +344,101 @@ EOF
     fi
 }
 
+# Runs `winbridge jobs run ...` and, if `--fetch DEST` is present, fetches matching result files to DEST.
+run_and_fetch() {
+    local fetch_dest="" has_fetch=0
+    local -a args=()
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+        --fetch)
+            [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "--fetch necesita DEST"; exit 1; }
+            has_fetch=1
+            fetch_dest="$2"
+            shift 2
+            ;;
+        *)
+            args+=("$1")
+            shift
+            ;;
+        esac
+    done
+
+    if [ "$has_fetch" -eq 0 ]; then
+        exec "$WB" jobs run "${args[@]}"
+    fi
+
+    local prefix="" label_val="" arg
+    for arg in "${args[@]}"; do
+        case "$arg" in
+        LabelPrefix=*) prefix="${arg#LabelPrefix=}" ;;
+        Label=*) label_val="${arg#Label=}" ;;
+        esac
+    done
+    [ -n "$prefix" ] || prefix="$label_val"
+    [ -n "$prefix" ] || { echo "--fetch necesita LabelPrefix= o Label="; exit 1; }
+    case "$prefix" in *[!A-Za-z0-9_.-]*) echo "LabelPrefix/Label: solo letras, digitos, punto, guion y guion bajo"; exit 1 ;; esac
+
+    "$WB" jobs run "${args[@]}"
+    local job_rc=$?
+
+    mkdir -p "$fetch_dest"
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/WinBridgeJobs/bench/results/${prefix}*" "$fetch_dest/"
+    local scp_rc=$?
+
+    local count
+    count="$(ls "$fetch_dest" | grep -c "^${prefix}" || true)"
+    echo "traidos: $count archivos a $fetch_dest"
+
+    [ "$job_rc" -ne 0 ] && exit "$job_rc"
+    exit "$scp_rc"
+}
+
+# Checks doctor, empty job queue, and unlocked desktop session before measuring.
+preflight() {
+    local fail=0 out
+
+    if out="$("$WB" jobs run doctor 2>&1)"; then
+        echo "ok     doctor  exit 0"
+    else
+        echo "FALLA  doctor  exit $? (${out%%$'\n'*})"
+        fail=1
+    fi
+
+    out="$("$WB" jobs busy 2>&1)"
+    case "$out" in
+    *"no job is queued or running"*)
+        echo "ok     cola    libre"
+        ;;
+    *)
+        echo "FALLA  cola    $out"
+        fail=1
+        ;;
+    esac
+
+    out="$(remote_ps 'if (Get-Process LogonUI -ErrorAction SilentlyContinue) { "bloqueada" } else { "abierta" }' 2>&1)"
+    case "$out" in
+    *abierta*)
+        echo "ok     sesion  abierta"
+        ;;
+    *)
+        echo "FALLA  sesion  ${out:-sin respuesta}"
+        fail=1
+        ;;
+    esac
+
+    [ "$fail" -eq 0 ] || exit 1
+}
+
 case "${1:-}" in
-run | submit | wait | status | cancel | busy | list)
+run)
+    shift
+    run_and_fetch "$@"
+    ;;
+submit | wait | status | cancel | busy | list)
     exec "$WB" jobs "$@"
+    ;;
+preflight)
+    preflight
     ;;
 stats)
     shift

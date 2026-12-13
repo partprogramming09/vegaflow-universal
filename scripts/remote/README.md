@@ -45,6 +45,10 @@ scripts/remote/vfdev frames 'A/*.csv' 'B/*.csv' # compares 2 conditions with the
 scripts/remote/vfdev regress scripts/remote/baselines/octopath_world.json 'NUEVAS/*.csv'   # PASS or FAIL against the scene baseline
 scripts/remote/vfdev run ab Api=d3d11 Process=juego.exe Reps=5 Seconds=120 Warmup=1 LabelPrefix=run1   # real game: not closed at the end
 scripts/remote/vfdev run pack Process=juego.exe Label=escena-condicion Captures=5 Seconds=125   # portable package: warm-up + captures + machine fingerprint in bench\pack-*.zip
+scripts/remote/vfdev preflight              # checks doctor, empty job queue and unlocked desktop session
+scripts/remote/vfdev run ab Api=d3d11 Reps=5 Seconds=30 LabelPrefix=t5 --fetch build/t5   # runs job and fetches matching results to build/t5
+scripts/remote/vfdev verdict 'build/t5/t5-cfga*.csv' 'build/t5/t5-cfgb*.csv'             # mejora / empeora / igual / no concluyente (95% CI on grouped 1% Low, 3% threshold)
+scripts/remote/vfdev diagnose 'build/t5/t5-cfga*.csv'                                     # gpu / cpu / tope / mixto, plus composed and hitch flags
 ```
 
 `ab` and `bg-factors` open `drawstress` by themselves if it is not open and close it at the end. `build-test` is refused while a job is running (`VFJOB_QUEUE=1` skips that check). Variables: `VFJOB_WINBRIDGE_SRC` (folder of the WinBridge source repo: `deploy` computes the SHA-256 of its `runner.ps1` by itself; without it you must give `VFJOB_RUNNER_SHA256`), `VFJOB_HOST` (user@ip), `VFJOB_KEY` (SSH key), `WINBRIDGE_BIN`, `VFJOB_REPO` (repository on the laptop), `VFJOB_MINGW` (`bin` folder of g++), `VFJOB_BASE` (base branch of the bundle, `main`).

@@ -163,7 +163,8 @@ $result = [ordered]@{
 }
 
 $out = Join-Path $ResultsDir "$Label-$stamp.json"
-$result | ConvertTo-Json | Set-Content -Path $out -Encoding UTF8
+# PS 5.1 writes a UTF-8 BOM with -Encoding UTF8, which breaks Python/JSON tools on the Mac.
+[IO.File]::WriteAllText($out, ($result | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 if (-not $FromCsv) { Move-Item $csv (Join-Path $ResultsDir "$Label-$stamp.csv") -Force -ErrorAction SilentlyContinue }
 
 $result | ConvertTo-Json
