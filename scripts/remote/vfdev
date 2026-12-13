@@ -376,7 +376,7 @@ run_and_fetch() {
     done
     [ -n "$prefix" ] || prefix="$label_val"
     [ -n "$prefix" ] || { echo "--fetch necesita LabelPrefix= o Label="; exit 1; }
-    case "$prefix" in *[!A-Za-z0-9_.-]*) echo "LabelPrefix/Label: solo letras, digitos, punto, guion y guion bajo"; exit 1 ;; esac
+    case "$prefix" in .*|*..*|*[!A-Za-z0-9_.-]*) echo "LabelPrefix/Label: solo letras, digitos, punto, guion y guion bajo; sin punto inicial ni .."; exit 1 ;; esac
 
     "$WB" jobs run ${args[@]+"${args[@]}"}
     local job_rc=$?
@@ -385,8 +385,9 @@ run_and_fetch() {
     scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/WinBridgeJobs/bench/results/${prefix}*" "$fetch_dest/"
     local scp_rc=$?
 
-    local count
-    count="$(ls "$fetch_dest" | grep -c "^${prefix}" || true)"
+    # The quoted prefix keeps a dot literal in the glob.
+    local count=0 f
+    for f in "$fetch_dest/$prefix"*; do [ -e "$f" ] && count=$((count + 1)); done
     echo "traidos: $count archivos a $fetch_dest"
 
     [ "$job_rc" -ne 0 ] && exit "$job_rc"
