@@ -16,6 +16,8 @@
 #   vfdev screen NAME [DEST]          brings the PNG saved by `vfdev run screenshot Name=NAME` (read it with the Read tool)
 #   vfdev fetch PREFIX [DEST]         fetches from the laptop the JSON and frame CSVs of captures whose label starts with PREFIX
 #   vfdev frames GLOB_A GLOB_B        compares two conditions using the frame CSVs: grouped frames and confidence interval
+#   vfdev verdict GLOB_A GLOB_B       one-word 1% Low verdict between two frame CSV globs
+#   vfdev diagnose GLOB               diagnoses what bottlenecks a game from its frame CSVs
 #   vfdev regress BASE.json GLOB      regression gate: compares new captures with a scene's baseline (baselines/); --make creates it
 #   vfdev ps 'POWERSHELL'             runs that PowerShell text on the laptop (-EncodedCommand), without CLIXML noise and with user paths masked; exits with ssh's code
 #   vfdev gui-tour [DEST]             cross-test, test daemon (--daemon --observe) + test GUI, Ctrl+1..8 with a screenshot each (to DEST, build/gui-tour by default), then closes, restores and prints the state; exit 0 only with 8/8 and a clean state
@@ -364,6 +366,14 @@ screen)
 frames)
     shift
     exec python3 -I "$HERE/vfframes.py" "$@"
+    ;;
+verdict)
+    shift
+    exec python3 -I "$HERE/vfverdict.py" "$@"
+    ;;
+diagnose)
+    shift
+    exec python3 -I "$HERE/vfdiag.py" "$@"
     ;;
 regress)
     shift
