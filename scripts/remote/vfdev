@@ -660,8 +660,8 @@ EOF
     trap 'scout_rc_final=${scout_rc_final:-0}; scout_finish' EXIT
     echo '{}' > "$scout_dir/diag.json"; : > "$scout_dir/ab.tsv"
     scout_out="$("$0" game "$scout_name" enter 2>&1)"; scout_erc=$?; printf '%s\n' "$scout_out"
-    # vfdev run appends "job ...: done" after the job output, so the marker is not the last line.
-    if [ "$scout_erc" -eq 0 ] && printf '%s\n' "$scout_out" | grep -qx "GAME_ENTER $scout_name lista"; then
+    # vfdev run appends "job ...: done" after the job output, and Windows ends lines with CRLF.
+    if [ "$scout_erc" -eq 0 ] && printf '%s\n' "$scout_out" | tr -d '\r' | grep -qx "GAME_ENTER $scout_name lista"; then
         scout_diag="$(scout_pfx diag)"
         "$0" run bench "Process=$scout_proc" "Label=$scout_diag" Seconds=120 WarmupSeconds=5 --fetch "$scout_csv" </dev/null
         python3 -I "$HERE/vfdiag.py" --json "$scout_csv/$scout_diag-*.csv" > "$scout_dir/diag.json" || echo '{}' > "$scout_dir/diag.json"
