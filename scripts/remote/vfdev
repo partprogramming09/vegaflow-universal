@@ -628,7 +628,9 @@ scout)
     scout_dir="$REPO/build/scout/$scout_date-$scout_name"
     scout_csv="$scout_dir/csv"
     # LabelPrefix allows 30 characters at most.
-    scout_pfx() { local p="scout-$scout_name-$1"; printf '%s' "${p:0:30}"; }
+    # The run time leads the label: results stay on the laptop and fetch matches by prefix, so a re-run must not pick up old files.
+    scout_run="$(date +%H%M%S)"
+    scout_pfx() { local p="sc$scout_run-$scout_name-$1"; printf '%s' "${p:0:30}"; }
     if [ "$scout_dry" -eq 1 ]; then
         python3 -I "$HERE/vfscout.py" abs - > /dev/null || exit 1
         echo "scout $scout_name (dry-run, nada se envia): reps=$scout_reps seconds=$scout_secs"
