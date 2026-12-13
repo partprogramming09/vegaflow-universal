@@ -207,13 +207,13 @@ if (Test-Path -LiteralPath $cfgOrig) {
     Write-Run 'aviso: config huerfana restaurada'
 }
 if ($configMode) { Copy-Item -LiteralPath $cfg -Destination $cfgOrig -Force }
-if ($KeepAlive -eq '1') {
-    Add-Type -Namespace VF -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
-    # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
-    [void][VF.Power]::SetThreadExecutionState(0x80000003)
-}
 Write-Run "inicio api=$Api reps=$Reps seconds=$Seconds prefijo=$LabelPrefix warmup=$Warmup configA=[$ConfigA] configB=[$ConfigB]"
 try {
+    if ($KeepAlive -eq '1') {
+        Add-Type -Namespace VF -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+        # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED, in decimal: PowerShell reads 0x80000003 as a negative Int32.
+        [void][VF.Power]::SetThreadExecutionState([uint32]2147483651)
+    }
     # Warm-up capture: it does not count (its label does not match the final summary pattern).
     if ($Warmup -eq '1') {
         if ($configMode) {
@@ -254,7 +254,7 @@ try {
         Remove-Item -LiteralPath $cfgOrig -Force
     }
     if ($procName -eq 'drawstress') { Get-Process $procName -ErrorAction SilentlyContinue | Stop-Process -Force }
-    if ($KeepAlive -eq '1') { [void][VF.Power]::SetThreadExecutionState(0x80000000) }
+    if ($KeepAlive -eq '1' -and ('VF.Power' -as [type])) { [void][VF.Power]::SetThreadExecutionState([uint32]2147483648) }
     Write-Run 'fin'
 }
 
