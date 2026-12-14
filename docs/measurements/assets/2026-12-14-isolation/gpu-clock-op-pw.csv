@@ -1,0 +1,7 @@
+label,condition(off=cfga,on=cfgb),avg_fps,fps_1pct_low,gpu_samples,gpu_clk_mhz_median,gpu_power_w_median,gpu_temp_c_median,gpu_usage_pct_median,cpu_usage_pct_median,cpu_mhz_eff_avg
+op-pw-cfga-d3d11-1,off,13.98,11.89,79,1500,31,75,97,76.4,3109
+op-pw-cfgb-d3d11-1,on,26.13,22.81,80,1500,31,74,98,30.6,3539
+op-pw-cfgb-d3d11-2,on,26.05,21.03,79,1500,31,74,98,31.6,3502
+op-pw-cfga-d3d11-2,off,14.13,12.37,79,1500,29,76,96,73.2,3029
+op-pw-cfga-d3d11-3,off,13.96,12.30,79,1500,30,76,97,72.3,3033
+op-pw-cfgb-d3d11-3,on,26.29,23.75,80,1500,30,74,98,30.9,3490
