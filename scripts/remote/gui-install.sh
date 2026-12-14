@@ -12,5 +12,5 @@ R() { ssh -i "$VFJOB_KEY" -o BatchMode=yes -o ConnectTimeout=10 "$VFJOB_HOST" "$
 C() { scp -q -i "$VFJOB_KEY" -o BatchMode=yes "$@"; }
 R 'if not exist C:\dev\vf-pkg\scripts mkdir C:\dev\vf-pkg\scripts'
 C "$HERE/winbridge-package/manifest.json" "$HERE/busy.html" "$REPO/scripts/tweaks_state.ps1" "$REPO/scripts/ab_profile.ps1" "$HERE/deploy_package.ps1" "$VFJOB_HOST:C:/dev/vf-pkg/"
-C "$HERE"/jobs/*.ps1 "$REPO/scripts/bench.ps1" "$REPO/scripts/bench_pack.ps1" "$REPO/scripts/ab_loop_task.ps1" "$VFJOB_HOST:C:/dev/vf-pkg/scripts/"
+C "$HERE"/jobs/*.ps1 "$REPO/scripts/bench.ps1" "$REPO/scripts/bench_pack.ps1" "$REPO/scripts/ab_loop_task.ps1" "$REPO/scripts/bg_load.ps1" "$VFJOB_HOST:C:/dev/vf-pkg/scripts/"
 R "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\vf-pkg\\deploy_package.ps1 -Repo C:\\dev\\no-daemon-here -RunnerSha256 $SHA" 2>&1 | LC_ALL=C grep -a 'daemon:\|runner_sha256\|C:\\ProgramData'
