@@ -67,9 +67,10 @@ $settingsLong = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -
 
 function Register-VegaTask($name, $scriptArgs, $log, $script = 'tweaks_state.ps1', $taskSettings = $settings) {
     $cmd = "& '$dir\$script' $scriptArgs *> '$dir\$log'"
-    # Hidden: a visible console over a fullscreen game takes it out of exclusive fullscreen (Legacy Flip -> Independent Flip)
-    # and skews every "daemon on" measurement (docs/measurements/2026-11-09-laptop-diagnosis.md).
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$cmd`""
+    # Headless: a visible console over a fullscreen game takes it out of exclusive fullscreen (Legacy Flip -> Independent Flip)
+    # and skews every "daemon on" measurement (docs/measurements/2026-11-09-laptop-diagnosis.md). -WindowStyle Hidden alone still
+    # flashes a console that steals the foreground, and a daemon started then never sees the game in front.
+    $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"$cmd`""
     Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $taskSettings -Force | Out-Null
 }
 
