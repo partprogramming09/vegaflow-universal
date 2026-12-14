@@ -60,6 +60,8 @@ public:
     // A game under anti-cheat denies the module list, so its 3D API cannot be read; it still counts as 3D when its window
     // is in the foreground and covers its whole monitor (exclusive fullscreen or borderless), which a maximized app never does.
     static bool WindowCoversMonitor(const RECT& window, const RECT& monitor);
+    // Module enumeration denied (anti-cheat) and this process owns a foreground window filling the monitor: stands in for the 3D module check.
+    static bool IsDeniedFullscreenForeground(bool access_denied, uint32_t foreground_pid, uint32_t pid, const RECT& window, const RECT& monitor);
 
     static const char* RenderApiToString(RenderApi api);
     static bool IsSystemOrExcludedProcess(const std::wstring& exe_name);

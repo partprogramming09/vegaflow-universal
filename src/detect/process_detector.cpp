@@ -283,14 +283,15 @@ std::optional<DetectedGameProcess> ProcessDetector::InspectProcess(
         // Only an anti-cheat denial plus a foreground window of this process filling the monitor stands in for the 3D module check.
         bool fullscreen_foreground = false;
         const HWND fg = access_denied ? GetForegroundWindow() : nullptr;
-        DWORD fg_pid = 0;
-        if (fg) GetWindowThreadProcessId(fg, &fg_pid);
-        if (fg && fg_pid == pid) {
+        if (fg) {
+            DWORD fg_pid = 0;
+            GetWindowThreadProcessId(fg, &fg_pid);
             RECT window{};
             MONITORINFO mi{};
             mi.cbSize = sizeof(mi);
-            fullscreen_foreground = GetWindowRect(fg, &window) && GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi) &&
-                                    WindowCoversMonitor(window, mi.rcMonitor);
+            if (GetWindowRect(fg, &window) && GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi)) {
+                fullscreen_foreground = IsDeniedFullscreenForeground(access_denied, fg_pid, pid, window, mi.rcMonitor);
+            }
             if (fullscreen_foreground) target_hwnd = fg;
         }
         const VfProcessDecision dec = ClassifyProcess(full_path, exe_name, policy, fullscreen_foreground, ac_signal);
@@ -426,6 +427,11 @@ std::optional<DetectedGameProcess> ProcessDetector::InspectProcess(
     result.generic_anticheat_detected = dec.protected_by_anticheat || ac_signal;
 
     return result;
+}
+
+bool ProcessDetector::IsDeniedFullscreenForeground(bool access_denied, uint32_t foreground_pid, uint32_t pid, const RECT& window,
+                                                   const RECT& monitor) {
+    return access_denied && foreground_pid == pid && WindowCoversMonitor(window, monitor);
 }
 
 bool ProcessDetector::WindowCoversMonitor(const RECT& window, const RECT& monitor) {

@@ -387,8 +387,20 @@ void Test221() {
     if (vegaflow::ProcessDetector::WindowCoversMonitor({0, 0, 1920, 1080}, {0, 0, 0, 0})) {
         failures += " [empty monitor]";
     }
-    RecordResult(failures.empty(), "Test 221: A window is fullscreen only when it covers its whole monitor",
-                 failures.empty() ? "5 cases, 0 mismatches" : "mismatches:" + failures);
+    struct Decision { const char* name; bool denied; uint32_t fg_pid; uint32_t pid; RECT window; bool expected; };
+    const Decision decisions[] = {
+        {"denied, own fullscreen window", true, 42, 42, {0, 0, 1920, 1080}, true},
+        {"not denied: unknown exe fullscreen stays out", false, 42, 42, {0, 0, 1920, 1080}, false},
+        {"denied but another process in front", true, 7, 42, {0, 0, 1920, 1080}, false},
+        {"denied, own window not fullscreen", true, 42, 42, {100, 100, 1700, 1000}, false},
+    };
+    for (const auto& d : decisions) {
+        if (vegaflow::ProcessDetector::IsDeniedFullscreenForeground(d.denied, d.fg_pid, d.pid, d.window, monitor) != d.expected) {
+            failures += std::string(" [") + d.name + "]";
+        }
+    }
+    RecordResult(failures.empty(), "Test 221: A protected process counts as fullscreen only when denied, in front and covering its monitor",
+                 failures.empty() ? "10 cases, 0 mismatches" : "mismatches:" + failures);
 }
 
 void Test55() {
