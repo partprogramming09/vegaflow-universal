@@ -34,3 +34,4 @@ UMA boost,manual,,,,,,no medido,
 Tope de teselacion,manual,,,,,,no medido,
 Todas a la vez (daemon de fabrica),si,,Endfield con Chrome de fondo,1% Low,60.3,,mejora,2026-12-11-endfield.md
 Todas a la vez (daemon de fabrica),si,,Endfield sin carga,FPS medio,0,,igual,2026-12-11-endfield.md
+Todas a la vez (daemon de fabrica),si,,Endfield con Chrome de fondo y deteccion corregida (2026-12-13),1% Low,51,48..54,mejora,2026-12-13-endfield.md

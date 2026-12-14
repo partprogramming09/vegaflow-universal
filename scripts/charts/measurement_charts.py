@@ -522,6 +522,26 @@ def chart_endfield():
            "daemon 0.5.0; sin carga 3 × 90 s, con Chrome (6 workers) 5 × 120 s · fuente: assets/2026-12-11-endfield/.")
 
 
+def chart_endfield_1213():
+    # Five interleaved off/on pairs (120 s each) with the daemon seeing the game session; Vulkan, borderless.
+    runs = list(csv.DictReader(open(MEAS / "assets/2026-12-13-endfield/summary.csv")))
+
+    def rows(key):
+        out = []
+        for cond, label, color in (("off", "sin VegaFlow", GRAY), ("on", "con VegaFlow", BLUE)):
+            v = [float(r[key]) for r in runs if r["condition"] == cond]
+            out.append(row(label, statistics.mean(v), min(v), max(v), color))
+        return out
+    fig, ((a1, a2),) = make_fig("Arknights: Endfield con la detección corregida: VegaFlow sube los FPS medios de 17,0 a 29,9 "
+                             "(+76 %) y el 1 % Low de 14,8 a 22,4 (+51 %)", 2.6, ncols=2)
+    panel(a1, rows("avg_fps"), "FPS medio (bigote: rango)", xmax=40)
+    panel(a2, rows("fps_1pct_low"), "1 % Low", xmax=40)
+    hide_ylabels(a2)
+    finish(fig, "endfield-1213.png",
+           "2026-12-13 · Arknights: Endfield (Unity, Vulkan, anti-cheat ACE), personaje quieto, Legacy Flip, Chrome de fondo, "
+           "5 pares × 120 s intercalados · fuente: assets/2026-12-13-endfield/.")
+
+
 def chart_matriz():
     # Every effect is copied from its dated report (column fuente); metrics and scenes differ, so each bar says both.
     rows = [r for r in csv.DictReader(open(MEAS / "assets/2026-12-11-matriz-funciones/matriz.csv")) if r["efecto_pct"]]
@@ -582,6 +602,6 @@ def chart_shader_cache():
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
               chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
-              chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk, chart_endfield, chart_matriz,
+              chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk, chart_endfield, chart_endfield_1213, chart_matriz,
               chart_shader_cache):
         f()
