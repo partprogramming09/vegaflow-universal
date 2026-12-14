@@ -15,6 +15,8 @@
 .PARAMETER ConfigA
     Comma-separated key=value overrides applied to config.json for condition cfga (e.g. memory_purge=false,uma_memory_guard=false).
     When ConfigA or ConfigB is set, the loop runs an ABBA comparison between two daemon configurations (cfga vs cfgb) instead of daemon off vs on.
+.PARAMETER KeepAlive
+    1 asks Windows not to sleep or turn the display off while the loop runs (SetThreadExecutionState); released in the finally block.
 .PARAMETER ConfigB
     Comma-separated key=value overrides applied to config.json for condition cfgb.
     Leave empty while setting ConfigA to compare ConfigA against the original config.json.
@@ -31,7 +33,8 @@ param(
     [ValidateSet('0', '1')][string]$Sensors = '0',
     [ValidateSet('0', '1')][string]$Warmup = '0',
     [string]$ConfigA = '',
-    [string]$ConfigB = ''
+    [string]$ConfigB = '',
+    [ValidateSet('0', '1')][string]$KeepAlive = '0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -197,12 +200,20 @@ if (-not (Get-Process $procName -ErrorAction SilentlyContinue)) {
     if ($procName -ne 'drawstress' -or -not (Test-Path $game)) { throw "$Process no esta abierto." }
     & $game -Api $Api | Out-Null
 }
-if ($configMode -and -not (Test-Path -LiteralPath $cfgOrig)) {
-    # Keep an existing backup from an aborted run so we never overwrite the true original.
-    Copy-Item -LiteralPath $cfg -Destination $cfgOrig -Force
+# A backup left by an aborted run holds the true config: put it back first, in any mode, so nothing measures on a leftover config.
+if (Test-Path -LiteralPath $cfgOrig) {
+    Copy-Item -LiteralPath $cfgOrig -Destination $cfg -Force
+    Remove-Item -LiteralPath $cfgOrig -Force
+    Write-Run 'aviso: config huerfana restaurada'
 }
+if ($configMode) { Copy-Item -LiteralPath $cfg -Destination $cfgOrig -Force }
 Write-Run "inicio api=$Api reps=$Reps seconds=$Seconds prefijo=$LabelPrefix warmup=$Warmup configA=[$ConfigA] configB=[$ConfigB]"
 try {
+    if ($KeepAlive -eq '1') {
+        Add-Type -Namespace VF -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+        # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED, in decimal: PowerShell reads 0x80000003 as a negative Int32.
+        [void][VF.Power]::SetThreadExecutionState([uint32]2147483651)
+    }
     # Warm-up capture: it does not count (its label does not match the final summary pattern).
     if ($Warmup -eq '1') {
         if ($configMode) {
@@ -243,6 +254,7 @@ try {
         Remove-Item -LiteralPath $cfgOrig -Force
     }
     if ($procName -eq 'drawstress') { Get-Process $procName -ErrorAction SilentlyContinue | Stop-Process -Force }
+    if ($KeepAlive -eq '1' -and ('VF.Power' -as [type])) { [void][VF.Power]::SetThreadExecutionState([uint32]2147483648) }
     Write-Run 'fin'
 }
 

@@ -1,0 +1,9 @@
+{
+  "always": [
+    {"name": "cpusets", "ConfigA": "restrict_game_cpu_sets=false", "ConfigB": "restrict_game_cpu_sets=true"}
+  ],
+  "gpu": [],
+  "cpu": [],
+  "tope": [],
+  "mixto": []
+}

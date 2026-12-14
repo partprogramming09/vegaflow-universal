@@ -3,7 +3,8 @@
 # Jobs run in the WinBridge runner (vegaflow package); sync, build-test and deploy use SSH.
 #
 # Usage:
-#   vfdev run JOB [Key=value ...]   launches a job and waits for its result (winbridge jobs run)
+#   vfdev run JOB [Key=value ...] [--fetch DEST]   launches a job and waits for its result (winbridge jobs run); --fetch brings matching result files to DEST
+#   vfdev preflight                   checks doctor, empty job queue and unlocked desktop session before measuring
 #   vfdev submit|wait|status|cancel|busy|list ...   passed as-is to `winbridge jobs`
 #   vfdev deploy                      installs the vegaflow package, the tasks and the compiled daemon (administrator over SSH, no UAC)
 #   vfdev sync                        brings the current branch's commits to the repository on the laptop (bundle + fast-forward)
@@ -12,10 +13,14 @@
 #   vfdev package-test [ZIP]          stages the zip (built with scripts/build/package.sh if none is given) and this branch's tests/package/package_tests.ps1 on the laptop, runs them there and fetches the dated output
 #   vfdev first-start [EXE]           first unattended start with no journal (MODE=hidden|task = the installer's autostart task|wt = Windows Terminal, ARG=none|once|dry-run, STDIN=console|file|pipe, JOURNAL=none|unclean|corrupt, ANSWER=n types "n"+Enter in the task's visible console): must reach Global\VegaFlowStop (or exit by itself for --once/--dry-run) in bounded time
 #   vfdev octo Conditions=full,... Prefix=x [Captures=1 Seconds=120 Warmup=1 Leave=0 WarmLaunch=0]   opens Octopath through Steam, loads the autosave, checks it and measures one block per launch; fetches the screenshots to build/octo
+#   vfdev game NAME enter|close [--dry-run]   opens game NAME from closed with its recipe (scripts/remote/games/NAME.json), applies its config with a copy, enters and waits for "ready"; close shuts it and restores the config. Last line: GAME_ENTER NAME lista|fallo MOTIVO
+#   vfdev scout NAME [--reps N] [--seconds S] [--dry-run]   unattended: enter the game, 120 s diagnosis, suggested A/B tests by class (scripts/remote/scout_ab.json), draft report in build/scout/DATE-NAME/report.md, close. Last line: SCOUT NAME clase=C ab=N informe=RUTA
 #   vfdev stats FILE|- [PREFIX]      groups result rows by condition: n, mean, median and range
 #   vfdev screen NAME [DEST]          brings the PNG saved by `vfdev run screenshot Name=NAME` (read it with the Read tool)
-#   vfdev fetch PREFIX [DEST]         fetches from the laptop the JSON and frame CSVs of captures whose label starts with PREFIX
+#   vfdev fetch PREFIX [DEST]         fetches from the laptop the JSON and frame CSVs of captures whose label starts with PREFIX (build/PREFIX by default)
 #   vfdev frames GLOB_A GLOB_B        compares two conditions using the frame CSVs: grouped frames and confidence interval
+#   vfdev verdict GLOB_A GLOB_B       one-word 1% Low verdict between two frame CSV globs
+#   vfdev diagnose GLOB               diagnoses what bottlenecks a game from its frame CSVs
 #   vfdev regress BASE.json GLOB      regression gate: compares new captures with a scene's baseline (baselines/); --make creates it
 #   vfdev ps 'POWERSHELL'             runs that PowerShell text on the laptop (-EncodedCommand), without CLIXML noise and with user paths masked; exits with ssh's code
 #   vfdev gui-tour [DEST]             cross-test, test daemon (--daemon --observe) + test GUI, Ctrl+1..8 with a screenshot each (to DEST, build/gui-tour by default), then closes, restores and prints the state; exit 0 only with 8/8 and a clean state
@@ -137,7 +142,8 @@ $null = icacls $cfgDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5
 $task = 'VegaFlowTour-Daemon'
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $inner = "Start-Process -FilePath '$exe' -ArgumentList '--daemon','--observe' -WorkingDirectory '$work' -WindowStyle Hidden"
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -Command "' + $inner + '"')
+# conhost --headless: a hidden powershell still flashes a console that steals the game's foreground.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument ('--headless powershell.exe -NoProfile -Command "' + $inner + '"')
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
@@ -341,18 +347,114 @@ EOF
     fi
 }
 
+# Runs `winbridge jobs run ...` and, if `--fetch DEST` is present, fetches matching result files to DEST.
+run_and_fetch() {
+    local fetch_dest="" has_fetch=0
+    local -a args=()
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+        --fetch)
+            [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "--fetch necesita DEST"; exit 1; }
+            has_fetch=1
+            fetch_dest="$2"
+            shift 2
+            ;;
+        *)
+            args+=("$1")
+            shift
+            ;;
+        esac
+    done
+
+    if [ "$has_fetch" -eq 0 ]; then
+        exec "$WB" jobs run ${args[@]+"${args[@]}"}
+    fi
+
+    local prefix="" label_val="" arg
+    for arg in ${args[@]+"${args[@]}"}; do
+        case "$arg" in
+        LabelPrefix=*) prefix="${arg#LabelPrefix=}" ;;
+        Label=*) label_val="${arg#Label=}" ;;
+        esac
+    done
+    [ -n "$prefix" ] || prefix="$label_val"
+    [ -n "$prefix" ] || { echo "--fetch necesita LabelPrefix= o Label="; exit 1; }
+    case "$prefix" in .*|*..*|*[!A-Za-z0-9_.-]*) echo "LabelPrefix/Label: solo letras, digitos, punto, guion y guion bajo; sin punto inicial ni .."; exit 1 ;; esac
+
+    "$WB" jobs run ${args[@]+"${args[@]}"}
+    local job_rc=$?
+
+    mkdir -p "$fetch_dest"
+    scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/WinBridgeJobs/bench/results/${prefix}*" "$fetch_dest/"
+    local scp_rc=$?
+
+    # The quoted prefix keeps a dot literal in the glob.
+    local count=0 f
+    for f in "$fetch_dest/$prefix"*; do [ -e "$f" ] && count=$((count + 1)); done
+    echo "traidos: $count archivos a $fetch_dest"
+
+    [ "$job_rc" -ne 0 ] && exit "$job_rc"
+    exit "$scp_rc"
+}
+
+# Checks doctor, empty job queue, and unlocked desktop session before measuring.
+preflight() {
+    local fail=0 out
+
+    if out="$("$WB" jobs run doctor 2>&1)"; then
+        echo "ok     doctor  exit 0"
+    else
+        echo "FALLA  doctor  exit $? (${out%%$'\n'*})"
+        fail=1
+    fi
+
+    out="$("$WB" jobs busy 2>&1)"
+    case "$out" in
+    *"no job is queued or running"*)
+        echo "ok     cola    libre"
+        ;;
+    *)
+        echo "FALLA  cola    $out"
+        fail=1
+        ;;
+    esac
+
+    out="$(remote_ps 'if (Get-Process LogonUI -ErrorAction SilentlyContinue) { "bloqueada" } else { "abierta" }' 2>&1)"
+    case "$out" in
+    *abierta*)
+        echo "ok     sesion  abierta"
+        ;;
+    *)
+        echo "FALLA  sesion  ${out:-sin respuesta}"
+        fail=1
+        ;;
+    esac
+
+    [ "$fail" -eq 0 ] || exit 1
+}
+
 case "${1:-}" in
-run | submit | wait | status | cancel | busy | list)
+run)
+    shift
+    run_and_fetch "$@"
+    ;;
+submit | wait | status | cancel | busy | list)
     exec "$WB" jobs "$@"
+    ;;
+preflight)
+    preflight
     ;;
 stats)
     shift
     exec python3 -I "$HERE/vfstats.py" "$@"
     ;;
 fetch)
-    [ -n "${2:-}" ] || { sed -n '2,26p' "$0"; exit 1; }
-    mkdir -p "${3:-.}"
-    exec scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/WinBridgeJobs/bench/results/${2}*" "${3:-.}/"
+    [ -n "${2:-}" ] || { sed -n '2,27p' "$0"; exit 1; }
+    case "$2" in *[!A-Za-z0-9_.-]*) echo "PREFIX: solo letras, digitos, punto, guion y guion bajo"; exit 1 ;; esac
+    # Default under the ignored build/ folder: the current directory was the repo root and left captures untracked there.
+    dest="${3:-$REPO/build/$2}"
+    mkdir -p "$dest"
+    exec scp -q -i "$KEY" -o BatchMode=yes "$HOST:C:/ProgramData/WinBridgeJobs/bench/results/${2}*" "$dest/"
     ;;
 screen)
     # vfdev screen NAME [DEST]: brings the PNG that `vfdev run screenshot Name=NAME` saved on the laptop (the key stays in .env).
@@ -365,15 +467,25 @@ frames)
     shift
     exec python3 -I "$HERE/vfframes.py" "$@"
     ;;
+verdict)
+    shift
+    exec python3 -I "$HERE/vfverdict.py" "$@"
+    ;;
+diagnose)
+    shift
+    exec python3 -I "$HERE/vfdiag.py" "$@"
+    ;;
 regress)
     shift
     exec python3 -I "$HERE/vfregress.py" "$@"
     ;;
 deploy)
     remote 'if not exist C:\dev\vf-pkg\scripts mkdir C:\dev\vf-pkg\scripts' || exit 1
+    remote 'if not exist C:\dev\vf-pkg\games mkdir C:\dev\vf-pkg\games' || exit 1
     copy_to "$HERE/winbridge-package/manifest.json" "$HERE/busy.html" "$REPO/scripts/tweaks_state.ps1" "$REPO/scripts/ab_profile.ps1" \
         "$HERE/deploy_package.ps1" "$HOST:C:/dev/vf-pkg/" || exit 1
     copy_to "$HERE"/jobs/*.ps1 "$REPO/scripts/bench.ps1" "$REPO/scripts/bench_pack.ps1" "$REPO/scripts/ab_loop_task.ps1" "$HOST:C:/dev/vf-pkg/scripts/" || exit 1
+    copy_to "$HERE"/games/*.json "$HOST:C:/dev/vf-pkg/games/" || exit 1
     # Take the pin from the runner's SOURCE repo when VFJOB_WINBRIDGE_SRC points at it (never from the laptop: that would compare a file with itself).
     if [ -z "${VFJOB_RUNNER_SHA256:-}" ] && [ -n "${VFJOB_WINBRIDGE_SRC:-}" ]; then
         [ -f "$VFJOB_WINBRIDGE_SRC/bootstrap/jobs/runner.ps1" ] || { echo "VFJOB_WINBRIDGE_SRC no tiene bootstrap/jobs/runner.ps1"; exit 1; }
@@ -472,6 +584,114 @@ octo)
     fi
     exit $rc
     ;;
+game)
+    # Validates before touching the laptop: NAME becomes a file name and a job parameter.
+    [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "uso: vfdev game NAME enter|close [--dry-run]"; exit 1; }
+    game_name="$2"; game_action="$3"; game_dry=0
+    case "$game_name" in *[!a-z0-9-]*) echo "NAME: solo minusculas, digitos y guion"; exit 1 ;; esac
+    [ "${#game_name}" -le 30 ] || { echo "NAME: maximo 30 caracteres"; exit 1; }
+    case "$game_action" in enter|close) ;; *) echo "accion: enter o close"; exit 1 ;; esac
+    case "${4:-}" in "") ;; --dry-run) game_dry=1 ;; *) echo "opcion desconocida: $4 (solo --dry-run)"; exit 1 ;; esac
+    [ -f "$HERE/games/$game_name.json" ] || { echo "no hay receta scripts/remote/games/$game_name.json"; exit 1; }
+    require_idle
+    # enter waits ~4 min for the title plus the recipe's steps: 900 s is the job's own timeout.
+    "$WB" jobs run -timeout 900 game_enter "Game=$game_name" "Action=$game_action" "DryRun=$game_dry"
+    exit $?
+    ;;
+scout)
+    # Chains enter -> diagnosis -> A/B tests -> draft report -> close. The game is always closed on exit (trap).
+    [ -n "${2:-}" ] || { echo "uso: vfdev scout NAME [--reps N] [--seconds S] [--dry-run]"; exit 1; }
+    scout_name="$2"; shift 2
+    scout_reps=3; scout_secs=60; scout_dry=0
+    case "$scout_name" in *[!a-z0-9-]*) echo "NAME: solo minusculas, digitos y guion"; exit 1 ;; esac
+    [ "${#scout_name}" -le 30 ] || { echo "NAME: maximo 30 caracteres"; exit 1; }
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+        --dry-run) scout_dry=1; shift ;;
+        --reps | --seconds)
+            [ "$#" -ge 2 ] || { echo "$1 necesita un numero"; exit 1; }
+            case "$2" in "" | *[!0-9]*) echo "$1: solo digitos"; exit 1 ;; esac
+            if [ "$1" = "--reps" ]; then
+                [ "$2" -ge 1 ] && [ "$2" -le 20 ] || { echo "--reps: de 1 a 20"; exit 1; }
+                scout_reps="$2"
+            else
+                [ "$2" -ge 30 ] && [ "$2" -le 300 ] || { echo "--seconds: de 30 a 300"; exit 1; }
+                scout_secs="$2"
+            fi
+            shift 2
+            ;;
+        *) echo "opcion desconocida: $1 (--reps N, --seconds S, --dry-run)"; exit 1 ;;
+        esac
+    done
+    [ -f "$HERE/games/$scout_name.json" ] || { echo "no hay receta scripts/remote/games/$scout_name.json"; exit 1; }
+    scout_proc="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["process"])' "$HERE/games/$scout_name.json")" || { echo "receta sin campo process"; exit 1; }
+    case "$scout_proc" in "" | *[!A-Za-z0-9_.-]*) echo "process de la receta no valido"; exit 1 ;; esac
+    # The manifest wants the .exe in Process; recipes carry the bare name.
+    case "$scout_proc" in *.exe) ;; *) scout_proc="$scout_proc.exe" ;; esac
+    scout_date="$(date +%F)"
+    scout_dir="$REPO/build/scout/$scout_date-$scout_name"
+    scout_csv="$scout_dir/csv"
+    # LabelPrefix allows 30 characters at most.
+    # The run time leads the label: results stay on the laptop and fetch matches by prefix, so a re-run must not pick up old files.
+    scout_run="$(date +%H%M%S)"
+    scout_pfx() { local p="sc$scout_run-$scout_name-$1"; printf '%s' "${p:0:30}"; }
+    if [ "$scout_dry" -eq 1 ]; then
+        python3 -I "$HERE/vfscout.py" abs - > /dev/null || exit 1
+        echo "scout $scout_name (dry-run, nada se envia): reps=$scout_reps seconds=$scout_secs"
+        echo "1. enter: vfdev game $scout_name enter (si no termina en 'GAME_ENTER $scout_name lista': rc 2, sin A/B)"
+        echo "2. diag: bench Process=$scout_proc Seconds=120 WarmupSeconds=5 Label=$(scout_pfx diag) -> fetch -> vfdiag --json -> clase"
+        scout_n=2
+        while IFS="$(printf '\t')" read -r ab ca cb; do
+            scout_n=$((scout_n + 1))
+            echo "$scout_n. ab $ab: ab Api=d3d11 Process=$scout_proc ConfigA=$ca ConfigB=$cb Reps=$scout_reps Seconds=$scout_secs Warmup=1 KeepAlive=1 LabelPrefix=$(scout_pfx "$ab") -> fetch -> vfverdict --json"
+        done <<EOF
+$(python3 -I "$HERE/vfscout.py" abs -)
+EOF
+        echo "   (tras el diagnostico se suman los A/B de su clase en scout_ab.json)"
+        echo "$((scout_n + 1)). informe: $scout_dir/report.md (fuera de git)"
+        echo "$((scout_n + 2)). close: vfdev game $scout_name close (siempre, aunque algo falle)"
+        exit 0
+    fi
+    require_idle
+    mkdir -p "$scout_csv"
+    scout_cls="sin datos"; scout_nab=0; scout_report="-"; scout_rc=0
+    scout_finish() {
+        trap - EXIT
+        "$0" game "$scout_name" close || echo "AVISO: close fallo; revisa con vfdev run state"
+        echo "SCOUT $scout_name clase=$scout_cls ab=$scout_nab informe=$scout_report"
+        exit "$scout_rc_final"
+    }
+    scout_rc_final=0
+    trap 'scout_rc_final=130; exit 130' INT TERM
+    trap 'scout_rc_final=${scout_rc_final:-0}; scout_finish' EXIT
+    echo '{}' > "$scout_dir/diag.json"; : > "$scout_dir/ab.tsv"
+    scout_out="$("$0" game "$scout_name" enter 2>&1)"; scout_erc=$?; printf '%s\n' "$scout_out"
+    # vfdev run appends "job ...: done" after the job output, and Windows ends lines with CRLF.
+    if [ "$scout_erc" -eq 0 ] && printf '%s\n' "$scout_out" | tr -d '\r' | grep -qx "GAME_ENTER $scout_name lista"; then
+        scout_diag="$(scout_pfx diag)"
+        "$0" run bench "Process=$scout_proc" "Label=$scout_diag" Seconds=120 WarmupSeconds=5 --fetch "$scout_csv" </dev/null
+        python3 -I "$HERE/vfdiag.py" --json "$scout_csv/$scout_diag-*.csv" > "$scout_dir/diag.json" || echo '{}' > "$scout_dir/diag.json"
+        scout_cls="$(python3 -I "$HERE/vfscout.py" class "$scout_dir/diag.json")"
+        echo "clase: $scout_cls"
+        python3 -I "$HERE/vfscout.py" abs "$scout_cls" > "$scout_dir/ab.tsv" || { echo "scout_ab.json no valido"; : > "$scout_dir/ab.tsv"; }
+        while IFS="$(printf '\t')" read -r ab ca cb <&3; do
+            scout_nab=$((scout_nab + 1))
+            scout_pf="$(scout_pfx "$ab")"
+            echo "A/B $ab: $ca contra $cb"
+            rm -f "$scout_dir/$ab.json"
+            if "$0" run ab Api=d3d11 "Process=$scout_proc" "ConfigA=$ca" "ConfigB=$cb" "Reps=$scout_reps" "Seconds=$scout_secs" Warmup=1 KeepAlive=1 "LabelPrefix=$scout_pf" --fetch "$scout_csv" </dev/null; then
+                python3 -I "$HERE/vfverdict.py" "$scout_csv/$scout_pf-cfga-d3d11-*.csv" "$scout_csv/$scout_pf-cfgb-d3d11-*.csv" --json > "$scout_dir/$ab.json" || rm -f "$scout_dir/$ab.json"
+            else
+                echo "A/B $ab: el trabajo fallo"
+            fi
+        done 3< "$scout_dir/ab.tsv"
+    else
+        echo "enter no dejo el juego listo: no corro A/B"
+        scout_rc_final=2
+    fi
+    scout_report="$(python3 -I "$HERE/vfscout.py" report "$scout_dir" "$scout_name" "$scout_date")" || scout_report="-"
+    exit "$scout_rc_final"
+    ;;
 ps)
     [ -n "${2:-}" ] || { echo "uso: vfdev ps 'POWERSHELL'"; exit 1; }
     remote_ps "$2"
@@ -490,7 +710,7 @@ gui-verify)
     gui_verify "${2:-$REPO/build/gui-verify}"
     ;;
 *)
-    sed -n "2,26p" "$0"
+    sed -n "2,27p" "$0"
     exit 1
     ;;
 esac

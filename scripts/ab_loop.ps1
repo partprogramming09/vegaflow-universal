@@ -77,7 +77,8 @@ function Invoke-Capture($cond, $i, $noisy = $false) {
 
 # Starts the daemon in the background and waits for it to apply its optimizations to the game.
 function Start-Daemon {
-    Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$ab`" -Start -Dir `"$WorkDir`""
+    # conhost --headless: a hidden powershell still flashes a console that steals the game's foreground.
+    Start-Process conhost.exe -WindowStyle Hidden -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ab`" -Start -Dir `"$WorkDir`""
     $deadline = (Get-Date).AddSeconds(30)
     while (-not (Get-Process vegaflow_daemon -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
     if (-not (Get-Process vegaflow_daemon -ErrorAction SilentlyContinue)) { throw 'El daemon no arranco.' }

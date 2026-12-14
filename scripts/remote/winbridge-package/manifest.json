@@ -91,7 +91,19 @@
         "LoadWorkers": "^[0-9]{1,2}$",
         "Sensors": "^(0|1)$",
         "Process": "^[A-Za-z0-9_.-]{1,60}\\.exe$",
-        "Warmup": "^(0|1)$"
+        "Warmup": "^(0|1)$",
+        "KeepAlive": "^(0|1)$"
+      }
+    },
+    "game_enter": {
+      "script": "game_enter.ps1",
+      "timeout_s": 900,
+      "session": 1,
+      "description": "Open a game from closed with its recipe (scripts/remote/games), apply its config with a copy, enter and wait for ready; Action=close shuts it and restores the config",
+      "params": {
+        "Game": "^[a-z0-9-]{1,30}$",
+        "Action": "^(enter|close)$",
+        "DryRun": "^(0|1)$"
       }
     },
     "bg-factors": {

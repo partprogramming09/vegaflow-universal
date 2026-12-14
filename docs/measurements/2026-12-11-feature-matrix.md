@@ -28,7 +28,7 @@
 
 | Function | Factory default (key) | Octopath | Endfield | Verdict | Source |
 |---|---|---|---|---|---|
-| Background process isolation | yes (`background_isolation`¹) | F1c, alone: 1 % Low **+79.9 %** with Chrome (CI 72.8..86.2); 1 % Low **+30 %** with 4 Chrome workers; +1.8 % without load (CI −0.1..3.5) | whole daemon: 1 % Low **+60.3 %** with Chrome (CI 58.2..62.4); without load, FPS +0.2 % and 1 % Low +2.2 % (CI 0.2..4.4) | **improves under load**, no effect without it | [diagnosis](./2026-11-09-laptop-diagnosis.md), [f2-4](./2026-11-22-octopath-f2-4.md), [Endfield](./2026-12-11-endfield.md) |
+| Background process isolation | yes (`background_isolation`¹) | F1c, alone: 1 % Low **+79.9 %** with Chrome (CI 72.8..86.2); 1 % Low **+30 %** with 4 Chrome workers; +1.8 % without load (CI −0.1..3.5) | whole daemon: 1 % Low **+60.3 %** with Chrome (CI 58.2..62.4); without load, FPS +0.2 % and 1 % Low +2.2 % (CI 0.2..4.4); repeated on 2026-12-13 with the detection fixed: 1 % Low **+51 %** (CI 48..54), average FPS +74 % ([report](./2026-12-13-endfield.md)); isolation alone on 2026-12-14: 1 % Low **+57 %** with Chrome (CI 54..61), +1.4 % without load (CI −3.2..7.5), and in Octopath with Chrome **+104 %** (CI 94..124) ([report](./2026-12-14-isolation.md)) | **improves under load**, no effect without it | [diagnosis](./2026-11-09-laptop-diagnosis.md), [f2-4](./2026-11-22-octopath-f2-4.md), [Endfield](./2026-12-11-endfield.md) |
 | Same in drawstress (synthetic) | yes | FPS **+114 %** with 6 workers | — | improves | [ab-daemon](./2026-11-ab-daemon.md) |
 | Very low I/O for the background | yes (`background_isolation`¹) | 0 % with a background disk reader | — | no effect | [i2-disk](./2026-12-05-i2-background-disk.md) |
 | Game high priority | yes (`game_priority_boost`¹) | 0 % without load; F1c, with Chrome: FPS +0.1 %, 1 % Low −5.8 % (CI −11.2..0.3) | included in the whole daemon, not measured separately | no effect without load; inconclusive with load | [diagnosis](./2026-11-09-laptop-diagnosis.md) |
@@ -56,9 +56,9 @@
 ## What Octopath and Endfield agree on
 
 - **Agreement: isolation only shows up under background load.** With Chrome working in the background, 1 % Low rises 30 % in Octopath and 60 % in Endfield; measured alone (F1c), isolation raises Octopath's 1 % Low by 80 %, so it is the function with the largest effect measured alone (the loads differ, so the +80 % is not compared with the +30 %). Without load, the average FPS of the two stays within ±3 %; 1 % Low rises 1.8 % in Octopath and 2.2 % in Endfield, with intervals that touch 3 %, so it is inconclusive. The effect comes from taking CPU away from the background, not from speeding up the game.
-- **Agreement: high priority adds nothing on its own.** In Octopath it gives 0 % without load, and with Chrome (F1c) it does not move the average FPS (+0.1 %); its 1 % Low (−5.8 %) is inconclusive. In Endfield the daemon also raises it, to HIGH because it is DX11, but without load it changes nothing.
+- **Agreement: high priority adds nothing on its own.** In Octopath it gives 0 % without load, and with Chrome (F1c) it does not move the average FPS (+0.1 %); its 1 % Low (−5.8 %) is inconclusive. In Endfield the daemon also raises it, to HIGH (it labelled the game DX11 by a fallback; the real API is Vulkan, see [the 2026-12-13 report](./2026-12-13-endfield.md)), but without load it changes nothing.
 - **Cannot be compared:**
-  - Endfield was only measured with the whole daemon. The F1b keys already allow turning off each function, but measuring it requires opening the game with the user present (anti-cheat ACE).
+  - Endfield was only measured with the whole daemon. The per-function runs of 2026-12-13 (T1 to T4) are void: the daemon did not register the game session (fixed the same day), and they were not repeated. The F1b keys already allow turning off each function.
   - The Unreal preset, internal resolution and DXVK do not apply to Endfield: it is Unity, and DXVK is prohibited with anti-cheat.
 - **They worsen in every measured case:** confining the game to fewer threads, `CPMINCORES` and DXVK. None is on by default; `CPMINCORES` has already been removed and the DXVK installation too.
 
@@ -144,6 +144,6 @@ Per-capture data: [`assets/2026-12-11-matriz-funciones/f1c120-octopath.csv`](./a
 
 1. ~~Repeat priority, APU plan and UMA guard with 120 s captures~~ (done 2026-12-12: priority "no effect"; APU plan and UMA guard, effect of less than ±5 %). To close those two, a longer batch (6+6 × 180 s) would be needed; not worth it unless their factory value is going to change.
 2. Measure together the functions that improve, against the factory configuration.
-3. Do the same on Endfield, with the user present: the anti-cheat prevents opening it remotely.
+3. Repeat the per-function runs on Endfield now that the daemon registers the session (T1 to T4 of 2026-12-13 are void).
 4. ~~Measure the functions that need a restart~~ (done 2026-12-12: priority separation improves, MPO and `DisablePagingExecutive` give no improvement; the shader cache was measured on 2026-12-13). The never-measured ones are still missing.
 5. Mark as **unstable** any function that in one pass leaves a frame over 100 ms or a game crash.
