@@ -484,7 +484,7 @@ deploy)
     remote 'if not exist C:\dev\vf-pkg\games mkdir C:\dev\vf-pkg\games' || exit 1
     copy_to "$HERE/winbridge-package/manifest.json" "$HERE/busy.html" "$REPO/scripts/tweaks_state.ps1" "$REPO/scripts/ab_profile.ps1" \
         "$HERE/deploy_package.ps1" "$HOST:C:/dev/vf-pkg/" || exit 1
-    copy_to "$HERE"/jobs/*.ps1 "$REPO/scripts/bench.ps1" "$REPO/scripts/bench_pack.ps1" "$REPO/scripts/ab_loop_task.ps1" "$HOST:C:/dev/vf-pkg/scripts/" || exit 1
+    copy_to "$HERE"/jobs/*.ps1 "$REPO/scripts/bench.ps1" "$REPO/scripts/bench_pack.ps1" "$REPO/scripts/ab_loop_task.ps1" "$REPO/scripts/bg_load.ps1" "$HOST:C:/dev/vf-pkg/scripts/" || exit 1
     copy_to "$HERE"/games/*.json "$HOST:C:/dev/vf-pkg/games/" || exit 1
     # Take the pin from the runner's SOURCE repo when VFJOB_WINBRIDGE_SRC points at it (never from the laptop: that would compare a file with itself).
     if [ -z "${VFJOB_RUNNER_SHA256:-}" ] && [ -n "${VFJOB_WINBRIDGE_SRC:-}" ]; then

@@ -20,6 +20,9 @@
 .PARAMETER ConfigB
     Comma-separated key=value overrides applied to config.json for condition cfgb.
     Leave empty while setting ConfigA to compare ConfigA against the original config.json.
+.PARAMETER ConfigOn
+    Comma-separated key=value overrides applied to config.json only for condition on in the normal off/on mode.
+    It does not mix with ConfigA/ConfigB, and the off captures refuse to run while a daemon is still up.
 #>
 param(
     [Parameter(Mandatory)][string]$Api,
@@ -34,10 +37,12 @@ param(
     [ValidateSet('0', '1')][string]$Warmup = '0',
     [string]$ConfigA = '',
     [string]$ConfigB = '',
+    [string]$ConfigOn = '',
     [ValidateSet('0', '1')][string]$KeepAlive = '0'
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'bg_load.ps1')
 $bench = Join-Path $PSScriptRoot 'bench.ps1'
 $runsLog = Join-Path $Dir 'ab_runs.log'
 # The daemon writes its log in <folder of its .exe>\logs (E2.6); setup_tasks.ps1 installs the .exe in $Dir, so it is here.
@@ -73,8 +78,7 @@ function ConvertFrom-ConfigOverrides([string]$Spec) {
 }
 
 # Writes config.json from the saved original plus the condition's overrides (the daemon reads config.json only on startup).
-function Set-ConditionConfig($cond) {
-    $overrides = if ($cond -eq 'cfga') { $overridesA } else { $overridesB }
+function Set-ConditionConfig($cond, $overrides) {
     $c = Get-Content -LiteralPath $cfgOrig -Raw | ConvertFrom-Json
     foreach ($kv in $overrides.GetEnumerator()) {
         $c | Add-Member -NotePropertyName $kv.Key -NotePropertyValue $kv.Value -Force
@@ -89,40 +93,14 @@ function Get-Drift {
     (& (Join-Path $Dir 'tweaks_state.ps1') 2>&1 | Where-Object { $_ -match '\S' -and $_ -notmatch ' ok$' -and $_ -notmatch '^(valor|AMD|  |UserGpu|integridad|admin)' }) -join '; '
 }
 
-# Chrome profile folder and busy.html: the user area, not the runner's TEMP (Chrome does not start with WinBridge's protected TEMP).
-$loadTemp = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
-
-# Starts the background load and waits for it to settle. 'chrome': windowless Chrome burning CPU with LoadWorkers workers.
-# 'mix': 3 Chrome tabs at a 40% duty cycle (bursts) and 2 processes that endlessly hash system files (like a launcher verifying files).
-function Start-Load {
-    if ($Load -eq 'none') { return }
-    $page = Join-Path $loadTemp 'vf-busy.html'
-    Copy-Item (Join-Path $Dir 'tools\busy.html') $page -Force
-    $query = if ($Load -eq 'mix') { 'n=3&duty=40' } else { "n=$LoadWorkers" }
-    Start-Process 'C:\Program Files\Google\Chrome\Application\chrome.exe' -ArgumentList '--headless=new', '--disable-gpu', '--no-first-run', "--user-data-dir=$(Join-Path $loadTemp 'vf-chrome-load')", "file:///$($page -replace '\\', '/')?$query" | Out-Null
-    if ($Load -eq 'mix') {
-        1..2 | ForEach-Object {
-            Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '$vfhashloop = 1; while ($true) { Get-ChildItem C:\Windows\System32 -Filter *.dll -File | Select-Object -First 300 | Get-FileHash -Algorithm SHA256 | Out-Null }' | Out-Null
-        }
-    }
-    Start-Sleep -Seconds 8
-}
-
-# Closes only the processes Start-Load started: Chrome ones by their profile folder and hashing ones by their marker.
-function Stop-Load {
-    Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -match 'vf-chrome-load' } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'vfhashloop' } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-}
-
 # Captures one condition: checks the game is still alive, logs the state and measures with PresentMon, with the background load if requested.
 function Invoke-Capture($cond, $i) {
+    if ($cond -eq 'off' -and (Get-VfDaemon)) { throw 'El daemon esta corriendo: la condicion off mide sin VegaFlow (paralo con VegaFlow-Stop).' }
     if (-not (Get-Process $procName -ErrorAction SilentlyContinue)) { throw "$Process ya no esta corriendo." }
     $label = "$LabelPrefix-$cond-$Api-$i"
     $d = Get-VfDaemon
     Write-Run ("captura label=$label load=$Load daemon=$(if ($d) { "sesion$($d.SessionId)" } else { 'apagado' }) desviado=[$(Get-Drift)]")
-    Start-Load
+    Start-Load -Load $Load -LoadWorkers $LoadWorkers -Dir $Dir
     $sampler = $null
     if ($Sensors -eq '1') {
         $sampler = Start-Job {
@@ -190,7 +168,12 @@ function Stop-Daemon {
 
 $overridesA = ConvertFrom-ConfigOverrides $ConfigA
 $overridesB = ConvertFrom-ConfigOverrides $ConfigB
+$overridesOn = ConvertFrom-ConfigOverrides $ConfigOn
 $configMode = -not ([string]::IsNullOrWhiteSpace($ConfigA) -and [string]::IsNullOrWhiteSpace($ConfigB))
+$configOnMode = -not [string]::IsNullOrWhiteSpace($ConfigOn)
+if ($configOnMode -and $configMode) { throw '-ConfigOn solo vale en el modo normal apagado/encendido: no se combina con ConfigA ni ConfigB.' }
+# Both modes rewrite config.json and need the backup and its restore; only the arm they apply it to differs.
+$configAny = $configMode -or $configOnMode
 $cfg = Join-Path $Dir 'config\config.json'
 $cfgOrig = Join-Path $Dir 'config\config.ab-orig.json'
 
@@ -206,7 +189,7 @@ if (Test-Path -LiteralPath $cfgOrig) {
     Remove-Item -LiteralPath $cfgOrig -Force
     Write-Run 'aviso: config huerfana restaurada'
 }
-if ($configMode) { Copy-Item -LiteralPath $cfg -Destination $cfgOrig -Force }
+if ($configAny) { Copy-Item -LiteralPath $cfg -Destination $cfgOrig -Force }
 Write-Run "inicio api=$Api reps=$Reps seconds=$Seconds prefijo=$LabelPrefix warmup=$Warmup configA=[$ConfigA] configB=[$ConfigB]"
 try {
     if ($KeepAlive -eq '1') {
@@ -217,13 +200,16 @@ try {
     # Warm-up capture: it does not count (its label does not match the final summary pattern).
     if ($Warmup -eq '1') {
         if ($configMode) {
-            Set-ConditionConfig 'cfga'
+            Set-ConditionConfig 'cfga' $overridesA
+            Start-Daemon
+        } elseif ($configOnMode) {
+            Set-ConditionConfig 'on' $overridesOn
             Start-Daemon
         }
-        Start-Load
+        Start-Load -Load $Load -LoadWorkers $LoadWorkers -Dir $Dir
         try { & $bench -Process $Process -Label "$LabelPrefix-warmup" -Seconds $Seconds -WarmupSeconds 5 | Out-Null } finally {
             Stop-Load
-            if ($configMode) { Stop-Daemon }
+            if ($configAny) { Stop-Daemon }
         }
     }
     for ($i = 1; $i -le $Reps; $i++) {
@@ -235,12 +221,17 @@ try {
         foreach ($cond in $order) {
             if ($configMode) {
                 # Restart the daemon per condition because hot-reload does not revert already-applied tweaks.
-                Set-ConditionConfig $cond
+                $ov = if ($cond -eq 'cfga') { $overridesA } else { $overridesB }
+                Set-ConditionConfig $cond $ov
                 Start-Daemon
                 Invoke-Capture $cond $i
                 Stop-Daemon
             } else {
-                if ($cond -eq 'on') { Start-Daemon }
+                if ($cond -eq 'on') {
+                    # The daemon reads config.json only when it starts, so the overrides go in before VegaFlow-Start.
+                    if ($configOnMode) { Set-ConditionConfig 'on' $overridesOn }
+                    Start-Daemon
+                }
                 Invoke-Capture $cond $i
                 if ($cond -eq 'on') { Stop-Daemon }
             }
@@ -249,7 +240,7 @@ try {
 } finally {
     Stop-Load
     if (Get-VfDaemon) { Start-ScheduledTask -TaskName 'VegaFlow-Stop'; Start-Sleep -Seconds 15 }
-    if ($configMode -and (Test-Path -LiteralPath $cfgOrig)) {
+    if ($configAny -and (Test-Path -LiteralPath $cfgOrig)) {
         Copy-Item -LiteralPath $cfgOrig -Destination $cfg -Force
         Remove-Item -LiteralPath $cfgOrig -Force
     }

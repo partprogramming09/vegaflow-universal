@@ -26,6 +26,9 @@
         next launch, because the game only reads Engine.ini when it starts. The config the job found is saved to
         C:\ProgramData\VegaFlow\octo\config.orig.json and octo_close.ps1 stops the daemon and puts it back; daemon* does
         not mix with the other conditions, and -Leave 1 keeps the daemon on with that config on purpose.
+      daemonall85 / daemonall75  the same as daemon85fxaa plus the 'all' arm of F4 (auto_priority_separation,
+        auto_game_dvr_off and auto_vram_reporting on), internal resolution 85 or 75.
+    -Load chrome starts the shared background Chrome load (bg_load.ps1) around every measured capture, warm-ups included.
     The fullres* and daemon85fxaa scene checks accept up to 59.5 FPS (above that the 60 cap hides any gain, so the block stops).
     -Watch N (daemon* only, diagnostic): after the daemon starts, launches the game and logs Engine.ini once a second for
     N seconds (game running, marker, first line, size, write time, hash), kills and relaunches it and logs N more seconds,
@@ -40,8 +43,9 @@
     open. Run the octo-close job to put both back.
 #>
 param(
-    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|vshadow|vlight|vpost|async|full|fullcap|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)(,(factory|streaming|visual|vshadow|vlight|vpost|async|full|fullcap|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa)){0,19}$')][string]$Conditions,
+    [Parameter(Mandatory)][ValidatePattern('^(factory|streaming|visual|vshadow|vlight|vpost|async|full|fullcap|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa|daemonall85|daemonall75)(,(factory|streaming|visual|vshadow|vlight|vpost|async|full|fullcap|keep|fullres85|fullres75|fullres85fxaa|daemon0|daemon85fxaa|daemonall85|daemonall75)){0,19}$')][string]$Conditions,
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]{1,20}$')][string]$Prefix,
+    [ValidateSet('none', 'chrome')][string]$Load = 'none',
     [ValidateRange(0, 5)][int]$Captures = 1,
     [ValidateRange(10, 300)][int]$Seconds = 120,
     [ValidateSet('0', '1')][string]$Warmup = '1',
@@ -51,6 +55,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'bg_load.ps1')
 # The daemon rewrites Engine.ini and config.json on its own: mixing it with the preset conditions would measure two things.
 $conds = @($Conditions -split ',')
 $daemonConds = @($conds | Where-Object { $_ -like 'daemon*' })
@@ -116,7 +121,13 @@ function Get-UmaLines {
 # Writes config.json from the job's copy with this block's preset (the daemon reads config.json only when it starts).
 function Set-DaemonConfig($cond) {
     $c = Get-Content -LiteralPath $cfgOrig -Raw | ConvertFrom-Json
-    $pct = if ($cond -eq 'daemon0') { 0 } else { 85 }
+    $all = $cond -like 'daemonall*'
+    $pct = switch ($cond) { 'daemon0' { 0 } 'daemonall75' { 75 } default { 85 } }
+    if ($all) {
+        $c | Add-Member -NotePropertyName 'auto_priority_separation' -NotePropertyValue $true -Force
+        $c | Add-Member -NotePropertyName 'auto_game_dvr_off' -NotePropertyValue $true -Force
+        $c | Add-Member -NotePropertyName 'auto_vram_reporting' -NotePropertyValue $true -Force
+    }
     $c | Add-Member -NotePropertyName 'auto_engine_presets' -NotePropertyValue $true -Force
     $c | Add-Member -NotePropertyName 'unreal_internal_resolution' -NotePropertyValue $pct -Force
     $c | Add-Member -NotePropertyName 'unreal_resolution_upscaler' -NotePropertyValue 'fxaa' -Force
@@ -198,7 +209,15 @@ function Measure-Bench($label, $secs) {
     Get-Content $f.FullName -Raw | ConvertFrom-Json
 }
 
-if (Get-CimInstance Win32_Process -Filter "Name='vegaflow_daemon.exe'" | Where-Object { $_.CommandLine -match '(^|\s|")--daemon(\s|"|$)' }) { throw 'El daemon esta corriendo: este job mide con el daemon apagado.' }
+# A measured capture with the background load around it. The scene check stays without load: the base with Chrome runs
+# close to the 15 FPS floor and a false failure would stop the whole job.
+function Measure-WithLoad($label, $secs) {
+    Start-Load -Load $Load
+    try { Measure-Bench $label $secs } finally { Stop-Load }
+}
+
+# Every non-daemon condition measures against a machine without VegaFlow; daemon* stops it itself in its block.
+if (-not $hasDaemon -and (Get-VfDaemon)) { throw 'El daemon esta corriendo: este job mide con el daemon apagado (paralo con daemon-stop).' }
 if (Test-Locked) { throw 'Pantalla bloqueada (LogonUI): inicia sesion en el laptop.' }
 "inicio condiciones=$Conditions prefijo=$Prefix capturas=$Captures segundos=$Seconds warmup=$Warmup scskiller=$([bool](Get-Process SCSKiller -ErrorAction SilentlyContinue)) d3d11_dll=$(Test-Path -LiteralPath $dll)"
 
@@ -243,7 +262,8 @@ try {
                 else { Stop-Block 'el .vegaflow.bak no es el Engine.ini original' }
             }
             $c = Set-DaemonConfig $cond
-            "daemon_config cond=$cond auto_engine_presets=$($c.auto_engine_presets) unreal_internal_resolution=$($c.unreal_internal_resolution) unreal_resolution_upscaler=$($c.unreal_resolution_upscaler)"
+            $allNote = if ($cond -like 'daemonall*') { 'auto_priority_separation=true auto_game_dvr_off=true auto_vram_reporting=true ' } else { '' }
+            "daemon_config cond=$cond $($allNote)auto_engine_presets=$($c.auto_engine_presets) unreal_internal_resolution=$($c.unreal_internal_resolution) unreal_resolution_upscaler=$($c.unreal_resolution_upscaler)"
             & (Join-Path $PSScriptRoot 'daemon_start.ps1')
             if ($Watch -gt 0) {
                 foreach ($phase in 'cebado', 'relanzado') {
@@ -275,8 +295,9 @@ try {
             if (-not (Test-UmaStart)) { Stop-Block 'el daemon no escribio el bloque [VegaFlowUMA] en 60 s' }
             $uma = @(Get-UmaLines)
             if (-not $uma.Count) { Stop-Block 'el bloque [VegaFlowUMA] del daemon esta incompleto o vacio' }
-            if ($cond -eq 'daemon85fxaa') {
-                if ($uma -notcontains 'r.ScreenPercentage=85') { Stop-Block "el bloque del daemon no trae r.ScreenPercentage=85: $($uma -join '; ')" }
+            $wantPct = switch ($cond) { 'daemon0' { 0 } 'daemonall75' { 75 } default { 85 } }
+            if ($wantPct -gt 0) {
+                if ($uma -notcontains "r.ScreenPercentage=$wantPct") { Stop-Block "el bloque del daemon no trae r.ScreenPercentage=${wantPct}: $($uma -join '; ')" }
                 if (@($uma | Where-Object { $_ -match '^r\.TemporalAA\.Upsampling' }).Count) { Stop-Block 'el bloque del daemon trae r.TemporalAA.Upsampling y se pidio FXAA' }
             } elseif (@($uma | Where-Object { $_ -match '^r\.ScreenPercentage' }).Count) { Stop-Block "el bloque del daemon trae r.ScreenPercentage con la resolucion interna en 0: $($uma -join '; ')" }
             $script:presetLines = @($uma)
@@ -287,6 +308,7 @@ try {
             Start-Sleep -Seconds 10
             $game = Start-Game
         } else {
+            if (Get-VfDaemon) { throw "El daemon esta corriendo: la condicion $cond mide con el daemon apagado." }
             Close-Game
             Start-Sleep -Seconds 10
             $written = Set-EngineIni $cond
@@ -300,14 +322,14 @@ try {
         if (-not $loaded.ok) { Stop-Block 'tras cargar: la captura no es dda o sale negra' }
         if ((Get-FgPid) -ne $game.Id) { Stop-Block "tras cargar: la ventana en primer plano no es el juego (pid $(Get-FgPid))" }
         $chk = Measure-Bench "chk-$script:tag-$cond" 20
-        $maxFps = if ($cond -like 'fullres*' -or $cond -eq 'daemon85fxaa') { 59.5 } else { 55 }
+        $maxFps = if ($cond -like 'fullres*' -or $cond -in 'daemon85fxaa', 'daemonall85', 'daemonall75') { 59.5 } else { 55 }
         if ($chk.avg_fps -lt 15 -or $chk.avg_fps -gt $maxFps) { Stop-Block "tras cargar: $($chk.avg_fps) FPS no es la escena o toca el tope de 60 (15-$maxFps; titulo y menus van a 60)" }
         "bloque=$i cond=$cond pid=$($game.Id) lineas_escritas=$written lineas_tras_arranque=$(Get-IniPresetCount) check_fps=$($chk.avg_fps) modo=$($chk.present_mode) | $($title.text) | $($loaded.text)"
-        if ($warmOnly) { $null = Measure-Bench "wl-$script:tag-$cond" ($Seconds + 5); continue }
-        if ($Warmup -eq '1') { $null = Measure-Bench "wu-$script:tag-$cond" ($Seconds + 5) }
+        if ($warmOnly) { $null = Measure-WithLoad "wl-$script:tag-$cond" ($Seconds + 5); continue }
+        if ($Warmup -eq '1') { $null = Measure-WithLoad "wu-$script:tag-$cond" ($Seconds + 5) }
         for ($k = 1; $k -le $Captures; $k++) {
             $label = if ($Captures -eq 1) { '{0}-{1}-b{2:D2}' -f $Prefix, $cond, $i } else { '{0}-{1}-b{2:D2}c{3}' -f $Prefix, $cond, $i, $k }
-            $r = Measure-Bench $label ($Seconds + 5)
+            $r = Measure-WithLoad $label ($Seconds + 5)
             $counted.Add(('{0},{1},{2},{3},{4},{5},{6}' -f $r.label, $r.frames, $r.avg_fps, $r.fps_1pct_low, $r.fps_0_1pct_low, $r.frametime_stddev_ms, $r.present_mode))
         }
     }
@@ -316,6 +338,7 @@ try {
 } catch {
     "FALLO: $($_.Exception.Message)"
 } finally {
+    Stop-Load
     if (-not ($ok -and $Leave -eq '1')) { & (Join-Path $PSScriptRoot 'octo_close.ps1') }
 }
 $counted
