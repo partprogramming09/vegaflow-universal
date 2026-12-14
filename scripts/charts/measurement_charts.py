@@ -599,9 +599,35 @@ def chart_shader_cache():
            "la GPU (~30 FPS) · 31 frente a 32: 1 % Low +0,9 % (IC95 −3,0 a +4,7) · fuente: assets/2026-12-13-shader-cache/.")
 
 
+def chart_aislamiento_1214():
+    # Same A/B in both games: background_isolation false (A) against true (B), purge and UMA guard off in both,
+    # five interleaved pairs of 120 s; Endfield also without background load.
+    runs = list(csv.DictReader(open(MEAS / "assets/2026-12-14-isolation/summary.csv")))
+    groups = (("endfield", "chrome", "Endfield + Chrome"), ("endfield", "none", "Endfield sin carga"),
+              ("octopath", "chrome", "Octopath II + Chrome"))
+
+    def rows(key):
+        out = []
+        for i, (game, load, name) in enumerate(groups):
+            if i:
+                out.append(None)
+            for cond, label, color in (("off", "sin aislar", GRAY), ("on", "aislado", BLUE)):
+                v = [float(r[key]) for r in runs if r["game"] == game and r["load"] == load and r["condition"] == cond]
+                out.append(row(f"{name}, {label}", statistics.mean(v), min(v), max(v), color))
+        return out
+    fig, ((a1, a2),) = make_fig("Con Chrome de fondo, aislar los procesos casi duplica los FPS en los dos juegos "
+                                "(Endfield +74 %, Octopath II +89 %); sin carga no cambia nada", 5.6, ncols=2, left=0.3)
+    panel(a1, rows("avg_fps"), "FPS medio (bigote: rango)", xmax=40)
+    panel(a2, rows("fps_1pct_low"), "1 % Low", xmax=40)
+    hide_ylabels(a2)
+    finish(fig, "aislamiento-1214.png",
+           "2026-12-13/14 · Endfield 1.7.3 (Unity, Vulkan, ACE) y Octopath Traveler II (Unreal, DX11), Legacy Flip, "
+           "5 pares × 120 s ABBA; A/B solo de background_isolation · fuente: assets/2026-12-14-isolation/.")
+
+
 if __name__ == "__main__":
     for f in (chart_regresion, chart_fse, chart_f2_4, chart_factorial, chart_f5, chart_summary, chart_base_m,
               chart_i1, chart_i1d, chart_webview2, chart_i2_disco, chart_recortes_niveles, chart_tope_fps, chart_calor,
               chart_calor_cpu, chart_purga_standby, chart_reinicio, chart_dxvk, chart_endfield, chart_endfield_1213, chart_matriz,
-              chart_shader_cache):
+              chart_shader_cache, chart_aislamiento_1214):
         f()
