@@ -40,7 +40,7 @@ scripts/remote/vfdev package-test [ZIP]     # tests the package (tests/package/p
 scripts/remote/vfdev cross-test             # builds on the Mac, sends only the .exe files and their data to the laptop, and there only runs the tests (the laptop does not build)
 scripts/remote/vfdev stats ARCHIVO [PREFIJO]
 scripts/remote/vfdev screen NOMBRE [DESTINO]   # brings the PNG left by `vfdev run screenshot Name=NOMBRE`
-scripts/remote/vfdev fetch PREFIJO [DESTINO]   # brings the frame JSON and CSV files from the captures with that label
+scripts/remote/vfdev fetch PREFIJO [DESTINO]   # brings the frame JSON and CSV files from the captures with that label (to build/PREFIJO by default)
 scripts/remote/vfdev frames 'A/*.csv' 'B/*.csv' # compares 2 conditions with the grouped frames
 scripts/remote/vfdev regress scripts/remote/baselines/octopath_world.json 'NUEVAS/*.csv'   # PASS or FAIL against the scene baseline
 scripts/remote/vfdev run ab Api=d3d11 Process=juego.exe Reps=5 Seconds=120 Warmup=1 LabelPrefix=run1   # real game: not closed at the end
