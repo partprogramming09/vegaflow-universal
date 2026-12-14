@@ -142,7 +142,8 @@ $null = icacls $cfgDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5
 $task = 'VegaFlowTour-Daemon'
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $inner = "Start-Process -FilePath '$exe' -ArgumentList '--daemon','--observe' -WorkingDirectory '$work' -WindowStyle Hidden"
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -Command "' + $inner + '"')
+# conhost --headless: a hidden powershell still flashes a console that steals the game's foreground.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument ('--headless powershell.exe -NoProfile -Command "' + $inner + '"')
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
