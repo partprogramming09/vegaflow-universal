@@ -32,8 +32,22 @@ FPS is the median of the five captures; the 1 % Low is pooled over every frame o
 - The morning runs `ef-t1`, `ef-t1b` and `ef-t1v` of 2026-12-13 (DirectX 11 labels, game version before 1.7.3) were taken while the daemon did not register the session (see [the 2026-12-13 report](./2026-12-13-endfield.md)).
 - The first Octopath attempt produced no data: the process is `Octopath_Traveler2-Win64-Shipping.exe`, not the launcher name.
 
+## Is it the shared power budget? No
+
+The CPU and the integrated GPU share one power budget, so one guess was that background work on the CPU takes watts from the GPU and lowers its clock. A repeat of the Octopath A/B with Chrome (`op-pw`, 3 pairs × 90 s, same scene) sampled the GPU once a second through AMD's ADLX performance monitoring while PresentMon measured:
+
+| Condition | FPS | GPU clock | GPU power | GPU usage | CPU usage |
+| --- | --- | --- | --- | --- | --- |
+| Not isolated | 13.96 to 14.13 | 1500 MHz | 30 W | 97 % | 74 % |
+| Isolated | 26.05 to 26.29 | 1500 MHz | 31 W | 98 % | 31 % |
+
+Medians of about 240 samples per condition; per-capture values in [`gpu-clock-op-pw.csv`](./assets/2026-12-14-isolation/gpu-clock-op-pw.csv).
+
+- The GPU runs at its top clock (1500 MHz) with the same power in both conditions, so the background load does not slow it by taking its watts.
+- The FPS still halve: PresentMon shows the GPU itself taking about twice as long per frame without isolation (median GPU busy 70 ms against 38 ms in these same captures, as in `op-t1`). At an unchanged clock, that points to the GPU waiting on something it shares with the CPU, most likely memory (the APU has no memory of its own). A 2026-11 run already found that a load that only copies memory hurts as much as a pure CPU load, and confining it brings the FPS back the same way ([daemon A/B report](./2026-11-ab-daemon.md)). This is a likely explanation, not a measured one: the laptop exposes no memory-bandwidth or fabric-clock counters.
+
 ## Not measured
 
-- **Why** the gain is this large on an APU. One hypothesis: the CPU and the integrated GPU share one power budget, so background work on the CPU takes watts from the GPU. Not checked (the laptop exposes no power counters while plugged in).
+- **Why** the GPU takes twice as long per frame at the same clock: memory or fabric contention is the likely cause (see above) but was not measured directly.
 - Octopath without load in 120 s captures (the 60 s run of the feature matrix gave ±3 %).
 - Combat and loading scenes, exclusive fullscreen, and other background loads than Chrome.
