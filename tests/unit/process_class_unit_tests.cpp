@@ -362,9 +362,33 @@ void Test54() {
         ++checked;
     });
 
-    RecordResult(checked >= 37 && failures.empty(),
+    RecordResult(checked >= 39 && failures.empty(),
                  "Test 54: Process classification matches shared vectors (OBS/Discord default, fake path, overrides)",
                  std::to_string(checked) + " vectors" + (failures.empty() ? ", 0 mismatches" : "; mismatches:" + failures));
+}
+
+void Test221() {
+    // Measured on a real game: borderless 1920x1080 on a 1920x1080 monitor; a maximized app leaves the taskbar out.
+    const RECT monitor{0, 0, 1920, 1080};
+    struct Case { const char* name; RECT window; bool expected; };
+    const Case cases[] = {
+        {"borderless fills the monitor", {0, 0, 1920, 1080}, true},
+        {"window larger than the monitor", {-8, -8, 1928, 1088}, true},
+        {"maximized leaves the taskbar", {0, 0, 1920, 1040}, false},
+        {"windowed 900p", {100, 100, 1700, 1000}, false},
+        {"empty window", {0, 0, 0, 0}, false},
+    };
+    std::string failures;
+    for (const auto& c : cases) {
+        if (vegaflow::ProcessDetector::WindowCoversMonitor(c.window, monitor) != c.expected) {
+            failures += std::string(" [") + c.name + "]";
+        }
+    }
+    if (vegaflow::ProcessDetector::WindowCoversMonitor({0, 0, 1920, 1080}, {0, 0, 0, 0})) {
+        failures += " [empty monitor]";
+    }
+    RecordResult(failures.empty(), "Test 221: A window is fullscreen only when it covers its whole monitor",
+                 failures.empty() ? "5 cases, 0 mismatches" : "mismatches:" + failures);
 }
 
 void Test55() {

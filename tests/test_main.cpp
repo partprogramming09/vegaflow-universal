@@ -267,6 +267,7 @@ int main() {
         {218, vftest::Test218},  // anti-cheat service lookup cache: one query per ttl (pure)
         {219, vftest::Test219},  // F3e status bar layout never overlaps or goes negative (pure)
         {220, vftest::Test220},  // V1 visible part of a screen control (pure)
+        {221, vftest::Test221},  // a window counts as fullscreen only when it covers its whole monitor (pure)
     };
     for (const auto& [number, run] : tests) {
         try {

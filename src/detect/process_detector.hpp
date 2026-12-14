@@ -57,6 +57,10 @@ public:
     // opengl32.dll is backed by a GPU driver or a listed custom game (see InspectProcess).
     static RenderApi PickRenderApi(bool d3d12, bool vulkan, bool d3d11, bool d3d9_10, bool opengl);
 
+    // A game under anti-cheat denies the module list, so its 3D API cannot be read; it still counts as 3D when its window
+    // is in the foreground and covers its whole monitor (exclusive fullscreen or borderless), which a maximized app never does.
+    static bool WindowCoversMonitor(const RECT& window, const RECT& monitor);
+
     static const char* RenderApiToString(RenderApi api);
     static bool IsSystemOrExcludedProcess(const std::wstring& exe_name);
 };

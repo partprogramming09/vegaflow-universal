@@ -179,6 +179,7 @@ void Test143();  // F4.1 the window's polling cadence: visible, hidden, with and
 void Test150();  // F4.7 window size and minimum limited to the usable screen area (no Windows)
 void Test219();  // F3e status bar width shared without overlaps (pure)
 void Test220();  // V1 visible part of a screen control (pure)
+void Test221();  // a window counts as fullscreen only when it covers its whole monitor (pure)
 void Test149();  // F4.3 --doctor reads the machine through a DoctorProbe (fake machine)
 void Test145();  // F4.3 the Juegos buttons ask the GameFiles port (fake that records the calls)
 void Test146();  // F4.3 PartitionCpuSets / BuildOptimizationPolicy / session cycle with a fake environment
