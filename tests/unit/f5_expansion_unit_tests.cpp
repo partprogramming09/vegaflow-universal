@@ -217,12 +217,20 @@ void Test171() {
     vegaflow::session::RunGameSessionCycle(cfg, probe, gl_env, hw, gl_state);
     const bool gl_label = gl_state.active_game_api == "OpenGL" && gl_env.detect_calls == 1;
 
-    RecordResult(a_first && fast_path && two_targets && foreground_preempts && back_to_a && switched_to_b && reuse_rescans && unknown_time_rescans && gl_ok && gl_label,
+    // A game whose API could not be read (a protected process) is labelled Unknown, not guessed as DirectX 11.
+    vegaflow::session::GameSessionState unk_state{};
+    ScriptedEnv unk_env;
+    unk_env.targets.push_back(Target(500, 8000, L"protected.exe", reinterpret_cast<HWND>(static_cast<uintptr_t>(0x43)), RenderApi::Unknown));
+    unk_env.alive[500] = 8000;
+    vegaflow::session::RunGameSessionCycle(cfg, probe, unk_env, hw, unk_state);
+    const bool unknown_label = unk_state.game_active && unk_state.active_game_api == "Unknown";
+
+    RecordResult(a_first && fast_path && two_targets && foreground_preempts && back_to_a && switched_to_b && reuse_rescans && unknown_time_rescans && gl_ok && gl_label && unknown_label,
                  "Test 171: windowless custom target uses the cache, a foreground game preempts it, reused PID/unknown time rescan, two targets keep the first, OpenGL is named (F5.2)",
                  std::string("AFirst=") + (a_first ? "1" : "0") + ", FastPath=" + (fast_path ? "1" : "0") +
                      ", TwoTargets=" + (two_targets ? "1" : "0") + ", ForegroundPreempts=" + (foreground_preempts ? "1" : "0") + ", BackToA=" + (back_to_a ? "1" : "0") + ", SwitchedToB=" + (switched_to_b ? "1" : "0") +
                      ", ReuseRescans=" + (reuse_rescans ? "1" : "0") + ", UnknownTimeRescans=" + (unknown_time_rescans ? "1" : "0") +
-                     ", GlOk=" + (gl_ok ? "1" : "0") + ", GlLabel=" + (gl_label ? "1" : "0"));
+                     ", GlOk=" + (gl_ok ? "1" : "0") + ", GlLabel=" + (gl_label ? "1" : "0") + ", UnknownLabel=" + (unknown_label ? "1" : "0"));
 }
 
 } // namespace vftest

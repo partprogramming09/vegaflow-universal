@@ -289,7 +289,7 @@ void RunGameSessionCycle(
             case RenderApi::Vulkan:      state.active_game_api = "Vulkan"; break;
             case RenderApi::DirectX9_10: state.active_game_api = "DirectX 9/10"; break;
             case RenderApi::OpenGL:      state.active_game_api = "OpenGL"; break;
-            case RenderApi::Unknown:     state.active_game_api = game.main_window ? "DirectX 11" : "Unknown"; break; // windowless: no API seen
+            case RenderApi::Unknown:     state.active_game_api = "Unknown"; break; // protected processes hide their modules: never guess the API
             default:                     state.active_game_api = "DirectX 11"; break;
         }
 
